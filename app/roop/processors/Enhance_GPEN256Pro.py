@@ -373,7 +373,7 @@ class Enhance_GPEN256Pro:
         cached = cls._KERNEL_CACHE.get(key)
         if cached is not None:
             return cached
-        radius = int(round(3 * sigma))
+        radius = (int(round(sigma * 8 + 1)) | 1) // 2        # as wide as cv2.GaussianBlur on the CPU path
         x = torch.arange(-radius, radius + 1, dtype=torch.float32, device=device)
         k1d = torch.exp(-0.5 * (x / sigma) ** 2)
         k1d = k1d / k1d.sum()
@@ -381,6 +381,19 @@ class Enhance_GPEN256Pro:
         res = (k2d.view(1, 1, k2d.shape[0], k2d.shape[1]), radius)
         cls._KERNEL_CACHE[key] = res
         return res
+
+    _FILTER_TABLES = {}
+    _grain_gpu = {}
+
+    @classmethod
+    def _filter_tables(cls, device):
+        """(Sobel x, Sobel y, exposure weights) on `device`. Set in one go: another thread sees all of them or none."""
+        tables = cls._FILTER_TABLES.get(str(device))
+        if tables is None:
+            x = torch.tensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=torch.float32, device=device).view(1, 1, 3, 3)
+            tables = x, x.transpose(2, 3), torch.tensor(cls._EXPOSURE_LUT_TEX, dtype=torch.float32, device=device)
+            cls._FILTER_TABLES[str(device)] = tables
+        return tables
 
     @classmethod
     def _detail_weight(cls):
@@ -436,18 +449,13 @@ class Enhance_GPEN256Pro:
 
         gray = (0.114 * rest_f[:, 0:1] + 0.587 * rest_f[:, 1:2] + 0.299 * rest_f[:, 2:3])
 
-        if not hasattr(cls, '_sobel_x_gpu'):
-            cls._sobel_x_gpu = torch.tensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=torch.float32, device=device).view(1, 1, 3, 3)
-            cls._sobel_y_gpu = torch.tensor([[-1, -2, -1], [0, 0, 0], [1, 2, 1]], dtype=torch.float32, device=device).view(1, 1, 3, 3)
-            cls._tex_lut_gpu = torch.tensor(cls._EXPOSURE_LUT_TEX, dtype=torch.float32, device=device)
-
-        gx = _F.conv2d(gray, cls._sobel_x_gpu, padding=1)
-        gy = _F.conv2d(gray, cls._sobel_y_gpu, padding=1)
+        sobel_x, sobel_y, exposure = cls._filter_tables(device)
+        framed = _F.pad(gray, (1, 1, 1, 1), mode='reflect')      # zeros would look like an edge all around the crop
+        gx, gy = _F.conv2d(framed, sobel_x), _F.conv2d(framed, sobel_y)
         m2 = gx * gx + gy * gy
         skin_gate = 196.0 / (m2 + 196.0)
 
-        gray_idx = gray.long().clamp(0, 255)
-        exp_gate = cls._tex_lut_gpu[gray_idx]
+        exp_gate = exposure[gray.round().long().clamp(0, 255)]
         w_tex = skin_gate * exp_gate
         k_tex, r_ktex = cls._gaussian_kernel_2d_gpu(max(1.0, target_size / 256.0), device)
         padded_tex = _F.pad(tex_source, (r_ktex, r_ktex, r_ktex, r_ktex), mode='reflect')
@@ -456,12 +464,10 @@ class Enhance_GPEN256Pro:
         core = torch.exp(hf_texture * hf_texture * (-1.0 / 256.0))
         injected_texture = hf_texture * core * w_tex
 
-        if not hasattr(cls, '_grain_gpu'):
-            cls._grain_gpu = {}
-        g_gpu = cls._grain_gpu.get(target_size)
+        g_gpu = cls._grain_gpu.get((target_size, str(device)))
         if g_gpu is None:
             g_gpu = torch.from_numpy(cls._grain(target_size).copy()).to(device, dtype=torch.float32).permute(2, 0, 1).unsqueeze(0)
-            cls._grain_gpu[target_size] = g_gpu
+            cls._grain_gpu[target_size, str(device)] = g_gpu
         hf_std = torch.std(hf_texture)
         k = (1.0 - torch.clamp(hf_std / 3.5, 0.0, 1.0)) / 0.85
         injected_texture = injected_texture + g_gpu * (w_tex * k)
@@ -475,7 +481,7 @@ class Enhance_GPEN256Pro:
         # Range is [0.26..0.42] to preserve eye/lip clarity on softer frames.
         sharpness_amount = torch.clamp(0.42 - skin_gate * 0.30, min=0.26)
         sharpened_features = hf_restored * sharpness_amount
-        return torch.clamp(rest_f + injected_texture + sharpened_features, 0, 255).to(torch.uint8)
+        return torch.clamp(rest_f + injected_texture + sharpened_features, 0, 255).round().to(torch.uint8)
 
     @classmethod
     def _graph_filter_enabled(cls):
@@ -515,7 +521,7 @@ class Enhance_GPEN256Pro:
 
     @classmethod
     def _enhance_textures_and_sharpness_gpu(cls, restored, source, input_size, plate=None):
-        device = torch.device('cuda')
+        device = torch.device('cuda', getattr(roop.globals, 'cuda_device_id', 0))
         try:
             want = int(os.environ.get('ROOP_GPEN256PRO_SIZE', '') or 0)
         except ValueError:

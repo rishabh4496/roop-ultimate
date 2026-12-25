@@ -24,7 +24,7 @@ what the network is HANDED and what happens to what it returns:
 
 Exactly ONE inference and ONE finish run per face — the finish is applied here,
 in `Run`, and never inside the shared base class, so selecting plain `GPEN`
-remains bit-identical to what it was before this profile existed.
+never gets it.
 """
 
 import threading

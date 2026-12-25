@@ -83,6 +83,8 @@ class Enhance_GPEN():
     # stage skip the lock, so this class's HOST work stops serialising
     # against every other worker thread. See enhance_common.exclusive.
     self_excluding = True
+    # Its network paints its own eye and lid colours: ProcessMgr puts the swap's back.
+    paints_own_colour = True
     # Guards the single shared session. These two build a fresh io_binding
     # per call, but the SESSION (and so its TensorRT context) is shared,
     # and that is what must not be entered twice at once.

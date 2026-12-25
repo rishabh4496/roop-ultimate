@@ -674,7 +674,7 @@ def _copy_face_fields(face):
     return view
 
 
-def _face_view_for_enhancer(face, aligned_img, aligned_M):
+def _face_view_for_enhancer(face, aligned_img, aligned_M, larger=1.0, frame_index=None):
     """A private shallow view of ``face`` carrying this call's crop and frame->crop matrix.
 
     The enhancer reads ``aligned_img`` / ``_aligned_M`` (Stage 7 mouth / occlusion,
@@ -684,10 +684,17 @@ def _face_view_for_enhancer(face, aligned_img, aligned_M):
     item table without re-running insightface's ``Face.__setattr__`` (which would
     re-wrap list values), so every other attribute is the same object as the
     original's. A non-dict face (a test double) gets the attributes set directly.
+
+    ``larger``: how much larger than the swap crop the picture is that a second
+    restorer gets. Its crop and matrix must be of that size, or it looks for the
+    eyes at half their place.
     """
+    if larger != 1.0:
+        aligned_img = cv2.resize(aligned_img, None, fx=larger, fy=larger, interpolation=cv2.INTER_CUBIC)
+        aligned_M = np.asarray(aligned_M, np.float64) * larger
     if isinstance(face, dict):
         view = _copy_face_fields(face)
-        for key, value in (('aligned_img', aligned_img), ('_aligned_M', aligned_M)):
+        for key, value in (('aligned_img', aligned_img), ('_aligned_M', aligned_M), ('_frame_index', frame_index)):
             dict.__setitem__(view, key, value)
             object.__setattr__(view, key, value)
         return view
@@ -7240,7 +7247,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         _cov = (_cov.astype(np.float32) / 255.0)[:, :, None]
                         enh_input = (_sw.astype(np.float32) * _cov
                                      + _ctx.astype(np.float32) * (1.0 - _cov)
-                                     ).astype(np.uint8)
+                                     + 0.5).astype(np.uint8)
                     except Exception as e:
                         bar_write(f"[ProcessMgr] enhancer re-align failed: {e}")
                         _A, enh_input = None, _src_crop
@@ -7262,6 +7269,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 if _enh_excl is None:
                     _enh_excl = getattr(p, 'pool', None) is not None
 
+                from roop.processors.enhance_common import keep_colour
                 from roop.smart_restorer_bypass import should_bypass_restorer, apply_dog_unsharp_mask, restorer_share
                 _swap_proc = next((proc for proc in self.processors if getattr(proc, 'type', None) == 'swap'), None)
                 _swap_m = getattr(self.options, 'swap_model', None) or getattr(_swap_proc, 'loaded_model_key', None)
@@ -7294,7 +7302,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 # FRAME pixels, so any enhancer-side mouth/occlusion work needs it.
                                 _enh_face = _face_view_for_enhancer(
                                     target_face, _ctx if _use_ctx else aligned_img,
-                                    _M_e if _use_ctx else M)
+                                    _M_e if _use_ctx else M, 1.0 if _use_ctx else _k_in,
+                                    getattr(self._tls, 'frame_idx', None))
                             except Exception as _aligned_err:
                                 _swallowed("roop/ProcessMgr.py:aligned_img", _aligned_err)
                                 _enh_face = target_face
@@ -7311,6 +7320,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 except Exception as _reset_err:
                                     _swallowed("roop/ProcessMgr.py:aligned_img_reset", _reset_err)
                             del _enh_face
+                        if enhanced_frame is not None and getattr(p, 'paints_own_colour', False):
+                            enhanced_frame = keep_colour(enhanced_frame, enh_input)
                         _share = restorer_share(target_face, 320.0) if tracking_config.current().enhancer_fade else 1.0
                         if _share < 1.0 and enhanced_frame is not None and should_bypass_restorer(
                                 target_face, _swap_m, p, enabled=_bypass_toggle, max_height_px=float('inf')):

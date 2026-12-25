@@ -43,6 +43,8 @@ class Enhance_DMDNet():
     # Forward pass is protected by THREAD_LOCK_DMDNET, so ProcessMgr should not
     # wrap the entire host Run() in the global GPU lock.
     self_excluding = True
+    # Its network paints its own eye and lid colours: ProcessMgr puts the swap's back.
+    paints_own_colour = True
     type = 'enhance'
 
     def __init__(self):
@@ -50,6 +52,7 @@ class Enhance_DMDNet():
         self.plugin_options: dict = None
         self.model_dmdnet = None
         self.torchdevice = None
+        self._references = []            # (faceset, how many faces, its dictionary): read once, not on every frame
 
     def Initialize(self, plugin_options:dict):
         if self.plugin_options is not None:
@@ -69,12 +72,6 @@ class Enhance_DMDNet():
 
         _skipped_before = _LM_MISS['target']
         result = self.enhance_face(source_faceset, temp_frame, target_face)
-        # uint8(NaN) is 0, so a non-finite result here is a silent black face —
-        # see enhance_common.is_usable. DMDNet runs in torch rather than ORT,
-        # but the cast at the end is the same one.
-        if not is_usable(result):
-            print("[DMDNet] non-finite output — using unenhanced frame")
-            return sized(temp_frame.astype(np.uint8), input_size)
         # Counted by the skip counter's delta, not by object identity: the
         # model-error path also returns a frame, and identity would have
         # reported that as a successful enhance.
@@ -96,6 +93,7 @@ class Enhance_DMDNet():
                   f"({pct:.1f}%); {_LM_MISS['ref']} reference images skipped")
         del self.model_dmdnet
         self.model_dmdnet = None
+        self._references = []
 
 
     # https://stackoverflow.com/a/67174339
@@ -144,7 +142,6 @@ class Enhance_DMDNet():
 
     def enhance_face(self, ref_faceset: FaceSet, temp_frame, face: Face):
         # preprocess
-        start_x, start_y, end_x, end_y = map(int, face['bbox'])
         lm106 = getattr(face, 'landmark_2d_106', None)
         if lm106 is None:
             # No 106 landmarks means no component locations, and DMDNet is
@@ -155,118 +152,74 @@ class Enhance_DMDNet():
             return temp_frame
         lq_landmarks = np.asarray(self.landmarks106_to_68(lm106))
 
-        if temp_frame.shape[0] != 512 or temp_frame.shape[1] != 512:
-            # scale to 512x512
-            scale_factor = 512 / temp_frame.shape[1]
-
-            M = face.matrix * scale_factor
-
-            lq_landmarks = self.trans_points2d(lq_landmarks, M)
-            temp_frame = cv2.resize(temp_frame, (512,512), interpolation = cv2.INTER_AREA)
-
+        # The landmarks are pixels of the frame, whatever the size of the crop.
+        M = getattr(face, '_aligned_M', None)
+        M = np.asarray(face.matrix if M is None else M, np.float64) * (512 / temp_frame.shape[1])
+        lq_landmarks = self.trans_points2d(lq_landmarks, M)
+        if temp_frame.shape[:2] != (512, 512):
+            temp_frame = cv2.resize(temp_frame, (512, 512), interpolation=cv2.INTER_AREA)
         if temp_frame.ndim == 2:
-            temp_frame = cv2.cvtColor(temp_frame, cv2.COLOR_GRAY2RGB)  # GGG
-        # else:
-        #     temp_frame = cv2.cvtColor(temp_frame, cv2.COLOR_BGR2RGB)  # RGB
+            temp_frame = cv2.cvtColor(temp_frame, cv2.COLOR_GRAY2BGR)
 
         lq = read_img_tensor(temp_frame)
 
         LQLocs = get_component_location(lq_landmarks)
         # self.check_bbox(lq, LQLocs.unsqueeze(0))
 
-        # specific, change 1000 to 1 to activate
-        if len(ref_faceset.faces) > 1:
-            SpecificImgs = []
-            SpecificLocs = []
-            # `face` is NOT reused as the loop variable: it is this method's
-            # target-face parameter, and shadowing it here made the reference
-            # loop's `face.matrix` read the wrong face's matrix to anyone
-            # reading the code.
-            ref_images = getattr(ref_faceset, 'ref_images', None) or []
-            for i, ref_face in enumerate(ref_faceset.faces):
-                ref_lm106 = getattr(ref_face, 'landmark_2d_106', None)
-                if ref_lm106 is None or i >= len(ref_images):
-                    # Skip this reference rather than abandoning the whole
-                    # specific dictionary; the ones that do carry landmarks
-                    # still build a usable one.
-                    _LM_MISS['ref'] += 1
-                    continue
-                lq_landmarks = np.asarray(self.landmarks106_to_68(ref_lm106))
-                ref_image = ref_images[i]
-                if ref_image.shape[0] != 512 or ref_image.shape[1] != 512:
-                    # scale to 512x512
-                    scale_factor = 512 / ref_image.shape[1]
-
-                    M = ref_face.matrix * scale_factor
-
-                    lq_landmarks = self.trans_points2d(lq_landmarks, M)
-                    ref_image = cv2.resize(ref_image, (512,512), interpolation = cv2.INTER_AREA)
-
-                if ref_image.ndim == 2:
-                    temp_frame = cv2.cvtColor(temp_frame, cv2.COLOR_GRAY2RGB)  # GGG
-                # else:
-                #     temp_frame = cv2.cvtColor(temp_frame, cv2.COLOR_BGR2RGB)  # RGB
-
-                ref_tensor = read_img_tensor(ref_image)
-                ref_locs = get_component_location(lq_landmarks)
-                # self.check_bbox(ref_tensor, ref_locs.unsqueeze(0))
-
-                SpecificImgs.append(ref_tensor)
-                SpecificLocs.append(ref_locs.unsqueeze(0))
-
-            if len(SpecificImgs) < 2:
-                # torch.cat() on an empty list raises, and a one-entry
-                # dictionary is not what the specific branch is for. Fall
-                # through to the generic path, which needs no landmarks.
-                SpecificImgs = SpecificLocs = None
-            if SpecificImgs is None:
-                SpMem256Para = SpMem128Para = SpMem64Para = None
-            else:
-                SpecificImgs = torch.cat(SpecificImgs, dim=0)
-                SpecificLocs = torch.cat(SpecificLocs, dim=0)
-                # check_bbox(SpecificImgs, SpecificLocs)
-                SpMem256, SpMem128, SpMem64 = self.model_dmdnet.generate_specific_dictionary(sp_imgs = SpecificImgs.to(self.torchdevice), sp_locs = SpecificLocs)
-                SpMem256Para = {}
-                SpMem128Para = {}
-                SpMem64Para = {}
-                for k, v in SpMem256.items():
-                    SpMem256Para[k] = v
-                for k, v in SpMem128.items():
-                    SpMem128Para[k] = v
-                for k, v in SpMem64.items():
-                    SpMem64Para[k] = v
-        else:
-            # generic
-            SpMem256Para, SpMem128Para, SpMem64Para = None, None, None
-
         with torch.inference_mode():
             with THREAD_LOCK_DMDNET:
                 try:
+                    SpMem256Para, SpMem128Para, SpMem64Para = self._reference_memory(ref_faceset)
                     GenericResult, SpecificResult = self.model_dmdnet(lq = lq.to(self.torchdevice), loc = LQLocs.unsqueeze(0), sp_256 = SpMem256Para, sp_128 = SpMem128Para, sp_64 = SpMem64Para)
                 except Exception as e:
                     print(f'Error {e} there may be something wrong with the detected component locations.')
                     return temp_frame
         
-        if SpecificResult is not None:
-            save_specific = SpecificResult * 0.5 + 0.5
-            save_specific = save_specific.squeeze(0).permute(1, 2, 0).flip(2) # RGB->BGR
-            save_specific = np.clip(save_specific.float().cpu().numpy(), 0, 1) * 255.0
-            temp_frame =  save_specific.astype("uint8")
-            if False:
-                save_generic = GenericResult * 0.5 + 0.5
-                save_generic = save_generic.squeeze(0).permute(1, 2, 0).flip(2) # RGB->BGR
-                save_generic = np.clip(save_generic.float().cpu().numpy(), 0, 1) * 255.0
-                check_lq = lq * 0.5 + 0.5
-                check_lq = check_lq.squeeze(0).permute(1, 2, 0).flip(2) # RGB->BGR
-                check_lq = np.clip(check_lq.float().cpu().numpy(), 0, 1) * 255.0
-                cv2.imwrite('dmdnet_comparison.png', cv2.cvtColor(np.hstack((check_lq, save_generic, save_specific)),cv2.COLOR_RGB2BGR))
+        result = GenericResult if SpecificResult is None else SpecificResult
+        result = (result * 0.5 + 0.5).squeeze(0).permute(1, 2, 0).flip(2)       # RGB -> BGR
+        result = result.float().cpu().numpy()
+        if not is_usable(result):                    # uint8(NaN) is 0: a black face, with nothing said
+            print("[DMDNet] non-finite output — using unenhanced frame")
+            return temp_frame
+        return np.rint(np.clip(result, 0, 1) * 255.0).astype("uint8")
+
+    def _reference_memory(self, ref_faceset):
+        """What the network keeps of the person's own pictures, or three times None without at least two of them.
+        Read once per faceset; the caller holds the lock."""
+        faces = getattr(ref_faceset, 'faces', None) or []
+        if len(faces) < 2:
+            return None, None, None
+        for known, count, memory in self._references:
+            if known is ref_faceset and count == len(faces):
+                return memory
+        SpecificImgs = []
+        SpecificLocs = []
+        ref_images = getattr(ref_faceset, 'ref_images', None) or []
+        for i, ref_face in enumerate(faces):
+            ref_lm106 = getattr(ref_face, 'landmark_2d_106', None)
+            if ref_lm106 is None or i >= len(ref_images):
+                # Skip this reference; the ones that do carry landmarks still build a usable dictionary.
+                _LM_MISS['ref'] += 1
+                continue
+            ref_image = ref_images[i]
+            # These landmarks are pixels of the reference picture itself.
+            landmarks = (np.asarray(self.landmarks106_to_68(ref_lm106), np.float64)
+                         * (512 / ref_image.shape[1], 512 / ref_image.shape[0]))
+            if ref_image.shape[:2] != (512, 512):
+                ref_image = cv2.resize(ref_image, (512, 512), interpolation=cv2.INTER_AREA)
+            if ref_image.ndim == 2:
+                ref_image = cv2.cvtColor(ref_image, cv2.COLOR_GRAY2BGR)
+            SpecificImgs.append(read_img_tensor(ref_image))
+            SpecificLocs.append(get_component_location(landmarks).unsqueeze(0))
+        if len(SpecificImgs) < 2:
+            # torch.cat() on an empty list raises, and the generic path needs no landmarks.
+            SpMem256Para = SpMem128Para = SpMem64Para = None
         else:
-            save_generic = GenericResult * 0.5 + 0.5
-            save_generic = save_generic.squeeze(0).permute(1, 2, 0).flip(2) # RGB->BGR
-            save_generic = np.clip(save_generic.float().cpu().numpy(), 0, 1) * 255.0
-            temp_frame =  save_generic.astype("uint8")
-        temp_frame = cv2.cvtColor(temp_frame, cv2.COLOR_RGB2BGR)  # RGB
-        return temp_frame
+            SpMem256Para, SpMem128Para, SpMem64Para = self.model_dmdnet.generate_specific_dictionary(
+                sp_imgs=torch.cat(SpecificImgs, dim=0).to(self.torchdevice), sp_locs=torch.cat(SpecificLocs, dim=0))
+        memory = SpMem256Para, SpMem128Para, SpMem64Para
+        self._references = self._references[-7:] + [(ref_faceset, len(faces), memory)]      # it is on the card
+        return memory
 
     
 
@@ -290,8 +243,9 @@ class Enhance_DMDNet():
 
 
 
-def read_img_tensor(Img=None): #rgb -1~1 
-    Img = Img.transpose((2, 0, 1))/255.0
+def read_img_tensor(Img=None):
+    """A BGR picture as the RGB, -1..1 tensor the network was trained on."""
+    Img = Img[:, :, ::-1].transpose((2, 0, 1))/255.0
     Img = torch.from_numpy(Img).float()
     normalize(Img, [0.5,0.5,0.5], [0.5,0.5,0.5], inplace=True)
     ImgTensor = Img.unsqueeze(0)
@@ -353,7 +307,12 @@ def get_component_location(Landmarks, re_read=False):
     MO_T = Mean_MO + L_MO
     MO_T[MO_T>510]=510
     Location_MO = np.hstack((MO_O, MO_T)).astype(int)
-    return torch.cat([torch.FloatTensor(Location_LE).unsqueeze(0), torch.FloatTensor(Location_RE).unsqueeze(0), torch.FloatTensor(Location_NO).unsqueeze(0), torch.FloatTensor(Location_MO).unsqueeze(0)], dim=0)
+    boxes = np.array([Location_LE, Location_RE, Location_NO, Location_MO])
+    # On a face turned far to the side, or one partly outside the crop, a part can come out empty or lie outside the
+    # picture. The network then fails and that frame stays unrestored, which flickers: 16 pixels is two in its smallest layer.
+    boxes[:, :2] = np.clip(boxes[:, :2], 0, 512 - 16)
+    boxes[:, 2:] = np.clip(np.maximum(boxes[:, 2:], boxes[:, :2] + 16), 0, 512)
+    return torch.from_numpy(boxes).float()
 
 
 
@@ -948,10 +907,7 @@ class DMDNet(nn.Module):
         return self.memorize(sp_imgs, sp_locs)
 
     def forward(self, lq=None, loc=None, sp_256 = None, sp_128 = None, sp_64 = None):
-        try:
-            fs_in = self.E_lq(lq, loc) # low quality images
-        except Exception as e:
-            print(e)
+        fs_in = self.E_lq(lq, loc) # low quality images
 
         GeMemNorm256, GeMemNorm128, GeMemNorm64, Ind256, Ind128, Ind64 = self.enhancer(fs_in)
         GeOut = self.reconstruct(fs_in, loc, memstar = [GeMemNorm256, GeMemNorm128, GeMemNorm64])

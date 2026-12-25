@@ -44,7 +44,8 @@ every Nth frame see only those frames, so their `LOST` and `REACQUIRING` counts 
 
 With no calibrated margin, a face that fits two selected people, or a person who fits two faces, is not swapped. A match with no
 rival binds on the identity threshold alone. Rivals count even if their track is bound to someone else. The tracking scan applies its own rule: it binds only an assignment with no
-alternative of the same size.
+alternative of the same size. Two tracks that are never seen together (at most 15 % of the shorter one) are no rivals there when one is certainly that person (Re-ID gate, 0.5 by default, scaled down where AdaFace compares the faces):
+a second certain one is the same person coming back, a doubtful one gets nothing.
 
 ## Counts
 

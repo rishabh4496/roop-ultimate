@@ -8,6 +8,7 @@ measured, when they ran. Numbers only: no model, no video. Positions come from t
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import numpy as np
@@ -21,19 +22,23 @@ from roop.sam2_runs import people_in_shots
 from roop.samurai_sentry import TARGET, rle_decode
 from roop.temporal_smoother import BidirectionalRTSSmoother, frame_quality
 from roop.temporal_stabilizer import _bbox_jump
-from roop.temporal_state_machine import GONE, SwapState, swap_timeline
+from roop.temporal_state_machine import FADE_FRAMES, GONE, SwapState, swap_timeline
 
 RAW = "_raw_geometry"            # (five points, 106 points or None, box) before the causal filter
 STATE, PRESENCE, FROZEN = "_swap_state", "_swap_presence", "_verify_frozen"
 ANCHORS = "_visible_anchors"      # share of the 24 tracked points that were visible, where they were tracked
 FOLLOWED = 0.25                  # quality of a position that optical flow or a prediction made, not the finder
 LONGEST_BRIDGE = 15              # frames without a record the path is drawn through
+WEAK, ON_ITS_SIDE = 0.7, 45.0    # finder score below which, and degrees from the face beyond which, it may be hair
+LEFT, BACK = 0.25, 0.36          # visible points below which only the back of a head is left, and from which it is a face again
+PROFILE = 80.0                   # degrees to the side
 # stage 5B, for the render: how sharp the face is against its usual look (left out where it is), the way it moves in
 # pixels a frame, the angles its source face is chosen by, and its colours while it was clear with how far they count
 SHARPNESS, VELOCITY, SOURCE_POSE = "_sharpness", "_velocity", "_source_pose"
 TONE, CLEAN_TONE, CLEAN_WEIGHT = "_tone", "_clean_tone", "_clean_weight"
 SOFT = 0.85                      # sharpness below which a face counts as blurred at all
 COVERED, OVERLAPPED = 0.70, 0.10         # visible points below, share under another face above: colours are not its own
+UNCOVERED = 0.80                 # visible points from which on nothing is in front of a face, whatever the blur
 UNSURE, SMEARED = 0.65, 0.60     # visible points and sharpness below which the source face is not changed
 SETTLE = 4.0                     # frames in which the clean colours come in before a cover, and let go after it
 
@@ -107,14 +112,28 @@ def _one(faces, first, last, person, seen, masks, points, mask_engine, sar, stal
     mask = np.minimum(area / np.median(whole), 1.0) if len(whole) else area
     presence = np.fmax(mask, upper)                      # NaN only where neither tracker measured the frame
 
-    # A filled frame counts as seen, as before, unless every tracker that looked says that nothing is there.
-    line = swap_timeline(over_shot(~(made & (presence[at] < GONE)), 0.0) > 0, mask, upper, over_shot(overlap), anchors,
-                         over_shot(blur), over_shot(~made | mask_engine | (presence[at] > 0), 0.0) > 0)
-
     raw = [r.get(RAW) for r in records]
-    path, starts = (None, None) if any(x is None for x in raw) else _smooth(
-        frames, records, raw, made, frame_quality(np.where([bool(r.get("_points_tracked")) for r in records], 1.0, blur),
-                                                  anchors[at], affinity[at]), sar, stalls)
+    tracked = np.array([bool(r.get("_points_tracked")) for r in records])
+    open_ = ~made & (anchors[at] >= UNCOVERED) & (overlap <= OVERLAPPED)
+    measured = (None if any(x is None for x in raw) else
+                [_measured(r, x, o, b, sar) for r, x, o, b in zip(records, raw, open_, blur)])
+    away = (np.zeros(len(frames), bool) if measured is None else
+            _turned_away(frames, anchors[at], overlap, [_pose(m[0]) for m in measured]))
+    seen_well = np.where(away, 0.02, frame_quality(anchors[at], affinity[at]))
+    # Beside a smeared frame the finder already sees the head too much from the front, sharp as the frame may be.
+    next_to = np.where(np.diff(frames) == 1, [blur[1:], blur[:-1]], np.nan)
+    beside = np.fmin(blur, np.fmin(np.r_[next_to[0], np.nan], np.r_[np.nan, next_to[1]]))
+    path, starts = (None, None) if measured is None else _smooth(
+        frames, records, measured, made, seen_well * frame_quality(np.where(tracked, 1.0, blur)),
+        seen_well * frame_quality(np.where(tracked & ~open_, 1.0, np.maximum(np.minimum(beside / SOFT, 1.0) ** 5, 0.02))), sar, stalls)
+
+    # A filled frame counts as seen, as before, unless every tracker that looked says that nothing is there. The back of
+    # a head and what the finder took for the face never do.
+    stray = away | _strays(frames, made, records, None if measured is None else np.array([m[0] for m in measured], float),
+                           starts or (), first, last)
+    line = swap_timeline(over_shot(~stray & ~(made & (presence[at] < GONE)), 0.0) > 0, mask, upper, over_shot(overlap),
+                         anchors, over_shot(blur),
+                         over_shot(~stray & (~made | mask_engine | (presence[at] > 0)), 0.0) > 0)
     yaw = np.array([np.nan if p is None else p[0] for p in map(_pose, records if path is None else path.kps)])
     gated = tracking_config.current().gated
     frozen = verification_frozen(overlap, anchors[at], blur, yaw) if gated else np.zeros(len(frames), bool)
@@ -142,6 +161,44 @@ def _one(faces, first, last, person, seen, masks, points, mask_engine, sar, stal
         report.faded += "swap_weight" in values
         report.frozen += values[FROZEN]
         out.append((record, values))
+    return out
+
+
+def _turned_away(frames, anchors, overlap, poses) -> np.ndarray:
+    """Frames on which the head is turned past its profile: hardly a point of the face is left, nobody is in front, and
+    right before or after it was seen from the side. The finder is no help, it is 99 % sure of a face on an ear.
+    shortcut: a hand over nearly all of a face that is in profile looks the same; SAM 2 on the hand would tell."""
+    few = (anchors < BACK) & (overlap <= OVERLAPPED)
+    side = np.array([p is not None and abs(p[0]) >= PROFILE for p in poses]) & ~few
+    out = np.zeros(len(few), bool)
+    for some in np.split(np.arange(len(few)), np.flatnonzero(np.diff(frames) > LONGEST_BRIDGE) + 1):
+        edges = np.flatnonzero(np.diff(np.r_[False, few[some], False].astype(int)))
+        for a, b in edges.reshape(-1, 2):
+            run = some[a:b]
+            out[run] = (anchors[run] < LEFT).any() and (side[some[max(a - 1, 0):a]].any() or side[some[b:b + 1]].any())
+    return out
+
+
+def _strays(frames, made, records, kps, starts, first, last) -> np.ndarray:
+    """Frames on which the finder took something else for the face. A head that turns away leaves hair and an ear, and
+    for a few frames the finder sees a weak face in them, in another place and tilted. So: next to a disappearance, a
+    jump away from the face, lying on its side, and no clear sighting. A face that is clear, upright or stays did move."""
+    out = np.zeros(len(frames), bool)
+    if kps is None:
+        return out
+    down = (kps[:, 3:5].mean(1) - kps[:, :2].mean(1)) @ (1, 1j)        # eyes to mouth; the line of the eyes says nothing in profile
+    clear = ~made & (np.array([float(r.get("det_score") or 0.0) for r in records]) >= WEAK)
+    jump = np.isin(frames, list(starts))
+    for some in np.split(np.arange(len(frames)), np.flatnonzero(np.diff(frames) != 1) + 1):        # without a gap
+        runs = np.split(some, np.flatnonzero(jump[some[1:]]) + 1)
+        for order, at_the_edge in ((runs, frames[some[0]] == first), (runs[::-1], frames[some[-1]] == last)):
+            weak = list(takewhile(lambda run: not clear[run].any(), order))
+            if not weak or len(weak) == len(runs) or at_the_edge or sum(map(len, weak)) > 2 * FADE_FRAMES:
+                continue
+            those, face = np.concatenate(weak), order[len(weak)]
+            face = face[np.abs(frames[face] - frames[weak[-1][0]]).argmin()]
+            if (np.abs(np.angle(down[those[~made[those]]] / down[face], deg=True)) > ON_ITS_SIDE).any():
+                out[those] = True
     return out
 
 
@@ -192,16 +249,34 @@ def _pose(face: Any):
     return solve_pose_5pt(face["kps"] if isinstance(face, dict) else face)
 
 
-def _measured(record: Any, raw: Tuple) -> Tuple:
-    """(five points, 106 points, box) a position is taken from: the point tracker's where it placed the face."""
-    if record.get("_points_tracked"):
-        return record["kps"], record.get("landmark_2d_106"), record["bbox"]
-    return raw
+def _measured(record: Any, raw: Tuple, uncovered: bool, blur: float, sar: float) -> Tuple:
+    """(five points, 106 points, box) a position is taken from: the point tracker's where it placed the face. On a face
+    that nothing covers its points slip along the smear, by half a face and more, where the finder is right to a few
+    pixels; tilt and size are the other way round. So such a face stays where the finder saw it, and takes as much of the
+    points' tilt and size as it is blurred."""
+    from roop.trajectory_cache import similarity_matrices, template_points
+    if not record.get("_points_tracked"):
+        return raw
+    placed = record["kps"], record.get("landmark_2d_106"), record["bbox"]
+    if not uncovered:
+        return placed
+    wide = np.array([sar, 1.0])
+    ours, theirs = similarity_matrices(np.stack([raw[0], placed[0]]).astype(np.float64), template_points(), sar)[:, :, 0]
+    factor = complex(*ours) / complex(*theirs) if np.isfinite([ours, theirs]).all() else 1.0
+    factor **= 1.0 - min(blur / SOFT, 1.0) ** 2 if np.isfinite(blur) else 0.0
+    turn, middle = np.array([[factor.real, factor.imag], [-factor.imag, factor.real]]), np.mean(raw[0], axis=0) * wide
+
+    def moved(xy):
+        return ((np.asarray(xy, np.float64)[:, :2] * wide - middle) @ turn + middle) / wide
+    box = np.asarray(raw[2], np.float64).reshape(2, 2)
+    centre = box.mean(0)
+    box = (box - centre) * abs(factor) + moved(centre[None])
+    return moved(raw[0]), None if raw[1] is None else moved(raw[1]), box.ravel()
 
 
-def _smooth(frames, records, raw, made, quality, sar, stalls):
+def _smooth(frames, records, measured, made, quality, look, sar, stalls):
     """(the smoothed track, the frames a new run starts on)."""
-    kps, lm, box = zip(*(_measured(r, x) for r, x in zip(records, raw)))
+    kps, lm, box = zip(*measured)
     n = len(frames)
 
     def column(values, points):
@@ -217,26 +292,31 @@ def _smooth(frames, records, raw, made, quality, sar, stalls):
     starts = set(frames[b[direct & _bbox_jump(boxes[a], boxes[b])]].tolist())
     starts |= set(frames[1:][np.diff(frames) > LONGEST_BRIDGE].tolist()) | (stalls & set(frames[1:].tolist()))
 
-    quality = np.where(made, 0.0, quality)
-    inside = np.zeros(n, bool)
-    if len(real):
-        inside[real[0]:real[-1] + 1] = True
+    # a frame the finder missed counts where the point tracker placed it, not where that fades back to the guess
+    guess = made & (np.array([float(r.get("_points_tracked") or 0.0) for r in records]) < 0.99)
+    quality, look = np.where(guess, 0.0, quality), np.where(guess, 0.0, look)
     flow = np.array([bool(r.get("_flow_bridged")) for r in records])
-    quality[made & (flow | ~inside)] = FOLLOWED          # elsewhere the sightings on both sides know better
     points = column(kps, 5)
     pose = np.array([p or (np.nan,) * 3 for p in map(_pose, points)], np.float64)
     dense = np.concatenate([column(lm, 106), column([r.get("landmark_3d_68") for r in records], 68)], 1)
     dense = np.concatenate([dense, boxes.reshape(n, 2, 2)], 1)
-    groups = np.isfinite(dense).all(2)
-    dense = np.where(groups[..., None], dense, points.mean(1)[:, None])      # a record without them does not get them
-    path = BidirectionalRTSSmoother().smooth(frames, points, quality, pose, starts, sar=sar, dense=dense)
+
+    def smooth():
+        runs, inside = np.cumsum(np.isin(frames, list(starts))), np.zeros(n, bool)
+        for r in np.unique(runs[real]):
+            its = real[runs[real] == r]
+            inside[its[0]:its[-1] + 1] = True
+        # between two sightings of one run these know better than the guess
+        ours, seen = (np.where(guess & (flow | ~inside), FOLLOWED, q) for q in (quality, look))
+        return BidirectionalRTSSmoother().smooth(frames, points, ours, pose, starts, sar=sar, dense=dense, look=seen)
+    path = smooth()
 
     # Blur misplaces a face by a part of the eye distance. Further than all of it from the path, it really moved.
     far = np.linalg.norm(path.kps.mean(1) - points.mean(1), axis=1) > np.linalg.norm(points[:, 1] - points[:, 0], axis=1)
     moved = frames[1:][(far & ~made)[1:] != (far & ~made)[:-1]]
     if len(moved):
         starts |= set(moved.tolist())
-        path = BidirectionalRTSSmoother().smooth(frames, points, quality, pose, starts, sar=sar, dense=dense)
+        path = smooth()
     return path, starts
 
 

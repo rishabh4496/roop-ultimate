@@ -71,8 +71,9 @@ def _get_fm_restorer():
 def _restore_crop(crop_bgr):
     """Return a face-restored copy of the crop, or the original on any failure."""
     try:
+        from roop.processors.enhance_common import keep_colour
         out, _scale = _get_fm_restorer().Run(None, None, crop_bgr)
-        return out
+        return keep_colour(out, crop_bgr)
     except Exception:
         traceback.print_exc()
         return crop_bgr

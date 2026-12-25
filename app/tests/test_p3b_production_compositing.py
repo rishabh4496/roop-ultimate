@@ -67,7 +67,7 @@ def _hidden():
     return frame
 
 
-def _run(mask_name='mask_xseg', plate=None, frontalize=False, **settings):
+def _run(mask_name='mask_xseg', plate=None, frontalize=False, extra=(), **settings):
     """One face through the real process_face; the masks see exactly the hand."""
     plate = _plate() if plate is None else plate
     mgr = ProcessMgr(progress=lambda *args: None)
@@ -97,7 +97,7 @@ def _run(mask_name='mask_xseg', plate=None, frontalize=False, **settings):
     mgr._stamp_track_permission(face, 0, 0)
     painted, seen = [], MASK_INPUTS
     seen.clear()
-    mgr.processors = [Swap(), Mask()]
+    mgr.processors = [Swap(), Mask(), *extra]
     names = {'verify_swap': False, 'autorotate_faces': False, 'lipsync_enabled': False,
              'jaw_reshape': False, 'restore_original_mouth': False, 'restore_original_eyes': False,
              'pupil_gaze_retention': 0.0, 'micro_expression_restore': 0.0,

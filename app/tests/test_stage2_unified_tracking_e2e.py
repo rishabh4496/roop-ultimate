@@ -156,7 +156,8 @@ def test_anna_stays_swapped_and_ben_stays_himself_through_the_hug(solved):
         assert face.get("swap_weight", 1.0) == 1.0
         row = swapped_everywhere(solved, f)[330, :, 0]
         assert (row[540:740] == 50).all(), f                     # every pixel of Ben
-        assert (row[402:535] == 200).all(), f                    # Anna right up to him
+        assert (row[402:532] == 200).all(), f                    # Anna up to two cells of border
+        assert (np.diff(row[402:541].astype(int)) <= 0).all(), f    # and one soft step from her to him
 
 
 def test_a_resumed_project_gets_the_same_faces_bit_for_bit_and_runs_no_network(solved, tmp_path, monkeypatch):

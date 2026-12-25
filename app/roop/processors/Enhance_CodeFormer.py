@@ -38,6 +38,8 @@ class Enhance_CodeFormer():
     # stage skip the lock, so this class's HOST work stops serialising
     # against every other worker thread. See enhance_common.exclusive.
     self_excluding = True
+    # Its network paints its own eye and lid colours: ProcessMgr puts the swap's back.
+    paints_own_colour = True
     type = 'enhance'
     # The 5-point alignment this model was TRAINED on. CodeFormer, like every
     # other restorer here that declares one, learned its prior from FFHQ-

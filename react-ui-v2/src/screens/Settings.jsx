@@ -43,7 +43,7 @@ const OPTIONS = {
 };
 const HELP = {
   tracking_engine: 'samurai_sentry_tapnext follows people through covers, blur and hugs, and places every swapped face from the frames before and after it. classic is the older frame-by-frame tracking; the other tracking settings then do nothing.',
-  tracking_speed_mode: 'adaptive_fast: 24 face points on covered, blurred or fast-turning frames, and SAM 2 where someone comes near a swapped face or the finder lost it. full_shot: every frame, much slower. ultra: like adaptive_fast with finer points, about 1.7 GB of video memory.',
+  tracking_speed_mode: 'adaptive_fast: 24 face points on covered, blurred or fast-turning frames, and SAM 2 where someone comes near a swapped face or the finder lost it. full_shot: every frame, much slower. ultra: like adaptive_fast with a wider view around the face, slower there, about 2.7 GB of video memory.',
   temporal_smoother_mode: 'bidirectional_rts smooths each shot forward and backward, so the swap does not trail a fast head. causal only looks back. Live mode always uses its own fast filter.',
   sam2_tracker_model: 'tiny is fast. small is more exact and slower; if its weights are missing or not approved, tiny is used and the log says so. off: people are not followed and nobody is cut out of a swap.',
   flow_backend: 'What carries a face the finder lost. If neuflow_v2 cannot run, the CPU method cv does it and the log says so.',

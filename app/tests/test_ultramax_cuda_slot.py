@@ -212,6 +212,26 @@ class CudaRoute(unittest.TestCase):
         self.assertGreater(float(np.abs(outs[0] - outs[1]).max()), 0.1)
         slot.close()
 
+    def test_the_result_is_copied_before_the_next_worker_may_write(self):
+        """Workers share the slot and have streams of their own: a copy still queued when the lock opens would read
+        the next face."""
+        torch = self.torch
+        slot, seen = self._slot(graph=False), []
+        slot.infer_cuda(torch.zeros(SHAPE, dtype=torch.float16).cuda(), 0.5)
+        real = torch.nan_to_num_
+        stream = torch.cuda.current_stream()
+
+        class Spy:
+            def synchronize(self):
+                seen.append('wait')
+                stream.synchronize()
+
+        with unittest.mock.patch.object(torch.cuda, 'current_stream', return_value=Spy()), \
+                unittest.mock.patch.object(torch, 'nan_to_num_', side_effect=lambda *a, **k: (seen.append('copied'), real(*a, **k))[1]):
+            slot.infer_cuda(torch.zeros(SHAPE, dtype=torch.float16).cuda(), 0.5)
+        self.assertEqual(seen[-2:], ['copied', 'wait'])
+        slot.close()
+
     def test_non_finite_output_is_zeroed(self):
         """The slot's documented sanitisation: NaN -> 0, +inf -> 1, -inf -> -1."""
         torch = self.torch

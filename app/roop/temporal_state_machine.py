@@ -104,9 +104,10 @@ def swap_timeline(seen, mask_presence=None, point_visibility=None, overlap=None,
     finder has nothing AND every tracker that measured the frame (`mask_presence`, `point_visibility`: visible share,
     NaN where not measured) says gone. In between the swap stays on, whatever a single frame says.
 
-    The opacity goes up and down over FADE_FRAMES frames; a face that is there from the shot's first frame or to its
-    last does not fade there. `paintable` says on which frames there is a face to paint: a fade out ends on the last
-    of them, because after it nothing would show.
+    The opacity goes up and down over FADE_FRAMES frames; a face that is there from the shot's first frame or can be
+    painted to its last does not fade there. `paintable` says on which frames there is a face to paint: a fade out ends on the last
+    of them, because after it nothing would show. A long time without one (more than two
+    fades) ends the swap too, whatever the trackers see: the back of a head is still there for them.
     """
     seen = np.asarray(seen, bool)
     n = len(seen)
@@ -123,18 +124,23 @@ def swap_timeline(seen, mask_presence=None, point_visibility=None, overlap=None,
         on[k] = state
 
     paint = np.arange(n) if paintable is None else np.flatnonzero(paintable)
+    there = np.flatnonzero(seen | np.isin(np.arange(n), paint))
+    for before, after in zip(there, there[1:]):
+        if after - before > 2 * FADE_FRAMES + 1:
+            on[before + 1:after] = False
     at, level, leaving = np.arange(n), np.zeros(n), np.zeros(n, bool)
     edges = np.flatnonzero(np.diff(np.r_[False, on, False].astype(int)))
     for first, end in edges.reshape(-1, 2):
         up = np.where(at >= first, at - first + 1.0 if first else np.inf, 0.0)
         out = end + FADE_FRAMES
-        if end == n:
+        if end == n and n - 1 in paint:
             down = np.full(n, np.inf)
         else:
             some = paint[(paint >= first) & (paint < out)]
             out = min(out, some[-1] + 1) if len(some) else out
             down = np.maximum(out - at, 0.0)
         level = np.maximum(level, np.minimum(up, down))
+        leaving &= at < first                    # back before the fade was over
         leaving |= (at >= first) & (down > 0) & (down <= FADE_FRAMES)
     opacity = 0.5 * (1.0 - np.cos(np.pi * np.minimum(level, FADE_FRAMES + 1) / (FADE_FRAMES + 1)))
 

@@ -18,7 +18,7 @@ test('Model Center says what the current setup can run, why a choice cannot, and
   // A choice the engine says nothing about is not called ready.
   await expect(swap.locator('.mc-choice', { hasText: 'uniface' })).toContainText('not checked');
 
-  await page.getByRole('searchbox', { name: 'Find a model or file' }).fill('gpen_bfr_1024');
+  await page.getByRole('searchbox', { name: 'Find a model or file' }).fill('GPEN-BFR-512');
   await expect(page.locator('[data-testid^="model-center-"] .mc-choice summary')).toHaveCount(1);
   await page.getByRole('button', { name: 'Ready', exact: true }).click();
   await expect(page.getByText('No model matches.')).toBeVisible();

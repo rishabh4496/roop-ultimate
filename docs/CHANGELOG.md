@@ -5,6 +5,67 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-25
+
+- **The tracking was tried out in four hard scenes, and what failed was repaired (stage 6 of 6).** `app/tests/test_tracking_stress_suite.py` makes them from
+  clips you name, renders them with the settings of a fresh installation and compares every frame with the known truth: a head whipping round in
+  motion blur, a hand and a banana over the mouth, two people who meet, overlap and cross, and a cut with the person leaving and coming back.
+- **Fixed: in a long hug the swap went missing or tilted.** Three or four visible points, often only chin and mouth, now carry the whole face along. A gap of
+  12 frames or more is bridged in a straight line; the curve through it had bent so far that the box of the face became flat.
+- **Fixed: the swap was painted on the hair and neck of the person in front.** SAM 2 follows faces, so those are in nobody's mask. Next to a person
+  who is known to be in front (up to a third of a face away), what is outside the swapped person's own mask now keeps its pixels. 0.3 ms per frame of a contact, one thread.
+- **Fixed: the swap was painted on fingers over a mouth.** The repair for masks that come out too small took a covered face for one.
+- **Fixed: a smear pulled the turn of a head.** All its frames are wrong the same way; between better frames they no longer count.
+- **Fixed: a person who leaves right before a cut fades out** like any other instead of disappearing.
+- **Fixed: the swap flashed when a person turned all the way round.** Coming back they are a new track, and the two tracks of one person were taken for
+  two people who both match the photo, so neither was sure of it and every frame decided for itself. Tracks that are never seen together (at most 15 % of the shorter one) no longer
+  compete when both clearly look like the photo; a doubtful one still gets nothing.
+- **Fixed: it also vanished in one frame there.** For a few frames the finder took hair for the face, and the fade was spent on those. A weak sighting
+  lying on its side that jumps away right beside a disappearance is not the face any more, and a face that is gone for more than 8 frames fades
+  also while its head can still be seen.
+- **Fixed: a face on the ear of a head that turns away.** Past the side view the finder is 99 % sure of a face where only an ear and a cheek are left.
+  The swap now fades out when less than a quarter of the tracked points can be seen and the head was just seen from the side. It comes back when more than a
+  third is there again: before that the swap model paints an eye on the cheek.
+- **Fixed: the swap looked too much to the front while a head turned back from the side.** The few points left there slide over the cheek. Where
+  they fit no turn of the head, the finder's clear sighting counts instead; under a hand or another face the points still lead.
+- **Fixed: a person's own head cut out of their swap.** A face found on the back of a turned head was followed as a second person, and its mask counted as
+  somebody in front: half of the cheek showed the original for some frames, long after the face was back. Somebody never seen next to the swapped
+  person, but found where they just were, is that same head.
+- **Fixed: crumbs of the original face at a lip corner.** The occluder model took a shining lip for an object. A small compact spot with face all
+  around it is no object and is closed now (under 1 % of the face); thin pieces like hair or a glasses frame stay. 0.3 ms per face.
+- **Points are tracked at the scale the model was trained on.** Fed with 256 pixels they followed only half of a head that tilts to one side and
+  back (17 degrees off at worst, now 0.7). A 320 pixel middle of the 512 pixel picture is used.
+- **All restorers were checked for faults.** Flicker: one eye going sharp and soft (UltraMax), the automatic choice of a restorer switching on single frames
+  (the last 15 faces decide together now), DMDNet leaving turned faces unrestored. Colour and shape: DMDNet got its pictures with red and blue swapped and
+  landmarks in the wrong place, the graphics card version of GPEN 256 Pro drew an edge around the crop and rounded down, one UltraMax worker could overwrite the picture
+  of another. Restoreformer++ now works with one session where there is no memory for more.
+- **Fixed: every finished video came out a little darker, faces or not.** Reading and writing used the fast colour conversion of ffmpeg, which cuts
+  decimals off: 1.7 of 219 brightness levels and up to 2.7 of 255 per colour. Read and written exactly, a picture nobody touches now comes back the same.
+  Costs about 1 ms per 1080p frame in ffmpeg's own process. Full-range videos, as many phones make them, lost up to 0.85 of 255 levels of colour
+  on writing; they are written with 12 bits first and then rounded.
+- **Fixed: swapped skin was a little less red.** Colour matching runs twice for every face and cut decimals off each time, 0.7 to 1.4 levels; so did the
+  default restorer. All of it rounds now.
+- **Fixed: lips turned brown and eyes grey.** The clarity filter, on by default, pulled every colour towards the average of the face: red lips and
+  blue eyes lost a third of their colour. Now it only holds back colours stronger than practically any in the original face.
+- **Fixed: a faint copy of the forehead above some heads.** Outside the cut-out face the last row of pixels was repeated. Nothing is painted there now.
+- **Fixed: GPEN, GPEN 256, GPEN Ultimate, Codeformer, GFPGAN, Restoreformer++ and DMDNet changed the colour of the eyes.** Their networks paint
+  what they learned: grey-blue eyes came out brown or green, once one of each, and eyelids orange. They give the detail now and the swap gives the colour, as
+  GPEN Realistic, GPEN 256 Pro and UltraMax always did. Cleaning up a picture in the Face Manager keeps the eye colour too. GPEN and GPEN Realistic
+  now give the same picture; GPEN Realistic is a little faster.
+- **Smaller repairs:** KEEP chosen on a batch card did nothing. GPEN Realistic was planned with a quarter of the pixels it works on, so with little video memory
+  too many ran at once. The Studio preview showed strengths and cut-outs of a render of other people. The two filters against flicker kept the pictures of faces that
+  were long gone; a face that comes back after that starts fresh.
+- **Faster: pasting a large face takes about half the time.** The wide soft edge of the mask is made on a smaller copy (`mask_roi.feather`). One face
+  700 pixels wide in 1080p, one thread: 53 ms, before 96. The mask differs by at most 3 of 255 levels.
+- **Faster: the point tracker starts about 2.5 s sooner per video.** Only the network is read from its 2.5 GB file, and the file is checked once
+  instead of twice. The 52 ms for every hard frame (both directions, 320 pixels) stay: the graphics card needs them.
+- **A restorer that cannot start is tried once,** no longer again for every face; and very long blurs on a swap cost half as much.
+- **Known limits of the swap model, seen with two local facesets:** eyes that are squeezed shut or half closed come out more open, very strong
+  grimaces come out milder, and brown eyes on a blue-eyed person come out grey. "Restore original eyes" brings the eyes of the video back. The blink
+  detection behind `ROOP_TEMPORAL_EXPRESSION` stays off: the eye points read 0.30 for a squeezed eye and 0.35 for an open one, so it cannot tell.
+- **GPEN 1024 and GPEN 2048 left the menu.** There is no download with a clear licence for their model files; saved projects that name them still load.
+- **Editor tools:** the AI upscaler left seams between its tiles (it now needs a fifth more of them on cards with 6 GB), the colorizer took the blue channel for the lightness, and the C64 filter had red and blue swapped.
+
 ## 2026-12-24
 
 - **The painted face stays steady too (stage 5B of 6). On by default.** Five new settings under "Identity & tracking"; `classic` turns them all off.
@@ -79,12 +140,13 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
   towards the cover. On those frames 24 points on the face are now followed from the clear frames before and after
   (TAPNext++, Apache-2.0), and hidden ones are placed with a 3D head. All other frames, and clips without such a moment,
   do not change. Setting "Where faces are followed closely": `off`, `adaptive_fast` (default), `full_shot` (every frame) or
-  `ultra` (larger crop, slower, about 1.7 GB of video memory).
+  `ultra` (larger crop, slower, about 2.7 GB of video memory).
 - **Measured on an RTX 4070, 120-frame clips with a cover pasted over the mouth:** the five points that place the swap were
   3.6% and 7.0% of the eye distance off the uncovered clip, instead of 11.3% and 16.6%, and the video was closer to the
   render without the cover. Tilt on one of them was a little worse (1.0 instead of 0.6 degrees). A turning head came out
-  no steadier, and a kiss clip had nothing to correct. It costs about 36 ms per face and covered frame plus loading the
-  model (12 to 13 s per clip here) and 1.0 GB of video memory, freed before swapping starts.
+  no steadier, and a kiss clip had nothing to correct. These numbers were taken with the first, 256 pixel
+  version. The one that ships costs about 50 ms per face and covered frame plus loading the model (12 to 13 s per clip
+  here) and about 1.5 GB of video memory, freed before swapping starts.
 - **Not noticed yet:** a cover that stays to the end of a shot or for more than about 420 frames, and a skin-coloured hand
   on a turning head. Real hands, food and motion blur have not been measured in a render, nor has an RTX 3060.
 - **Projects saved before this version track their faces once more when resumed.** The saved face records now say whether

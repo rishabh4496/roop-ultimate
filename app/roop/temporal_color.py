@@ -26,7 +26,7 @@ its two parts so a per-track EMA can sit between them:
 
     stats_of(crop)  -> (mean[3], cov[3,3])       first / second order LAB statistics, sampled like production
     lct_affine / rct_affine(src stats, tgt stats) -> (A[3,3], b[3])      LAB' = A @ LAB + b
-    apply_affine(crop, A, b) -> BGR uint8        the production clamp-and-truncate
+    apply_affine(crop, A, b) -> BGR uint8        the production clamp-and-round
 
 Two smoothing modes, because they fail differently (measured in ``tests/probe_color_ema.py``):
 
@@ -107,10 +107,10 @@ def rct_affine(src, tgt) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def apply_affine(source_bgr: np.ndarray, A: np.ndarray, b: np.ndarray, lab_image: Optional[np.ndarray] = None):
-    """``LAB' = A @ LAB + b`` with production's clamp-then-truncate, back to BGR uint8."""
+    """``LAB' = A @ LAB + b`` with production's clamp-then-round, back to BGR uint8."""
     s_f = (cv2.cvtColor(source_bgr, cv2.COLOR_BGR2LAB) if lab_image is None else lab_image).astype(np.float32)
     out = cv2.transform(s_f, np.hstack([A, np.asarray(b, np.float32).reshape(3, 1)]).astype(np.float32))
-    out = np.clip(out, 0.0, 255.0).astype(np.uint8)
+    out = np.rint(np.clip(out, 0.0, 255.0)).astype(np.uint8)
     return cv2.cvtColor(out, cv2.COLOR_LAB2BGR)
 
 
@@ -262,7 +262,7 @@ def _paint_over(picture, lab, amount):
 
 
 def find_cover(target: np.ndarray, tone: np.ndarray, hold: float, kps, M: np.ndarray,
-               front: Optional[np.ndarray] = None) -> Optional[Cover]:
+               front: Optional[np.ndarray] = None, sar: float = 1.0) -> Optional[Cover]:
     """What covers the face in the crop `target`, or None.
 
     `tone`: `face_tone` of the clear face. `M`: picture to crop. `front`: crop-sized mask of who stands in front.
@@ -270,9 +270,12 @@ def find_cover(target: np.ndarray, tone: np.ndarray, hold: float, kps, M: np.nda
     little of the face is visible."""
     from roop.trajectory_cache import similarity_matrices, template_points
     cells = (TONE, TONE)
-    to_picture = similarity_matrices(template_points()[None] * (TONE / 112), kps)[0]
+    to_picture = similarity_matrices(template_points()[None] * (TONE / 112), np.asarray(kps, float) * (sar, 1.0))[0]
+    to_picture[0] /= sar                                             # where a pixel is wider than high
     to_crop = np.asarray(M, float) * (TONE / target.shape[1])
     onto = np.hstack([to_crop[:, :2] @ to_picture[:, :2], to_crop[:, :2] @ to_picture[:, 2:] + to_crop[:, 2:]])
+    if not np.isfinite(onto).all():
+        return None
     clear = _lab(cv2.warpAffine(tone, onto, cells, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
     now = _lab(cv2.resize(target, cells, interpolation=cv2.INTER_AREA))
     known = 0.0 if front is None else (cv2.resize(front, cells, interpolation=cv2.INTER_AREA) > 25) * 1.0

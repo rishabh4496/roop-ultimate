@@ -152,7 +152,7 @@ class Frame_Upscale():
 
 
     def merge_tile_frames(self, tile_frames, temp_width : int, temp_height : int, pad_width : int, pad_height : int, size) -> Frame:
-        merge_frame = np.zeros((pad_height, pad_width, 3)).astype(np.uint8)
+        merge_frame = np.zeros((pad_height, pad_width, 3), np.uint8)
         tile_width = tile_frames[0].shape[1] - 2 * size[2]
         tiles_per_row = min(pad_width // tile_width, len(tile_frames))
 
@@ -255,14 +255,14 @@ class Frame_Upscale():
     def _run_impl(self, temp_frame: Frame, thread_safe: bool) -> Frame:
         # Tile canvas size. The model runs once per tile, so a small tile (the
         # old fixed 128) means 100+ tiny inferences per 1080p×4 frame — mostly
-        # launch/copy overhead, and the fixed 2px overlap is re-computed on every
+        # launch/copy overhead, and the fixed 8px overlap is re-computed on every
         # tile edge. A larger tile does the SAME per-pixel work in far fewer,
         # bigger inferences (better GPU efficiency) with proportionally less
         # overlap waste, and — because each output pixel still comes from one
         # tile's interior — the result is effectively unchanged. Tune with
         # ROOP_UPSCALE_TILE (px); lower it if VRAM is tight on heavy ×4 models.
         tile_px = self._tile_size()
-        size = (tile_px, 8, 2)
+        size = (tile_px, 8, 8)       # 2 px of overlap were less than a model looks around: seams at every tile
         temp_height, temp_width = temp_frame.shape[:2]
         upscale_tile_frames, pad_width, pad_height = self.create_tile_frames(temp_frame, size)
         input_name = self.model_inputs[0].name
@@ -293,7 +293,7 @@ class Frame_Upscale():
                                                     , temp_height * self.scale
                                                     , pad_width * self.scale, pad_height * self.scale
                                                     , (size[0] * self.scale, size[1] * self.scale, size[2] * self.scale))
-        return final_frame.astype(np.uint8)
+        return final_frame
 
     def Run(self, temp_frame: Frame) -> Frame:
         """Single-thread path with bounded tile batching and io_binding."""

@@ -111,7 +111,7 @@ class Enhance_GPENRealistic:
               'https://huggingface.co/facefusion/models-3.0.0/resolve/main/'
               'gpen_bfr_256.onnx'),
         512: ('GPEN-BFR-512.onnx',
-              'https://huggingface.co/countfloyd/deepfake/resolve/main/'
+              'https://huggingface.co/CountFloyd/deepfake/resolve/main/'
               'GPEN-BFR-512.onnx'),
     }
     _SIZE = 512

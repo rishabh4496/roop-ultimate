@@ -26,6 +26,11 @@ from roop.shot_feed import ArrayFeed  # noqa: E402
 SCALE, CENTRE = 80.0, np.array([300.0, 240.0])
 
 
+@pytest.fixture(autouse=True)
+def _no_file_checked_yet(monkeypatch):
+    monkeypatch.setattr(pt, "_checked", [])
+
+
 # ── a head whose true angles are known ────────────────────────────────────────────────────────────────
 
 def own_head(seed=3):
@@ -488,6 +493,36 @@ def test_crop_repeats_the_edge_and_swaps_the_channels():
     assert (crop[0] == 40).all() and (crop[2] == 200).all()
 
 
+@pytest.mark.parametrize("size", [320, 512])
+def test_the_network_sees_the_scale_it_was_trained_on(size):
+    """512 pixels are its 256 units. A smaller crop is the middle of that picture, not the whole of it made smaller:
+    fed that way it followed only half of a head's movement."""
+    class Listening(FakeNet):
+        def __call__(self, video, query_points=None, state=None):
+            self.asked = query_points if state is None else self.asked
+            return super().__call__(video, query_points, state)
+    net, stretch = Listening(), hs.Stretch(0, 9, 3, 6, (0, 9))
+    boxes, seed = {f: np.array([110.0, 70, 210, 170]) for f in range(10)}, np.tile([[160.0, 120.0]], (24, 1))
+    seed[1] += (22, 11)                                       # a tenth and a twentieth of 2.2 face boxes
+    with ArrayFeed(numbered_clip(10), device="cpu") as feed:
+        got = tracker_with(net, size).track(feed, stretch, boxes, {0: seed, 9: seed}, {0: 1.0, 9: 1.0})
+    assert np.allclose(net.asked[0, 0], [0, 128, 128], atol=1.3)            # the crop sits on whole pixels
+    assert np.allclose(net.asked[0, 1] - net.asked[0, 0], [0, 12.8, 25.6], atol=0.4)
+    assert np.allclose(got.points[0], seed, atol=0.05)
+
+
+def test_the_middle_of_the_position_table_goes_with_the_middle_of_the_picture():
+    import torch
+
+    class Net:
+        def _video_pos_emb(self, h, w):
+            return torch.arange(h * w).reshape(1, 1, h * w, 1)
+    net = Net()
+    pt._look_at_the_middle(net, 320)
+    table = net._video_pos_emb(40, 40).reshape(40, 40)
+    assert table[0, 0] == 12 * 64 + 12 and table[-1, -1] == 51 * 64 + 51
+
+
 def test_points_come_back_in_picture_pixels():
     got, truth, _ = run_track(60, [5, 50])
     assert got.first == 0 and got.points.shape == (60, 24, 2) and got.visibility.shape == (60, 24)
@@ -513,7 +548,7 @@ def test_each_direction_starts_on_a_clear_frame_near_the_covered_part():
 
 
 def crop_path(boxes, clear, hard):
-    return pt._path(boxes, hs.Stretch(0, 59, hard[0], hard[1], tuple(clear)))
+    return pt._path(boxes, hs.Stretch(0, 59, hard[0], hard[1], tuple(clear)), 2.2)
 
 
 def test_crop_does_not_follow_the_box_of_a_covered_face():
@@ -602,8 +637,45 @@ def test_blocked_weights_give_a_reason_and_no_exception():
     with mock.patch("torch.cuda.is_available", lambda: False):
         assert "GPU" in pt.unavailable_reason()
     with mock.patch("torch.cuda.is_available", lambda: True), \
-            mock.patch("roop.tracking_models.weight_path", lambda name: name):
+            mock.patch("roop.tracking_models.weight_path", lambda name: __file__):
         assert pt.unavailable_reason() is None
+
+
+def test_the_large_file_is_checked_once_per_job(monkeypatch, tmp_path):
+    """Its checksum takes 1.6 s, and it was made twice in a row."""
+    import torch
+    checks, file = [], tmp_path / "weights"
+    file.write_bytes(b"approved")
+    monkeypatch.setattr(pt.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(pt.importlib.util, "find_spec", lambda _name: object())
+    monkeypatch.setattr(pt.tracking_models, "weight_path", lambda name: checks.append(name) or str(file))
+    monkeypatch.setattr(pt, "_network", lambda path: loaded.append(path) or torch.nn.Identity())
+    monkeypatch.setattr(pt, "_look_at_the_middle", lambda *_a: None)
+    loaded = []
+    for job in (1, 2):
+        assert pt.unavailable_reason() is None
+        pt.TapNextFaceTubeTracker(320, device="cpu").load()
+        assert len(checks) == job and loaded == [str(file)] * job
+    pt.TapNextFaceTubeTracker(320, device="cpu").load()                  # nobody has asked just before
+    assert len(checks) == 3
+    assert pt.unavailable_reason() is None
+    file.write_bytes(b"something else")                                  # replaced after the check
+    pt.TapNextFaceTubeTracker(320, device="cpu").load()
+    assert len(checks) == 5
+
+
+def test_the_network_is_read_without_the_training_state(tmp_path, monkeypatch):
+    import torch
+    tapnext_torch = pytest.importorskip("tapnet.tapnext.tapnext_torch")
+    small = lambda **k: whole(image_size=(32, 32), width=24, num_heads=2, lru_width=24, depth=1)
+    whole = tapnext_torch.TAPNext
+    net = small()
+    path = tmp_path / "weights.ckpt"
+    torch.save({"state_dict": {f"tapnext.{k}": v for k, v in net.state_dict().items()}, "optimizer_states": [torch.zeros(9)]}, path)
+    monkeypatch.setattr(tapnext_torch, "TAPNext", small)
+    got = pt._network(str(path))
+    assert not got.training and got.state_dict().keys() == net.state_dict().keys()
+    assert all(torch.equal(v, net.state_dict()[k]) for k, v in got.state_dict().items())
 
 
 def test_too_little_video_memory_is_said_and_nothing_is_loaded():
@@ -713,7 +785,7 @@ def test_hard_frames_get_new_points_and_the_mark():
     for f in HARD:
         x = faces[f][0]
         assert np.abs(x.kps - true_kps(f)).max() < 1.0 < off / 10
-        assert x["_points_tracked"] is True and x["_stage2_geometry"] is True and not x["reuse_flow_warp"]
+        assert x["_points_tracked"] == 1.0 and x["_stage2_geometry"] is True and not x["reuse_flow_warp"]
         assert x.kps.dtype == np.float32 and x.pose.dtype == np.float32
         assert np.abs(x.pose - (0, truth_at(f)["yaw"], truth_at(f)["roll"])).max() < 1.0
         true = view(own_head().points, truth_at(f)["yaw"], 0, truth_at(f)["roll"])
@@ -765,6 +837,89 @@ def test_unsolved_frames_are_carried_then_left_alone():
     report = run_step(faces, TrueTracker(blind=range(41, 79)))
     assert np.array_equal(faces[60][0].kps, old) and not faces[60][0].get("_points_tracked")
     assert report.reasons["points hidden"] >= 8
+
+
+class Slipping(TrueTracker):
+    """Half of the points slide over the skin while the head is turned, so no placement of the head fits them."""
+
+    def track(self, *a):
+        t = super().track(*a)
+        for i in range(len(t.points)):
+            if t.first + i in HARD:
+                t.points[i, ::2] += (26.0, 0.0)
+                t.points[i, 1::2] -= (26.0, 0.0)
+        return t
+
+
+@pytest.mark.parametrize("yaw, slips, over, guessed, kept", [
+    (72, True, 0.0, False, True), (72, False, 0.0, False, False), (0, True, 0.0, False, False),
+    (72, True, 0.4, False, False), (72, True, 0.0, True, False)])
+def test_points_that_do_not_fit_the_head_leave_a_profile_where_the_finder_saw_it(
+        monkeypatch, yaw, slips, over, guessed, kept):
+    monkeypatch.setitem(globals(), "truth_at", lambda f: dict(yaw=yaw + 0.02 * f, roll=0.0))
+    faces = job_faces()
+    old = {f: faces[f][0].kps.copy() for f in HARD}
+    for f in HARD if guessed else ():
+        faces[f][0]["_interpolated"] = True
+    jobs = [job._replace(overlap={f: over for f in job.seen}) for job in ps.find(faces, SOURCES, (), N, "adaptive_fast")]
+    report = ps.run(jobs, None, (Slipping if slips else TrueTracker)())
+    assert all(np.array_equal(faces[f][0].kps, old[f]) == kept for f in HARD)
+    assert (report.reasons["points do not fit"] >= len(HARD)) == kept
+
+
+class EyeOffTheHead(TrueTracker):
+    """The left eye sits 5 px lower than the head has it, more and more over the turn, and hides for four frames."""
+
+    def track(self, *a):
+        t = super().track(*a)
+        for i in range(len(t.points)):
+            f = t.first + i
+            t.points[i, :3, 1] += 5.0 * np.clip((f - 40) / 10, 0, 1) * np.clip((80 - f) / 10, 0, 1)
+            if 58 <= f < 62:
+                t.visibility[i, :3] = 0.1
+        return t
+
+
+def test_an_eye_that_hides_for_a_moment_does_not_tilt_the_face():
+    faces = job_faces()
+    run_step(faces, EyeOffTheHead())
+    roll = [np.degrees(np.arctan2(*(faces[f][0].kps[1] - faces[f][0].kps[0])[::-1])) for f in range(54, 66)]
+    assert np.abs(np.diff(roll)).max() < 1.0, np.round(roll, 2)      # it was 5.3; the rest is the fit without the eye
+
+
+class OnlyTheChin(TrueTracker):
+    """Behind somebody else's head: for 32 frames a corner of the mouth, the lower lip and the chin are all there is."""
+
+    def __init__(self, apart=0.0, lost=None):
+        super().__init__()
+        self.apart, self.lost = apart, lost
+
+    def track(self, *a):
+        t = super().track(*a)
+        for i in range(len(t.points)):
+            if 44 <= t.first + i < 76:
+                t.visibility[i] = 0.1
+                t.visibility[i, [19, 22, 23]] = 0.97
+                t.points[i, 23, 0] += self.apart
+                if self.lost == t.first + i:
+                    t.points[i, 23] = np.nan
+        return t
+
+
+def test_a_face_is_held_by_the_few_points_that_still_show():
+    """Three points are too few for the turn of a head, but where it is and how it is tilted they do say."""
+    faces = job_faces()
+    report = run_step(faces, OnlyTheChin())
+    off = [np.abs(faces[f][0].kps - true_kps(f)).max() for f in range(44, 76)]
+    assert max(off) < 3.0, np.round(off, 1)                              # the eyes are 80 px apart
+    assert report.kept == 0
+    faces = job_faces()                                                  # points that contradict each other say nothing
+    old = faces[60][0].kps.copy()
+    run_step(faces, OnlyTheChin(apart=40.0))
+    assert np.array_equal(faces[60][0].kps, old)
+    faces = job_faces()
+    run_step(faces, OnlyTheChin(lost=60))                                # a point without a place
+    assert np.array_equal(faces[60][0].kps, old) and np.abs(faces[59][0].kps - true_kps(59)).max() < 3.0
 
 
 def test_result_on_the_other_face_is_refused():
@@ -957,7 +1112,7 @@ def test_the_step_reads_the_trimmed_clip_and_renews_what_depends_on_the_faces(mo
     from roop.stage_cache import serialize_plan
     pm, tracker = Manager(job_faces()), TrueTracker()
     pm.run(monkeypatch, tracker, start=40)
-    assert pm.fed == [256, ("clip.mp4", 40, N)]                 # the feed counts from the trim, like the faces
+    assert pm.fed == [320, ("clip.mp4", 40, N)]                 # the feed counts from the trim, like the faces
     assert [(s.hard_first, s.hard_last) for s in tracker.seen] == [(40, 80)]
     assert pm._temporal_faces[60][0]["_points_tracked"] and pm._points_mode == "adaptive_fast"
     fresh = build_stage2_plan(pm._temporal_faces, SOURCES)[0]
@@ -969,7 +1124,7 @@ def test_the_step_reads_the_trimmed_clip_and_renews_what_depends_on_the_faces(mo
 def test_ultra_uses_the_larger_crop(monkeypatch):
     pm = Manager(job_faces())
     pm.run(monkeypatch, TrueTracker(), "ultra")
-    assert pm.fed[0] == 384 and pm._points_mode == "ultra"
+    assert pm.fed[0] == 512 and pm._points_mode == "ultra"
 
 
 def test_nothing_is_loaded_when_off_when_easy_or_without_the_model(monkeypatch, capsys):
@@ -1067,7 +1222,7 @@ def test_a_missing_tapnet_package_counts_as_not_available(monkeypatch):
     import importlib.util
     find = importlib.util.find_spec
     monkeypatch.setattr(pt.torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(pt.tracking_models, "weight_path", lambda *_a: "here")
+    monkeypatch.setattr(pt.tracking_models, "weight_path", lambda *_a: __file__)
     assert pt.unavailable_reason() is None
     monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "tapnet" else find(name, *a))
     assert "tapnet" in pt.unavailable_reason()
@@ -1178,11 +1333,8 @@ def follow(size):
 
 @pytest.mark.gpu
 def test_covered_turning_face_stays_within_1_5_degrees():
-    yaw, roll, mouth, track = follow(256)
+    yaw, roll, mouth, track = follow(320)
     eyes = np.linalg.norm(turning_photo()[2][30, 1] - turning_photo()[2][30, 0])
-    print("covered turning photo at 256: yaw %.2f / %.2f, roll %.2f / %.2f degrees (median / worst), "
-          "mouth %.1f%% of the eye distance at worst"
-          % (np.median(yaw), yaw.max(), np.median(roll), roll.max(), 100 * mouth.max() / eyes))
     assert np.median(yaw) <= 1.5 and np.median(roll) <= 1.5
     assert mouth.max() <= 0.10 * eyes
     assert track.visibility[20:40, va.LOWER].mean() < track.visibility[20:40, va.UPPER].mean() - 0.3
@@ -1196,7 +1348,7 @@ def test_speed_and_memory():
     frames, points, _, boxes, _ = turning_photo()
     clear = [f for f in range(60) if f not in COVERED]
     stretch, seeds = hs.Stretch(0, 59, 15, 44, tuple(clear)), {f: points[f] for f in clear}
-    for size in (256, 384):
+    for size in (320, 512):
         with ArrayFeed(frames, device="cuda") as feed, pt.TapNextFaceTubeTracker(size=size, device="cuda") as t:
             torch.cuda.empty_cache()
             before = torch.cuda.memory_allocated()
@@ -1207,7 +1359,7 @@ def test_speed_and_memory():
             ms = 1000 * (time.perf_counter() - start) / 60
             peak = (torch.cuda.max_memory_allocated() - before) / 2 ** 20
         print("TAPNext++ %d, both ways: %.1f ms per frame (%.0f FPS), peak %.0f MB" % (size, ms, 1000 / ms, peak))
-        if size == 256:
+        if size == 320:
             assert peak <= 1536
 
 

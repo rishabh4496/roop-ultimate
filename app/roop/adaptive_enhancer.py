@@ -10,7 +10,7 @@ guards, and output validation remain in the established processor classes.
 from __future__ import annotations
 from roop.degrade import swallowed as _swallowed
 
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass, asdict
 import importlib
 import os
@@ -23,6 +23,9 @@ import numpy as np
 
 PROFILES = ("FAST", "BALANCED", "REALISTIC", "MAX QUALITY")
 NONE = "none"
+VOTES = 15          # frames of a person that decide together, so that one odd frame does not switch the restorer
+KEPT = 512          # votes remembered per person: the workers can be that many frames apart
+VETOES = ("small-card-safety", "extreme-angle-geometry-first", "low-confidence-or-occluded")       # no majority lifts these
 
 _CANDIDATES = {
     "gpen_256_pro": ("roop.processors.Enhance_GPEN256Pro", "Enhance_GPEN256Pro", {}),
@@ -85,7 +88,13 @@ def _resolution(face, crop):
 
 
 def _pose(face):
-    return 1.0, 0.0, 0.0
+    from roop.face_util import solve_pose_5pt
+    kps = _face_value(face, "kps", None)
+    pose = None if kps is None else solve_pose_5pt(np.asarray(kps, np.float32))
+    if pose is None:
+        return 1.0, 0.0, 0.0
+    yaw, pitch = float(pose[0]), float(pose[1])
+    return _clamp(1.0 - (max(abs(yaw), abs(pitch)) - 30.0) / 55.0), yaw, pitch
 
 
 def _appearance_quality(appearance):
@@ -258,14 +267,18 @@ class AdaptiveEnhancer:
         self._previous = {}
         self._last_path = {}
         self._last_quality = {}
+        self._votes = defaultdict(dict)
         self._decisions = []
+        self._counts = Counter(), Counter()                # per path and per reason, over the whole run
         self._max_loaded = 2
         self._small_card = False
         self._fallback_seen = {}
+        self._broken = {}                                  # did not start: not tried again for every face
 
     def Initialize(self, plugin_options: dict):
         if self._loaded:
             self.Release()
+        self._broken.clear()
         self.plugin_options = dict(plugin_options or {})
         self.profile = str(self.plugin_options.get("adaptive_profile", "BALANCED")).upper()
         if self.profile not in PROFILES:
@@ -297,7 +310,13 @@ class AdaptiveEnhancer:
         with self._lock:
             proc = self._loaded.get(name)
             if proc is None:
-                proc = self._build(name)
+                if name in self._broken:
+                    raise self._broken[name].with_traceback(None)
+                try:
+                    proc = self._build(name)
+                except Exception as exc:
+                    self._broken[name] = exc
+                    raise
                 self._loaded[name] = proc
             self._loaded.move_to_end(name)
             self._active[name] += 1
@@ -345,6 +364,12 @@ class AdaptiveEnhancer:
         with self._lock:
             return dict(self._fallback_seen)
 
+    def _note(self, decision):
+        self._decisions.append(decision)
+        del self._decisions[:-400]
+        self._counts[0][decision.path] += 1
+        self._counts[1][decision.reason] += 1
+
     def Run(self, source_faceset, target_face, temp_frame):
         metrics = _face_value(target_face, "_adaptive_metrics", None) or {}
         if not metrics:
@@ -354,14 +379,25 @@ class AdaptiveEnhancer:
         metrics = dict(metrics)
         metrics["output_quality"] = self._last_quality.get(
             key, metrics.get("output_quality", 0.5))
-        current = self._last_path.get(key)
-        path, reason = choose_enhancer(
-            metrics, self.profile, current=current, small_card=self._small_card)
-        self._decisions.append(Decision(path, reason, dict(metrics)))
-        if len(self._decisions) > 400:
-            del self._decisions[:-400]
+        with self._lock:                                   # the workers render frames of one person side by side
+            votes, at = self._votes[key], _face_value(target_face, "_frame_index", None)
+            # by frame: the workers are at different places of the clip, and each place decides for itself
+            # shortcut: frames another worker is still at have no vote yet, so where quality changes a few frames
+            # may go either way; decide in Stage 2 if that is ever seen.
+            at = max(votes, default=0) + 1 if at is None else int(at)
+            near = {f: p for f, p in votes.items() if at - VOTES < f < at}
+            current = near[max(near)] if near else self._last_path.get(key) if track is None else None
+            path, reason = choose_enhancer(
+                metrics, self.profile, current=current, small_card=self._small_card)
+            if track is not None and reason not in VETOES:
+                votes[at] = near[at] = path
+                for old in sorted(votes)[:-KEPT]:
+                    del votes[old]
+                said = [*near.values()]
+                path = max(said, key=lambda p: (said.count(p), p == current))
+            self._last_path[key] = path
+            self._note(Decision(path, reason, dict(metrics)))
         if path == NONE:
-            self._last_path[key] = NONE
             self._previous[key] = {"luma": metrics.get("luma", 0.45)}
             return None, 0
         try:
@@ -375,7 +411,6 @@ class AdaptiveEnhancer:
             result, scale = proc.Run(source_faceset, target_face, temp_frame)
             quality = output_quality(result, temp_frame)
             self._last_quality[key] = quality
-            self._last_path[key] = path
             self._previous[key] = {"luma": metrics.get("luma", 0.45)}
             try:
                 target_face["_adaptive_output_quality"] = quality
@@ -396,10 +431,8 @@ class AdaptiveEnhancer:
 
     def telemetry(self):
         with self._lock:
-            counts, reasons, scores = {}, {}, []
+            (counts, reasons), scores = map(dict, self._counts), []
             for item in self._decisions:
-                counts[item.path] = counts.get(item.path, 0) + 1
-                reasons[item.reason] = reasons.get(item.reason, 0) + 1
                 # An ABSENT quality is not a quality of zero. Defaulting it to
                 # 0.0 would pull the reported band down and make a
                 # high-scoring population read as a low-scoring one -- which
@@ -475,8 +508,10 @@ class AdaptiveEnhancer:
         with self._lock:
             loaded = list(self._loaded.values())
             self._loaded.clear()
+            self._broken.clear()
             self._previous.clear()
             self._last_path.clear()
+            self._votes.clear()
             self._last_quality.clear()
         for proc in loaded:
             try:

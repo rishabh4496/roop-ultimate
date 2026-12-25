@@ -18,8 +18,8 @@ import cv2
 import numpy as np
 
 import roop.globals
-from roop import mask_roi
-from roop import tracking_config
+from roop import foreground_cutout, mask_roi
+from roop import track_lock, tracking_config
 from roop import grain_match
 from roop import linear_blend
 from roop.enhance_blend import restorer_weight
@@ -137,6 +137,25 @@ def _unknown_keeps_original(mask):
     arr = np.asarray(mask)
     finite = np.isfinite(arr)
     return mask if finite.all() else np.where(finite, arr, 1.0).astype(np.float32)
+
+
+def _open_in_blur(mask, face, M, crop_shape):
+    """The mask models take a smeared face for a covered one and cut half of it out. Where the point tracker saw that
+    nothing covers it, they have no say between chin and brows, from a sharpness of 0.5 fading to 0.3."""
+    if not isinstance(face, dict) or M is None or face.get('landmark_2d_106') is None:
+        return mask
+    share = float(np.clip((0.5 - float(face.get('_sharpness', 1.0))) / 0.2, 0.0, 1.0))
+    if share <= 0.0 or float(face.get('_visible_anchors', 0.0)) < track_lock.UNCOVERED:
+        return mask
+    h, w = np.shape(mask)[:2]
+    M = np.asarray(M, np.float64)
+    points = (np.asarray(face['landmark_2d_106'], np.float64)[:, :2] @ M[:, :2].T + M[:, 2]) * (w / crop_shape[1], h / crop_shape[0])
+    middle = points.mean(0)
+    face_area = np.zeros((h, w), np.float32)
+    cv2.fillConvexPoly(face_area, cv2.convexHull((middle + 0.92 * (points - middle)).round().astype(np.int32)), 1.0)
+    face_area = cv2.GaussianBlur(face_area, (0, 0), max(0.03 * np.ptp(points[:, 0]), 0.5))
+    mask = np.asarray(mask, np.float32)
+    return mask * (1.0 - share * face_area).reshape(h, w, *[1] * (mask.ndim - 2))
 
 
 def _region_owner_in_crop(region, orig_frame, matrix, shape, src_shape=None):
@@ -368,6 +387,20 @@ def refine_mask_edges(mask, crop, radius=XSEG_GF_RADIUS, eps=XSEG_GF_EPS):
     g = g.astype(np.float32) * (1.0 / 255.0)
     out = np.clip(guided_filter(m, radius=radius, eps=eps, guide=g), 0.0, 1.0)
     return out[..., None] if squeeze else out
+
+
+def _without_specks(binary):
+    """`binary` without the small spots of "object" that have face all around them: a hand or a cup reaches the face
+    from outside, but the occluder model also takes a shining lip corner for one, and the original showed through it.
+    Thin pieces (a strand of hair, a glasses frame) stay."""
+    height, width = binary.shape[:2]
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(binary.reshape(height, width).astype(np.uint8))
+    if count < 3:                                       # the face, and one thing
+        return binary
+    x, y, w, h, area = stats.T
+    speck = ((x > 0) & (y > 0) & (x + w < width) & (y + h < height)
+             & (area < 0.01 * area[0]) & (area > 0.2 * np.maximum(w, h) ** 2))
+    return np.where(speck[labels].reshape(binary.shape), 0, binary).astype(binary.dtype) if speck.any() else binary
 
 
 def _edge_blur_kernel(M, crop_shape, mask_shape, target_px=None):
@@ -955,13 +988,13 @@ class MaskingMixin:
         # the bounded ROI. ROOP_BLEND_ROI_WARP=0 is an A/B rollback to the
         # previous full-frame warps.
         matte_2d = img_matte if img_matte.ndim == 2 else img_matte[:, :, 0]
-        nz_y, nz_x = np.where(matte_2d > 0.001)
-        if len(nz_y) == 0:
+        nz_x, nz_y, nz_w, nz_h = cv2.boundingRect((matte_2d > 0.001).astype(np.uint8))
+        if nz_w == 0:
             return target_img
 
         # (moy, mox) is 0 unless the matte is on the face-neighbourhood canvas; y0..x1 stay FRAME coordinates.
-        y0, y1 = max(0, int(nz_y.min()) + moy - 2), min(target_img.shape[0], int(nz_y.max()) + moy + 3)
-        x0, x1 = max(0, int(nz_x.min()) + mox - 2), min(target_img.shape[1], int(nz_x.max()) + mox + 3)
+        y0, y1 = max(0, nz_y + moy - 2), min(target_img.shape[0], nz_y + nz_h + moy + 2)
+        x0, x1 = max(0, nz_x + mox - 2), min(target_img.shape[1], nz_x + nz_w + mox + 2)
 
         roi_matte = img_matte[y0 - moy:y1 - moy, x0 - mox:x1 - mox]
         if roi_matte.ndim == 2:
@@ -994,10 +1027,13 @@ class MaskingMixin:
             roi_IM[0, 2] -= x0
             roi_IM[1, 2] -= y0
             roi_size = (x1 - x0, y1 - y0)
+            # Beyond the crop the soft edge of the matte finds the picture itself. The last row of the crop, repeated,
+            # was a ghost above every head that nearly touches the top of the frame.
+            under = target_img[y0:y1, x0:x1]
             roi_paste = cv2.warpAffine(
-                _wb_src, roi_IM, roi_size,
+                _wb_src, roi_IM, roi_size, dst=under.astype(_wb_src.dtype),
                 flags=_paste_interp(),
-                borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+                borderMode=cv2.BORDER_TRANSPARENT).astype(np.float32)
             if _wb_scale is not None:
                 # bicubic overshoot on a float source; rounded, so the paste stays integer-valued
                 # exactly as the uint8 warp made it (the blend layer below casts it to uint8)
@@ -1014,17 +1050,17 @@ class MaskingMixin:
                     fake_face = np.clip(nyquist_prefilter_for_warpback_np(
                         fake_face.astype(np.float32), _wb_scale) + 0.5, 0, 255).astype(np.uint8)
                 roi_fake = cv2.warpAffine(
-                    fake_face, roi_IM, roi_size,
+                    fake_face, roi_IM, roi_size, dst=under.astype(fake_face.dtype),
                     flags=_paste_interp(),
-                    borderMode=cv2.BORDER_REPLICATE)
+                    borderMode=cv2.BORDER_TRANSPARENT)
                 roi_paste = cv2.addWeighted(
                     roi_paste.astype(np.uint8), blend_ratio,
                     roi_fake, 1.0 - blend_ratio, 0).astype(np.float32)
         else:
             paste_face = cv2.warpAffine(
-                _wb_src, IM, (target_img.shape[1], target_img.shape[0]),
+                _wb_src, IM, (target_img.shape[1], target_img.shape[0]), dst=target_img.astype(_wb_src.dtype),
                 flags=_paste_interp(),
-                borderMode=cv2.BORDER_REPLICATE)
+                borderMode=cv2.BORDER_TRANSPARENT)
             if _wb_scale is not None:
                 paste_face = np.clip(paste_face + 0.5, 0, 255).astype(np.uint8)
             if upsk_face is not fake_face and blend_ratio < 0.999:
@@ -1036,9 +1072,9 @@ class MaskingMixin:
                     fake_face = np.clip(nyquist_prefilter_for_warpback_np(
                         fake_face.astype(np.float32), _wb_scale) + 0.5, 0, 255).astype(np.uint8)
                 fake_face = cv2.warpAffine(
-                    fake_face, IM, (target_img.shape[1], target_img.shape[0]),
+                    fake_face, IM, (target_img.shape[1], target_img.shape[0]), dst=target_img.astype(fake_face.dtype),
                     flags=_paste_interp(),
-                    borderMode=cv2.BORDER_REPLICATE)
+                    borderMode=cv2.BORDER_TRANSPARENT)
                 paste_face = cv2.addWeighted(
                     paste_face, blend_ratio,
                     fake_face, 1.0 - blend_ratio, 0)
@@ -1383,13 +1419,11 @@ class MaskingMixin:
         img_matte = mask_roi.gaussian_blur(img_matte, (3, 3))
         if face_mask_blend <= 0:
             return img_matte
-        mask_h_inds, mask_w_inds = np.where(img_matte > 127)
-        if len(mask_h_inds) == 0 or len(mask_w_inds) == 0:
+        _, _, mask_w, mask_h = cv2.boundingRect((img_matte > 127).astype(np.uint8))
+        if mask_w == 0:
             return img_matte
-        mask_h = np.max(mask_h_inds) - np.min(mask_h_inds)
-        mask_w = np.max(mask_w_inds) - np.min(mask_w_inds)
-        mask_size = int(np.sqrt(mask_h * mask_w))
-        
+        mask_size = int(np.sqrt((mask_h - 1) * (mask_w - 1)))
+
         # Calculate blend radius (feather size)
         blend_px = max(1, int(mask_size * face_mask_blend / 200))
         blur_size = blend_px * 2 + 1
@@ -1407,7 +1441,7 @@ class MaskingMixin:
             cv2.MORPH_ELLIPSE, (erosion_px * 2 + 1, erosion_px * 2 + 1))
         img_matte = mask_roi.erode(img_matte, kernel)
 
-        return mask_roi.gaussian_blur(img_matte, (blur_size, blur_size))
+        return mask_roi.feather(img_matte, blur_size)
 
     def create_landmark_mask(self, landmarks_2d, frame_shape, blend_amount, kps=None, origin=(0, 0)):
         """Build a binary mask from the convex hull of facial landmarks.
@@ -1786,6 +1820,7 @@ class MaskingMixin:
                                       flags=cv2.INTER_LINEAR,
                                       borderMode=cv2.BORDER_CONSTANT, borderValue=1.0)
         else:
+            seen = foreground_cutout.without_others(frame, target_face, M)
             if p_name == 'mask_sam2':
                 img_mask = processor.get_crop_mask(
                     getattr(self._tls, 'frame_idx', None),
@@ -1793,7 +1828,7 @@ class MaskingMixin:
                     frame.shape)
             elif p_name == 'mask_xseg3':
                 img_mask = processor.Run(
-                    frame,
+                    seen,
                     self.options.masking_text,
                     target_face=target_face,
                     frame_idx=getattr(self._tls, 'frame_idx', None),
@@ -1802,7 +1837,7 @@ class MaskingMixin:
                 )
             elif p_name == 'mask_realityux':
                 img_mask = processor.Run(
-                    frame,
+                    seen,
                     self.options.masking_text,
                     target_face=target_face,
                     frame_faces=getattr(self._tls, 'frame_faces', None),
@@ -1824,19 +1859,21 @@ class MaskingMixin:
             else:
                 if p_name not in ('mask_occluder', 'mask_xseg3'):
                     self._tls._last_rux_occ = None
-                img_mask = processor.Run(frame, self.options.masking_text)
+                img_mask = processor.Run(seen, self.options.masking_text)
                 if p_name == 'mask_xseg' and mask_guided_filter_enabled():
                     with _prof('mask_refine'):
                         img_mask = refine_mask_edges(img_mask, frame)
 
         img_mask = _unknown_keeps_original(img_mask)
+        if p_name in dense_maskers and p_name != 'mask_clip2seg':           # that one masks what the user wrote
+            img_mask = _open_in_blur(img_mask, target_face, M, frame.shape)
 
         # Specific improvement for the occluder family: threshold and blur to
         # prevent ghosting (xseg_3 shares the face_occluder output convention).
         self._tls._occ_yielded_to_rux = None
         if p_name in ('mask_occluder', 'mask_xseg3'):
             if p_name == 'mask_occluder':
-                binary_mask = (img_mask > 0.35).astype(np.float32)
+                binary_mask = _without_specks((img_mask > 0.35).astype(np.float32))
                 k = _edge_blur_kernel(M, frame.shape, img_mask.shape)
                 img_mask = (cv2.GaussianBlur(binary_mask, (k, k), 0) if k > 1
                             else binary_mask)
@@ -1889,8 +1926,10 @@ class MaskingMixin:
                 and kps is not None and M is not None):
             # The floor cannot tell a tilted head from a hand, so it may only widen the swap when
             # the occluder also runs and can close what it opened.
+            # Points known to be covered settle it: that small mask is right (the occluder took a finger for skin).
             self._tls._floor_widened = None
-            if any(getattr(p, 'processorname', None) in OCCLUDER_FAMILY
+            covered = isinstance(target_face, dict) and target_face.get('_visible_anchors', 1.0) < track_lock.UNCOVERED
+            if not covered and any(getattr(p, 'processorname', None) in OCCLUDER_FAMILY
                    for p in getattr(self, 'processors', None) or ()):
                 _recovered = _recover_undersized_mask(img_mask, kps, M)
                 if _recovered is not img_mask:

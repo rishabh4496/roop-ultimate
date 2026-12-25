@@ -31,6 +31,8 @@ SIDE = "_side_cutout"        # the same between two swapped faces; its rim lies 
 CONTACT = "_contact"         # int32 rows: track id of somebody it touches, 1 = this face is in front, 1 = both masks known
 TOUCHING = 0.01              # overlap of the two face boxes. The masks themselves never share a pixel
 APART = 15                   # frames without touching after which the order is worked out anew
+HANGING = 0.35               # of the face box: how far hair, neck and collar of a person in front reach past their face mask
+RIM = 0.04                   # of the face box: how far a face can reach past its own mask
 REACH = 0.5                  # of the face box on each side: as far as a swap can paint
 FEATHER = 3                  # picture pixels, outside the person in front
 _SQUARE = np.ones((FEATHER + 1, FEATHER + 1), np.uint8)
@@ -38,7 +40,8 @@ SMALLEST = 12                # grid cells; less is a rough mask edge
 
 
 def mark(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any, Any], cuts: Optional[Iterable[int]],
-         frame_count: int, masks: Mapping[int, Mapping[int, Any]], shape: Tuple[int, int], zorder: bool = False) -> int:
+         frame_count: int, masks: Mapping[int, Mapping[int, Any]], shape: Tuple[int, int], zorder: bool = False,
+         cutout: bool = True) -> int:
     """Leave the cut-outs on every swapped face that somebody covers; returns how many. `shape`: picture (h, w)."""
     marked = 0
     for _, _, people in people_in_shots(faces_by_frame, track_source_map, cuts, frame_count):
@@ -49,7 +52,7 @@ def mark(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
                 here = masks.get(f, {})
                 if person.id not in here:
                     continue
-                front, side, contact = [], [], []
+                front, side, contact, hanging = [], [], [], []
                 for x in here.values():
                     ahead = order.get((person.id, x.person_id), {}).get(f)      # is this face in front of them?
                     both = _known(here[person.id]) and _known(x)
@@ -58,13 +61,16 @@ def mark(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
                     if x.rle is None or (x.coasted and ahead is not False):
                         continue
                     if x.role == BYSTANDER:
-                        front.append(x.rle)                  # also from behind: no pixel of theirs may change
+                        if cutout:
+                            front.append(x.rle)              # also from behind: no pixel of theirs may change
+                            if ahead is False and both:
+                                hanging.append(x.rle)
                     elif ahead is not None and both:
                         side.append(x.rle)
                 if contact:
                     face[CONTACT] = np.array(contact, np.int32)
-                for key, some in ((CUTOUT, front), (SIDE, side)):
-                    piece = _piece(_field(face, "bbox"), some, here[person.id].rle, shape) if some else None
+                for key, some, more in ((CUTOUT, front, hanging), (SIDE, side, ())):
+                    piece = _piece(_field(face, "bbox"), some, here[person.id].rle, shape, more) if some else None
                     if piece is not None:
                         face[key] = piece
                         marked += key == CUTOUT
@@ -151,7 +157,9 @@ def _contacts(face):
     return () if found is None else np.asarray(found).reshape(-1, 3)
 
 
-def _piece(box, front, own, shape) -> Optional[np.ndarray]:
+def _piece(box, front, own, shape, hanging=()) -> Optional[np.ndarray]:
+    """`hanging`: those of `front` around whom everything counts as theirs that the mask of this face leaves out. SAM 2
+    follows faces, so hair and neck in front are in nobody's mask, and the swap was painted onto them."""
     rows, cols = front[0]["size"]
     sy, sx = shape[0] / rows, shape[1] / cols
     x0, y0, x1, y1 = (float(v) for v in box)
@@ -162,7 +170,15 @@ def _piece(box, front, own, shape) -> Optional[np.ndarray]:
         return None
     cover = np.logical_or.reduce([rle_decode(r)[c:d, a:b] for r in front])
     if own is not None:
-        cover &= ~rle_decode(own)[c:d, a:b]              # the same pixels cannot belong to both
+        mine = rle_decode(own)[c:d, a:b]
+        if len(hanging):
+            theirs = np.logical_or.reduce([rle_decode(r)[c:d, a:b] for r in hanging])
+            near, rim = (cv2.dilate(m.astype(np.uint8), np.ones([2 * max(1, round((x1 - x0) * far / s)) + 1 for s in (sy, sx)],
+                                                               np.uint8)) for m, far in ((theirs, HANGING), (mine, RIM)))
+            edge = cv2.dilate(theirs.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0       # the border is theirs too
+            cover |= (near > 0) & (rim == 0) | edge
+            mine &= ~edge
+        cover &= ~mine                                   # the same pixels cannot belong to both
     ys, xs = np.flatnonzero(cover.any(1)), np.flatnonzero(cover.any(0))
     if not len(ys) or cover.sum() < SMALLEST:
         return None
@@ -207,6 +223,22 @@ def over_crop(face: Any, M: np.ndarray, size: int) -> Optional[np.ndarray]:
         here = np.array([[w / cols, 0, x + 0.5 * w / cols - 0.5], [0, h / rows, y + 0.5 * h / rows - 0.5], [0, 0, 1]])
         part = cv2.warpAffine(cover, np.asarray(M, np.float64) @ here, (size, size), flags=cv2.INTER_LINEAR)
         out = part if out is None else np.maximum(out, part)
+    return out
+
+
+def without_others(crop: np.ndarray, face: Any, M: Optional[np.ndarray]) -> np.ndarray:
+    """`crop` for a network that looks for one face: whoever stands over `face` is painted over with the average colour
+    of the rest. It took the more complete face for the one it was asked about, and the swap went off in a hug."""
+    if M is None or face is None or crop.shape[0] != crop.shape[1]:
+        return crop
+    front = over_crop(face, M, crop.shape[0])
+    if front is None:
+        return crop
+    front = cv2.dilate(front, np.ones((5, 5), np.uint8)) > 127
+    if not front.any() or front.all():
+        return crop
+    out = crop.copy()
+    out[front] = crop[~front].mean(0)
     return out
 
 

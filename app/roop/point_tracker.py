@@ -1,8 +1,12 @@
 """TAPNext++ on a face: 24 points followed through a hard stretch, forward from a clear frame and backward from one.
 
-The network never sees the whole picture. It gets a square around the face (`crop_tube`), 256 x 256 by default, and
-the exact way back to picture pixels is kept for every frame. It is causal, one frame at a time with a state, so the
-two directions run side by side as a batch of two.
+The network never sees the whole picture. It gets a square around the face (`crop_tube`) and the exact way back to
+picture pixels is kept for every frame. It is causal, one frame at a time with a state, so the two directions run side
+by side as a batch of two.
+
+The weights were trained on pictures of 512 pixels. Fed with 256 the points followed only half of a head that tilts to
+one side and back (17 degrees off at worst, 512: 0.5), which no test with a one-way turn showed. So the scale is always
+that of 512, and a smaller `size` is the middle of that picture: 320 gives 0.7 degrees in a third of the time.
 
 Google DeepMind's TAPNext++ (Apache-2.0) through its PyTorch network only. `TAPNextPP.track_frame` is not used: it says
 only yes or no about visibility and takes one stream. Weights come from `tracking_models.weight_path` and nowhere else.
@@ -10,6 +14,7 @@ only yes or no about visibility and takes one stream. Weights come from `trackin
 from __future__ import annotations
 
 import importlib.util
+import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -20,8 +25,9 @@ import torch.nn.functional as F
 from roop import tracking_models, vram_governor
 from roop.hard_spans import Stretch
 
-GRID = 256                   # the network's own coordinates, whatever the input size
-MARGIN = 2.2                 # crop side in face boxes
+GRID = 256                   # the network's own coordinates for a picture of FULL pixels
+FULL, PATCH = 512, 8         # what it was trained on
+MARGIN = 2.2                 # side of the FULL picture in face boxes
 SMOOTH = 9                   # frames the crop's path is averaged over
 WINDOW = 300                 # frames of crops held at once
 ANCHOR_CHOICES = 15          # an anchor is one of so many clear frames nearest to the covered part
@@ -29,7 +35,8 @@ EDGE = 4                     # the clear frames next to a hard part: a cover tha
 SLACK = 0.3                  # face boxes a covered face's box may be off the path before the crop follows it
 HIDDEN = 0.5
 _NAME = "tapnextpp"
-_NEEDS_MB = {256: 1400, 384: 2000}
+_checked: List[tuple] = []     # the file `unavailable_reason` has just checked: the 1.6 s are not spent twice in a job
+_NEEDS_MB = {320: 1800}
 
 
 @dataclass(frozen=True)
@@ -41,14 +48,20 @@ class PointTrack:
     anchors: Tuple[int, ...]         # where forward and backward started
 
 
+def _stamp(path: str) -> tuple:
+    now = os.stat(path)
+    return path, now.st_size, now.st_mtime_ns
+
+
 def unavailable_reason() -> Optional[str]:
     """Why points cannot be tracked on this PC, or None. Checks the file and its approval, loads nothing."""
     if not torch.cuda.is_available():
         return "no NVIDIA GPU"
     if importlib.util.find_spec("tapnet") is None:
         return "the tapnet package is not installed"
+    _checked.clear()
     try:
-        tracking_models.weight_path(tracking_models.TAPNEXTPP)
+        _checked.append(_stamp(tracking_models.weight_path(tracking_models.TAPNEXTPP)))
     except Exception as exc:                 # blocked, missing or damaged: the caller prints the reason
         return "%s: %s" % (type(exc).__name__, exc)
     return None
@@ -69,8 +82,28 @@ def crop_tube(frame: torch.Tensor, centre: Sequence[float], side: float, size: i
     return crop[0].round_().clamp_(0, 255).to(torch.uint8), M
 
 
-def _path(boxes: Mapping[int, Any], stretch: Stretch) -> Tuple[np.ndarray, np.ndarray]:
-    """The crop's centre and side per frame of the stretch, smoothed.
+def _network(path: str) -> Any:
+    """The network alone. Three fifths of the file are training state, and the package reads that too and fills the
+    network with random numbers first."""
+    from tapnet.tapnext import tapnext_torch
+    with torch.device("meta"):
+        net = tapnext_torch.TAPNext(image_size=(GRID, GRID))
+    weights = torch.load(path, map_location="cpu", weights_only=True, mmap=True)["state_dict"]
+    net.load_state_dict({k.removeprefix("tapnext."): v for k, v in weights.items()}, assign=True)
+    return net.eval()
+
+
+def _look_at_the_middle(net: Any, size: int) -> None:
+    """Give the patches of a `size` crop the positions they have in the middle of a FULL picture."""
+    all_, some = FULL // PATCH, size // PATCH
+    a = (all_ - some) // 2
+    table = net._video_pos_emb(all_, all_)
+    middle = table.reshape(1, 1, all_, all_, -1)[:, :, a:a + some, a:a + some].flatten(2, 3)
+    net._video_pos_emb = lambda _h, _w: middle
+
+
+def _path(boxes: Mapping[int, Any], stretch: Stretch, margin: float) -> Tuple[np.ndarray, np.ndarray]:
+    """The crop's centre and side per frame of the stretch, smoothed. `margin`: the side in face boxes.
 
     The box of a covered or blurred face shrinks and slides, and the network lags behind a crop that moves for no
     reason. So the clear frames give the path, straight from one to the next, and other boxes count only for what
@@ -89,7 +122,7 @@ def _path(boxes: Mapping[int, Any], stretch: Stretch) -> Tuple[np.ndarray, np.nd
     path += away * np.clip(1.0 - SLACK * size / np.maximum(far, 1e-9), 0.0, None)[:, None]
     half = SMOOTH // 2
     cx, cy, side = (np.convolve(np.pad(v, half, mode="edge"), np.ones(SMOOTH) / SMOOTH, "valid")
-                    for v in (*path.T, MARGIN * size))
+                    for v in (*path.T, margin * size))
     return np.column_stack([cx, cy]), side
 
 
@@ -102,7 +135,7 @@ def _anchor(clear: Sequence[int], edge: int, quality: Mapping[int, float]) -> in
 class TapNextFaceTubeTracker:
     """Loads the network on the first stretch that needs it and keeps it until `close()`."""
 
-    def __init__(self, size: int = 256, device: Optional[str] = None, window: int = WINDOW):
+    def __init__(self, size: int = 320, device: Optional[str] = None, window: int = WINDOW):
         self.size = int(size)
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.window = int(window)
@@ -111,13 +144,14 @@ class TapNextFaceTubeTracker:
     def load(self) -> Any:
         if self._net is None:
             gpu = self.device.type == "cuda"
-            if gpu and not vram_governor.admit_transient(_NAME, _NEEDS_MB.get(self.size, 2700)):
+            if gpu and not vram_governor.admit_transient(_NAME, _NEEDS_MB.get(self.size, 3100)):
                 raise MemoryError("not enough free video memory")
             try:
-                path = tracking_models.weight_path(tracking_models.TAPNEXTPP)
-                from tapnet.tapnextpp.votsp2026.model import TAPNextPP
-                net = TAPNextPP.from_checkpoint(path, device="cpu", input_resolution=self.size)._model
+                known = _checked.pop() if _checked else None
+                same = known is not None and os.path.isfile(known[0]) and _stamp(known[0]) == known
+                net = _network(known[0] if same else tracking_models.weight_path(tracking_models.TAPNEXTPP))
                 self._net = (net.half() if gpu else net).to(self.device)
+                _look_at_the_middle(self._net, self.size)
             except BaseException:
                 self.close()
                 raise
@@ -150,7 +184,7 @@ class TapNextFaceTubeTracker:
         ahead, back = _anchor(before, stretch.hard_first, quality), _anchor(after, stretch.hard_last, quality)
         lanes = [(list(range(ahead, stretch.last + 1)), seeds[ahead]),
                  (list(range(back, stretch.first - 1, -1)), seeds[back])]
-        centres, sides = _path(boxes, stretch)
+        centres, sides = _path(boxes, stretch, MARGIN * self.size / FULL)
         n = stretch.last - stretch.first + 1
         points, vis = np.zeros((2, n, 24, 2)), np.zeros((2, n, 24))
         together = n <= self.window
@@ -180,16 +214,18 @@ class TapNextFaceTubeTracker:
             if crops is None:
                 return False
             net, half = self.load(), self.device.type == "cuda"
+            to_net, edge = GRID / FULL, (FULL - self.size) / 2          # crop pixels to its coordinates
             query = None
             if state is None:
                 q = []
                 for p, (_, seed) in zip(part, lanes):
                     M = crops[p[0]][1]
-                    x, y = ((np.asarray(seed, np.float64) @ M[:, :2].T + M[:, 2] + 0.5) * GRID / self.size).T
+                    x, y = ((np.asarray(seed, np.float64) @ M[:, :2].T + M[:, 2] + 0.5 + edge) * to_net).T
                     q.append(np.column_stack([np.zeros(24), y, x]))
                 query = torch.tensor(np.stack(q), dtype=torch.float16 if half else torch.float32, device=self.device)
             tracks, logits = [], []
             with torch.inference_mode(), torch.autocast(self.device.type, dtype=torch.float16, enabled=half):
+                # Frame by frame: 2, 4 and 8 at once are no faster (50 to 62 ms a frame, 50 like this) and move points by up to 4 px.
                 for i in range(len(part[0])):
                     video = torch.stack([crops[p[i]][0] for p in part]).permute(0, 2, 3, 1)[:, None]
                     video = (video.half() if half else video.float()).div_(127.5).sub_(1.0)
@@ -197,7 +233,7 @@ class TapNextFaceTubeTracker:
                     query = None
                     tracks.append(yx[:, 0].double())
                     logits.append(seen[:, 0, :, 0].double())
-                xy = torch.stack(tracks, 1).flip(-1).cpu().numpy() * self.size / GRID - 0.5
+                xy = torch.stack(tracks, 1).flip(-1).cpu().numpy() / to_net - edge - 0.5
                 p_seen = torch.stack(logits, 1).sigmoid().cpu().numpy()
             for lane, (order, _) in enumerate(lanes):
                 for i, f in enumerate(part[lane][:max(0, len(order) - a)]):

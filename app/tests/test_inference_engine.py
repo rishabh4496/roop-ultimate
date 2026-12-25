@@ -331,7 +331,8 @@ class TestSwapperOnEngine:
             pytest.skip("model files absent")
         assert sw.engine.active_provider == "tensorrt"
         crop = np.random.default_rng(0).integers(0, 256, (256, 256, 3), dtype=np.uint8)
-        feed = sw.pre_process(crop, np.random.default_rng(1).normal(0, 20, 512).astype(np.float32))
+        feed = sw.pre_process(crop, {"embedding": np.random.default_rng(1).normal(0, 20, 512).astype(np.float32),
+                                     "embedding_space_id": sw.embedding_space_id})
         host = sw.infer(feed)
         host_mask = sw.last_mask
         dev = sw.infer({k: torch.as_tensor(v, device="cuda") for k, v in feed.items()})

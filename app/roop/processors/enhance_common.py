@@ -314,6 +314,13 @@ def luma_only_recolour(restored, source, chroma=0.0, lab_exact=False):
     return out
 
 
+def keep_colour(enhanced, crop):
+    """The detail a restorer added, in the colours of the crop it was given: they turned grey eyes brown or green."""
+    if crop.shape[:2] != enhanced.shape[:2]:
+        crop = cv2.resize(crop, enhanced.shape[1::-1], interpolation=cv2.INTER_CUBIC)
+    return luma_only_recolour(enhanced, crop)
+
+
 def looks_collapsed(result, source):
     """True when a restorer returned a degenerate, near-uniform image.
 
@@ -425,10 +432,9 @@ def _knee_lut(threshold, softness, strength):
 def _knee_pixel_lut(threshold, softness, strength):
     """Final uint8 value indexed by signed detail (offset 255) and input pixel."""
     pixels = np.arange(256, dtype=np.float32)
-    # Include the pixel in the table so float32 rounding before truncation is
-    # identical to the original add, including at integer boundaries.
+    # The pixel is part of the table, so the sum is rounded once, at the end.
     out = pixels + _knee_lut(threshold, softness, strength)[:, None]
-    return np.clip(out, 0.0, 255.0, out=out).astype(np.uint8)
+    return np.rint(np.clip(out, 0.0, 255.0, out=out)).astype(np.uint8)
 
 
 def _inject_bilateral_detail(enhanced, ref, sigma_color, threshold, softness,
@@ -458,7 +464,7 @@ def _inject_bilateral_detail(enhanced, ref, sigma_color, threshold, softness,
     out = enhanced.astype(np.float32)
     out += _knee_lut(threshold, softness, strength).take(idx)
     np.clip(out, 0.0, 255.0, out=out)
-    return out.astype(np.uint8)
+    return np.rint(out, out=out).astype(np.uint8)
 
 
 # The eye ellipse pair, its feather and the box they live in depend only on the
@@ -582,7 +588,7 @@ def apply_anti_halo_sharpen(img, amount=0.35, sigma=1.0, limit=2.5):
     np.minimum(L_max, 255.0, out=L_max)
     np.clip(mag, L_min, L_max, out=mag)
     np.clip(mag, 0.0, 255.0, out=mag)
-    lab[:, :, 0] = mag.astype(np.uint8)
+    lab[:, :, 0] = np.rint(mag, out=mag).astype(np.uint8)
     return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
 
 
@@ -638,7 +644,7 @@ def enhance_eyes_clarity(img, template='ffhq_512', kps=None, strength=0.55):
     sharp -= L
     sharp *= weight
     sharp += L
-    lab[:, :, 0] = np.clip(sharp, 0, 255).astype(np.uint8)
+    lab[:, :, 0] = np.rint(np.clip(sharp, 0, 255)).astype(np.uint8)
 
     out = img.copy()
     out[y0:y1, x0:x1] = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
@@ -706,8 +712,8 @@ def inject_reference_detail(enhanced, reference, strength=0.0, crispness=0.0):
         # Reuse the registered high-pass for the cheap texture lift, and use a
         # single 3x3 output sharpen for true model-edge crispness. There is no
         # second blur and no full-frame operation in this path.
-        sharpened = cv2.filter2D(np.clip(out, 0.0, 255.0).astype(np.uint8),
-                                 -1, _CRISP_KERNEL)
+        out8 = cv2.convertScaleAbs(np.clip(out, 0.0, 255.0))        # rounds; astype would cut off
+        sharpened = cv2.filter2D(out8, -1, _CRISP_KERNEL)
         output_high = sharpened.astype(np.float32) - out
         output_gate = np.clip((np.max(np.abs(output_high), axis=2) - 2.0)
                               / 10.0, 0.0, 1.0)
@@ -716,13 +722,12 @@ def inject_reference_detail(enhanced, reference, strength=0.0, crispness=0.0):
         # Anti-halo bounding: clamp output to the local 3x3 min/max envelope so
         # ringing/halos around edges are strictly suppressed.
         kernel3 = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-        out8 = np.clip(out, 0.0, 255.0).astype(np.uint8)
         local_min = cv2.erode(out8, kernel3).astype(np.float32)
         local_max = cv2.dilate(out8, kernel3).astype(np.float32)
 
         cand = out + output_high * (edge_amount * gate[:, :, None])
         out = np.clip(cand, local_min - 2.0, local_max + 2.0)
-    return np.clip(out, 0.0, 255.0).astype(np.uint8)
+    return np.rint(np.clip(out, 0.0, 255.0)).astype(np.uint8)
 
 
 def enhance_gpen_ultimate(enhanced, reference, target_face=None,

@@ -75,11 +75,11 @@ class Frame_Colorizer():
         del ort_outs
         colorized_frame = result.transpose(1, 2, 0)
         colorized_frame = cv2.resize(colorized_frame, (input_frame.shape[1], input_frame.shape[0]))
-        temp_blue_channel, _, _ = cv2.split(input_frame)
-        colorized_frame = cv2.cvtColor(colorized_frame, cv2.COLOR_BGR2RGB).astype(np.uint8)
+        lightness = cv2.cvtColor(input_frame, cv2.COLOR_BGR2LAB)[..., 0]
+        colorized_frame = cv2.cvtColor(colorized_frame, cv2.COLOR_BGR2RGB).clip(0, 255).astype(np.uint8)
         colorized_frame = cv2.cvtColor(colorized_frame, cv2.COLOR_BGR2LAB)
         _, color_green_channel, color_red_channel = cv2.split(colorized_frame)
-        colorized_frame = cv2.merge((temp_blue_channel, color_green_channel, color_red_channel))
+        colorized_frame = cv2.merge((lightness, color_green_channel, color_red_channel))
         colorized_frame = cv2.cvtColor(colorized_frame, cv2.COLOR_LAB2BGR)
         return colorized_frame.astype(np.uint8)
 

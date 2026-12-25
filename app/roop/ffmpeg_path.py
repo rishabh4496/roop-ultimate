@@ -49,6 +49,12 @@ NVENC_PRESET_DEFAULT = "p5"
 # Valid NVENC preset tokens, for rejecting a malformed override.
 NVENC_PRESETS = frozenset(f"p{i}" for i in range(1, 8))
 
+# For the ffmpegs of a render that turn a video into BGR or BGR into a video. Without it ffmpeg cuts decimals off both ways and
+# the whole picture comes out 1.7 levels darker, faces or not; with it an untouched picture comes back unchanged.
+EXACT_COLOURS = ("-sws_flags", "bicubic+accurate_rnd+full_chroma_int")
+# Reading: a video holds one colour for 2x2 pixels. Repeated it survives being written again; smoothed, every hard colour edge blurs.
+EXACT_COLOURS_IN = ("-sws_flags", "neighbor+accurate_rnd+full_chroma_int")
+
 
 def frame_rate_arg(fps) -> str:
     """Return *fps* as the exact rational FFmpeg should stamp, e.g. '24000/1001'.

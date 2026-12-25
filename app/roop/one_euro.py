@@ -707,12 +707,22 @@ class EnhancerStabilizer:
         if self._freq is not None:
             self._freq.reset()
 
+    def _forget(self, t):
+        """Drop the faces last seen too long before `t`, also when this frame's face is a new one."""
+        gone = [x for x in self.tracks if (t - x['last_t']) > self.max_missing]
+        if gone:
+            self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
+            for x in gone if self._freq is not None else ():
+                if 'fs_key' in x:
+                    self._freq.reset(x['fs_key'])        # its low-band state goes with it
+
     def apply(self, crop, kps, t, track_id=None):
         if crop is None:
             return crop
         kps = np.asarray(kps, dtype=np.float32)
         if kps.shape != (5, 2):
             return crop
+        self._forget(t)
         centroid = kps.mean(axis=0)
         size = max(float(np.ptp(kps[:, 0])), float(np.ptp(kps[:, 1])), 1.0)
 
@@ -765,16 +775,6 @@ class EnhancerStabilizer:
             tr['prev'] = out
             tr['centroid'] = centroid
             tr['last_t'] = t
-            if self._freq is None:
-                self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
-            else:
-                kept = []
-                for x in self.tracks:
-                    if (t - x['last_t']) <= self.max_missing:
-                        kept.append(x)
-                    elif 'fs_key' in x:
-                        self._freq.reset(x['fs_key'])    # its low-band state goes with it
-                self.tracks = kept
             return np.clip(out, 0, 255).astype(np.uint8)
         # new / unmatched track — pass through and seed.
         seed = {'prev': crop.astype(np.float32), 'centroid': centroid, 'last_t': t,
@@ -928,6 +928,7 @@ class MaskStabilizer(EnhancerStabilizer):
         if kps.shape != (5, 2):
             return mask
         self.expire(t)
+        self._forget(t)
         face_key = track_id[1] if isinstance(track_id, tuple) else track_id
         guide_key = (id(guide), face_key) if face_key is not None else None
         if self.confidence_flow and guide_key is not None:
@@ -1049,7 +1050,6 @@ class MaskStabilizer(EnhancerStabilizer):
             tr['gray'] = gray
             tr['centroid'] = centroid
             tr['last_t'] = t
-            self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
             return np.clip(keep_solid(out, current), 0.0, 1.0).astype(np.float32)
         self.tracks.append({'prev': mask.astype(np.float32), 'centroid': centroid,
                             'last_t': t, 'gray': gray,

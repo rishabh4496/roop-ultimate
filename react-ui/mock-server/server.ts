@@ -606,8 +606,6 @@ async function startServer() {
         'GPEN 256 Pro',
         'GPEN Realistic',
         'GPEN',
-        'GPEN 1024',
-        'GPEN 2048',
         'GPEN Ultimate',
         'Restoreformer++',
         'Restore Ultra',
@@ -2612,7 +2610,7 @@ async function startServer() {
         { name: 'simswap', state: 'unavailable', reason: 'simswap_256.onnx: rights not approved', files: [file('simswap_256.onnx', 'blocked', 'BLOCKED')] },
       ],
       families: {
-        selected_enhancer: [ready('None'), ready('GFPGAN', 'GFPGANv1.4.onnx'), { name: 'GPEN 1024', state: 'unavailable', reason: 'gpen_bfr_1024.onnx: not installed', files: [file('gpen_bfr_1024.onnx', 'missing', 'BLOCKED')] }],
+        selected_enhancer: [ready('None'), ready('GFPGAN', 'GFPGANv1.4.onnx'), { name: 'GPEN', state: 'unavailable', reason: 'GPEN-BFR-512.onnx: not installed', files: [file('GPEN-BFR-512.onnx', 'missing', 'BLOCKED')] }],
         mask_engine: [ready('None'), ready('DFL XSeg', 'xseg.onnx')], detector_engine: [ready('scrfd', 'buffalo_l/det_10g.onnx')], recognizer: [ready('default', 'buffalo_l/w600k_r50.onnx')],
       },
     });

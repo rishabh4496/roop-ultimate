@@ -319,6 +319,8 @@ class UltraMaxCudaSlot:
                 result = out_buffer
             result.copy_(self._static_out, non_blocking=False)
             torch.nan_to_num_(result, nan=0.0, posinf=1.0, neginf=-1.0)
+            # A copy within the card is only queued: wait, or the next worker's face could overwrite its source.
+            torch.cuda.current_stream(self._device_id).synchronize()
             return result
 
     def infer_numpy(self, inp_np: np.ndarray, fidelity_w: float = 0.5) -> np.ndarray:

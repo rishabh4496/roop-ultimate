@@ -113,13 +113,15 @@ trained to operate with InsightFace identity embeddings and licensed under Insig
 non-commercial research terms. These models are downloaded at runtime into local storage
 and are not bundled with this source tree.
 
-### Tracking: SAMURAI, TAPNext++ and NeuFlow v2
+### Tracking: SAM 2, SAMURAI, TAPNext++ and NeuFlow v2
 
+- **SAM 2** (<https://github.com/facebookresearch/sam2>), copyright Meta Platforms, Inc., code and checkpoints Apache-2.0.
+  Two functions of `app/roop/samurai_sentry.py` follow its `sam2_base.py`.
 - **SAMURAI** (<https://github.com/yangchris11/samurai>), Apache-2.0. Credited for its motion-aware memory selection
   on top of SAM 2, which `app/roop/samurai_sentry.py` implements from the paper. No SAMURAI code or weights are included.
 - **TAPNext++ / BootsTAPNext** (<https://github.com/google-deepmind/tapnet>), copyright Google LLC, code and
-  checkpoints Apache-2.0. Only the PyTorch code is used. TAPNext++ was fine-tuned on PointOdyssey, whose project page
-  states CC BY-NC-SA 4.0.
+  checkpoints Apache-2.0. Only the PyTorch code is used. TAPNext++ was fine-tuned on PointOdyssey, whose project
+  page states CC BY-NC-SA 4.0 for the data (its Hugging Face card says MIT).
 - **NeuFlow v2** (<https://github.com/neufieldrobotics/NeuFlow_v2>), Apache-2.0. The ONNX export is from
   <https://github.com/ibaiGorordo/ONNX-NeuFlowV2-Optical-Flow>, MIT. The "mixed" weights were trained on sets that
   include KITTI, which is CC BY-NC-SA 3.0.

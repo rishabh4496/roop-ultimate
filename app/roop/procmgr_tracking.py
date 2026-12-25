@@ -10,6 +10,7 @@ A mixin, so the method bodies move verbatim and `self` is unchanged.
 from roop.degrade import swallowed as _swallowed
 from typing import Optional, Any, Dict, List, Set, Tuple
 
+import collections
 import os
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue, Empty as _QueueEmpty, Full as _QueueFull
@@ -345,7 +346,8 @@ class TrackingMixin:
     def _face_between(self, lost, sources):
         """The record of a `sam2_runs.Lost`: between its two sightings, moved to where SAM 2 saw the person."""
         a = lost.before
-        face = self._interp_face(a, lost.after, lost.share, sources[a['_track_id']][1])
+        _, mean = sources.get(a['_track_id']) or (None, a.get('embedding'))      # "swap all" binds nobody
+        face = self._interp_face(a, lost.after, lost.share, mean)
         # measured on the first sighting's picture, or a position the smoother worked out for it
         face = type(a)({k: v for k, v in face.items() if k not in (
             '_sharp', '_look', '_stage2_geometry', '_stage2_reset', '_stabilized_affine', '_stabilized_template',
@@ -389,7 +391,7 @@ class TrackingMixin:
                 print(f'[Points] not used: {reason}', flush=True)
                 return
             self._points_mode = 'failed'
-            size, need_mb = (384, 1800) if mode == 'ultra' else (256, 1100)
+            size, need_mb = (512, 2700) if mode == 'ultra' else (320, 1500)
             if not vram_governor.admit_transient('point_tracker', need_mb):
                 raise RuntimeError('not enough free video memory')
             tracker = point_tracker.TapNextFaceTubeTracker(size)
@@ -457,7 +459,7 @@ class TrackingMixin:
         try:
             n = foreground_cutout.mark(self._temporal_faces, getattr(self, '_track_source_map', None) or {},
                                        getattr(self, '_shot_boundaries', None), frame_count, masks, shape,
-                                       zorder=now.zorder)
+                                       zorder=now.zorder, cutout=now.cutout)
         except Exception as e:
             print(f'[Cutout] failed ({e}); nobody is cut out of the swap', flush=True)
             return
@@ -2546,6 +2548,9 @@ class TrackingMixin:
         # Not rescaled: calibrated on AdaFace itself (see the constant).
         gate_floor = (_TRACK_ASSIGN_FLOOR_ADAFACE
                       if identity_active else _TRACK_ASSIGN_FLOOR)
+        same_person = _TRACK_REID_MAX if _TRACK_REID_MAX > 0 else 0.5
+        if identity_active:
+            same_person = _ada.scale(same_person, threshold)
         inherit_max = (_ada.scale(_TRACK_INHERIT_MAX, threshold)
                        if identity_active else _TRACK_INHERIT_MAX)
         inherit_gain = (_ada.scale(_TRACK_INHERIT_GAIN, threshold)
@@ -2795,6 +2800,12 @@ class TrackingMixin:
                   f"{len(_unresolved)} unresolved (no track at the pinned box, a conflicting pin, "
                   f"or a source no selected person maps to).", flush=True)
 
+        def _seen_apart(a, b):
+            fa, fb = (self._track_frames(t, frames_of) or
+                      range(int(t.get('first_seen', t.get('last_seen', 0))), int(t.get('last_seen', 0)) + 1)
+                      for t in (track_map[a], track_map[b]))
+            return len(set(fa).intersection(fb)) <= _TRACK_OVERLAP_FRAC * max(1, min(len(fa), len(fb)))
+
         from roop.selected_routing import global_assignment_with_margin
         ambiguous_tracks = set()
         ambiguous_persons = set()
@@ -2851,6 +2862,23 @@ class TrackingMixin:
 
             # A component links same-track choices and same-person choices in
             # overlapping shots. Separate shots can still bind independently.
+            # Two tracks that are never seen together do not compete for a person when one of them certainly is
+            # that person (within the Re-ID gate, no other candidate): turned away and back, or out and in again.
+            # Both certain: both are. Only one: the other could be a stranger, who gets nothing.
+            choices = collections.Counter(tid for _d, tid, _g in feasible)
+            certain = [d <= same_person and choices[tid] == 1 for d, tid, _g in feasible]
+            apart = {(a, b) for a in range(len(feasible)) for b in range(len(feasible))
+                     if certain[a] and a != b and feasible[a][2] == feasible[b][2]
+                     and choices[feasible[b][1]] == 1 and feasible_shots[a].intersection(feasible_shots[b])
+                     and _seen_apart(feasible[a][1], feasible[b][1])}
+            doubtful = {b for _a, b in apart if not certain[b]}
+            for index in doubtful:
+                _d, tid, g = feasible[index]
+                newly_ambiguous.add(tid)
+                refused_margin += 1
+                ambiguous_tracks.add(tid)
+                assignment_decisions[(tid, g)] = 'global-assignment-ambiguous'
+
             roots = list(range(len(feasible)))
 
             def _root(index):
@@ -2861,11 +2889,14 @@ class TrackingMixin:
 
             for left in range(len(feasible)):
                 _ld, left_tid, left_group = feasible[left]
-                for right in range(left + 1, len(feasible)):
+                for right in () if left in doubtful else range(left + 1, len(feasible)):
+                    if right in doubtful:
+                        continue
                     _rd, right_tid, right_group = feasible[right]
                     same_track = left_tid == right_tid
                     same_person_same_shot = (
                         left_group == right_group
+                        and (left, right) not in apart and (right, left) not in apart
                         and bool(feasible_shots[left].intersection(feasible_shots[right])))
                     if same_track or same_person_same_shot:
                         left_root, right_root = _root(left), _root(right)
@@ -2874,7 +2905,8 @@ class TrackingMixin:
 
             components = {}
             for index in range(len(feasible)):
-                components.setdefault(_root(index), []).append(index)
+                if index not in doubtful:
+                    components.setdefault(_root(index), []).append(index)
 
             pairs = []
             for indices in components.values():
@@ -3896,13 +3928,14 @@ class TrackingMixin:
         method = getattr(self.options, 'stabilize_method', 'one_euro')
         mc = float(getattr(self.options, 'stabilize_min_cutoff', 0.05))
         bt = float(getattr(self.options, 'stabilize_beta', 0.02))
-        stage2 = (stab_on and method == 'one_euro' and temporal_stabilizer.enabled()
+        tracking = tracking_config.current()
+        # the two-way smoother needs the measurements that the filter below puts aside, also when none is named
+        stage2 = (stab_on and method == 'one_euro' and temporal_stabilizer.enabled() and not tracking.two_way
                   and not os.environ.get('ROOP_PREPASS_FILTER'))
         swapper = next((p for p in getattr(self, 'processors', ()) if p.type == 'swap'), None)
         crop_size = max(getattr(self.options, 'subsample_size', 128),
                         getattr(swapper, 'model_output_size', 128))
         out = {}
-        tracking = tracking_config.current()
         self._landmark_smooth_lines = []
         self._interp_refused = 0
         self._coast_refused = 0

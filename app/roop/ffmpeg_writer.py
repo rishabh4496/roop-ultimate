@@ -20,7 +20,7 @@ PIPE = -1
 STDOUT = -2
 DEVNULL = -3
 
-from roop.ffmpeg_path import (NVENC_PRESET_DEFAULT, NVENC_PRESETS,
+from roop.ffmpeg_path import (EXACT_COLOURS, NVENC_PRESET_DEFAULT, NVENC_PRESETS,
                               ffmpeg_binary, frame_rate_arg)
 from roop.env import env_str
 from roop import nvenc_quality as _nvenc_quality
@@ -400,7 +400,7 @@ class FFMPEG_VideoWriter:
             cmd.extend(['-profile:v', 'main10'])
 
         cmd.extend([
-            '-pix_fmt', out_pix,
+            *EXACT_COLOURS, '-pix_fmt', out_pix,
         ])
         if self.filename.lower().endswith(('.mp4', '.mov', '.m4v')):
             cmd.extend(['-movflags', '+faststart'])

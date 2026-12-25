@@ -16,7 +16,7 @@ from typing import Generator, Optional, Tuple
 
 import numpy as np
 
-from roop.ffmpeg_path import (NVENC_PRESET_DEFAULT, NVENC_PRESETS, ffmpeg_binary,
+from roop.ffmpeg_path import (EXACT_COLOURS, EXACT_COLOURS_IN, NVENC_PRESET_DEFAULT, NVENC_PRESETS, ffmpeg_binary,
                               frame_rate_arg)
 from roop.util_ffmpeg import clamp_quality
 from roop import nvenc_quality as _nvenc_quality
@@ -252,6 +252,7 @@ class NVHardwareVideoReader:
             "-noautorotate",
             "-i",
             self.video_path,
+            *EXACT_COLOURS_IN,
             "-f",
             "rawvideo",
             "-pix_fmt",
@@ -772,7 +773,7 @@ class NVHardwareVideoWriter:
                 "-color_trc", "bt709",
                 "-color_range", "tv",
             ])
-        cmd.extend(["-pix_fmt", "yuv420p"])
+        cmd.extend([*EXACT_COLOURS, "-pix_fmt", "yuv420p"])
         if self.output_path.lower().endswith((".mp4", ".mov", ".m4v")):
             cmd.extend(["-movflags", "+faststart"])
         cmd.append(self.output_path)

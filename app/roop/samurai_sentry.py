@@ -46,6 +46,8 @@ NEAR = 0.5                          # contact_closeness: a gap of one face heigh
 COVERED, SWOLLEN = 0.8, 1.25         # visible area against the person's usual area
 STRAY = 0.002                       # share of a mask that may stick out of its box on each side
 SAME_MASK = 0.7                     # two people cannot be the same pixels
+SIGHTED = 0.5                       # box_iou with where the face finder saw this very person: that is no jump
+EDGE = 0.1                          # of a face; nearer to the picture's edge the head is not all in it
 MEMORY = 7
 ANCHORS, ANCHOR_SPACING = 3, 100
 WINDOW, OVERLAP = 300, 15           # frames on the GPU at a time: 2 MB of features and 0.8 MB of picture each
@@ -180,6 +182,14 @@ def whole_box(box, usual_size, neighbours) -> np.ndarray:
         elif high and not low:
             out[axis + 2] = lo + size
     return out
+
+
+def in_picture(box, shape) -> float:
+    """What a frame counts as a starting point: little when the edge of the picture (h, w) cuts the head off. Everything
+    later is measured against the size at the start, so the whole head coming in would look like somebody else's."""
+    (x0, y0, x1, y1), (h, w) = box, shape
+    a, b = EDGE * (x1 - x0), EDGE * (y1 - y0)
+    return 1.0 if x0 >= a and y0 >= b and x1 <= w - a and y1 <= h - b else 0.3
 
 
 class MemoryRing:
@@ -379,8 +389,8 @@ class SamuraiSentryTracker:
                     self._seeds: Dict[int, Dict[int, Tuple[np.ndarray, float]]] = {p.id: {} for p in persons}
                     for s in seeds:
                         if s.person_id in by_id and first <= s.frame <= last:
-                            self._seeds[s.person_id][int(s.frame)] = (np.asarray(s.box, float) * scale,
-                                                                      float(s.quality))
+                            self._seeds[s.person_id][int(s.frame)] = (
+                                np.asarray(s.box, float) * scale, float(s.quality) * in_picture(s.box, (height, width)))
                     self._usual: Dict[int, deque] = {p.id: deque(maxlen=300) for p in persons}   # sharpness when clear
                     carried, held = {}, {}
                 elif ended == i - 1:
@@ -559,7 +569,9 @@ class SamuraiSentryTracker:
                            logits[i].to(self.dtype), pointer=pointer[i])
             found[f][pid] = start
             note = _Note(f, features[i], pointer[i])
-            lanes += [_Lane(persons[pid], note, start, step, f, float(areas[i, 0])) for step in (1, -1)]
+            # without a mask here the person is as large as the face box; at 0 every later mask would be too large
+            area = float(areas[i, 0] or np.prod(at[2:] - at[:2]) * (logits.shape[-1] / self.size) ** 2)
+            lanes += [_Lane(persons[pid], note, start, step, f, max(area, 1.0)) for step in (1, -1)]
         return lanes
 
     def _boxes(self, logits):
@@ -699,6 +711,10 @@ class SamuraiSentryTracker:
             if k is None or not others:
                 continue
             box = whole_box(boxes[i, k], lane.usual_size, others)
+            sighting = self._seeds.get(lane.person.id, {}).get(lane.frame)
+            if sighting is not None and box_iou(boxes[i, k], sighting[0]) >= max(
+                    SIGHTED, *(box_iou(boxes[i, k], o) for o in others)):
+                continue
             # while they touch, even a small step onto the other one is a jump
             touching = max(box_iou(predicted[i], o) for o in others) > 0.05
             taken = touching and max(box_iou(box, o) for o in others) > box_iou(box, predicted[i])

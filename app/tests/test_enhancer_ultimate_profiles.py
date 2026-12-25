@@ -257,7 +257,7 @@ class TestKneeTable(unittest.TestCase):
         guide = enhanced.astype(np.float32) + _knee_lut(threshold, softness, strength).take(idx)
         with mock.patch.object(cv2, "remap", wraps=cv2.remap) as remap:
             out = _inject_bilateral_detail(enhanced, ref, sigma, threshold, softness, strength)
-        np.testing.assert_array_equal(out, np.clip(guide, 0, 255).astype(np.uint8))
+        np.testing.assert_array_equal(out, np.rint(np.clip(guide, 0, 255)).astype(np.uint8))
         remap.assert_called_once()
 
 

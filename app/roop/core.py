@@ -972,7 +972,7 @@ def enhancer_plugin(selected_enhancer):
         # anti-halo finish than GPEN Ultimate's. No extra network and no extra
         # VRAM over 'Restoreformer++' -- see Enhance_RestoreUltra.
         return {"restore_ultra": {}}
-    elif selected_enhancer == 'KEEP (sidecar)':
+    elif selected_enhancer in ('KEEP (sidecar)', 'KEEP'):       # the batch cards say KEEP
         # Experimental: runs in sidecar_keep/.venv as a separate process
         # (dependency conflict with the main env); passes through unenhanced
         # when the sidecar isn't installed. See app/sidecar_keep/README.md.
@@ -1306,7 +1306,9 @@ def live_swap(frame, options, input_facesets=None, tracked=None):
             _preview_process_mgr.is_preview = True
 
         _preview_process_mgr.initialize(facesets, roop.globals.TARGET_FACES, options)
-        _preview_process_mgr.rendered_faces = tracked
+        # opacity and cut-outs belong to the people that were chosen then
+        _preview_process_mgr.rendered_faces = (
+            tracked if tracked and tracked[0]['people'] == _preview_process_mgr._people_key() else None)
         try:
             newframe = _preview_process_mgr.process_frame(frame)
         finally:
