@@ -123,7 +123,7 @@ _vram = PeakSampler(stage_of=_current_stage)
 
 
 def _blank() -> Dict[str, Any]:
-    return {"state": PENDING, "done": 0, "total": 0, "since": None, "ended": None}
+    return {"state": PENDING, "done": 0, "total": 0, "since": None, "ended": None, "phase": None, "phase_since": None}
 
 
 def _pct(done: float, total: float) -> Optional[float]:
@@ -134,7 +134,7 @@ def _pct(done: float, total: float) -> Optional[float]:
 
 def _eta(stage: Dict[str, Any], now: float) -> Optional[float]:
     """Seconds left at this stage's own average rate; None until it has measured one."""
-    since, done, total = stage.get("since"), stage.get("done") or 0, stage.get("total") or 0
+    since, done, total = stage.get("phase_since") or stage.get("since"), stage.get("done") or 0, stage.get("total") or 0
     if stage.get("state") in (DONE, RESTORED):
         return 0.0
     if stage.get("state") != RUNNING or since is None or done <= 0 or total <= 0:
@@ -221,9 +221,9 @@ def progress_view() -> Dict[str, Any]:
     state / done / total / since / ended per stage, and the run's frame total."""
     with _lock:
         stages = {n: {"state": s["state"], "done": int(s.get("done") or 0), "total": int(s.get("total") or 0),
-                      "since": s.get("since"), "ended": s.get("ended")} for n, s in _stages.items()}
+                      "since": s.get("since"), "ended": s.get("ended"), "phase": s.get("phase")} for n, s in _stages.items()}
         c1 = dict(_counters.get(STAGE_1_SPARSE_PRESCAN) or {})
-        return {"stages": stages, "total_frames": _run.get("total_frames") or 0,
+        return {"stages": stages, "started": _run.get("started"), "total_frames": _run.get("total_frames") or 0,
                 "scene_cuts": c1.get("scene_cuts"), "skipped_frames_pct": _skipped_pct(),
                 "smart_skip": _stage3_rates(None, dict(_counters.get(STAGE_3_MAIN_SWAP) or {}), running=False)}
 
@@ -378,12 +378,21 @@ def enter(stage: str, total: int = 0) -> None:
     global _ops_on
     with _lock:
         s = _stages.setdefault(stage, _blank())
-        s.update(state=RUNNING, done=0, total=int(total or 0), since=time.time(), ended=None)
+        s.update(_blank(), state=RUNNING, total=int(total or 0), since=time.time())
     if stage == STAGE_3_MAIN_SWAP:
         with _ops_lock:
             _ops.clear()
         _reset_retired()
         _ops_on = True
+
+
+def phase(stage: str, name: str, total: int) -> None:
+    """A RUNNING stage begins another pass with a counter of its own (Stage 2 after tracking: follow people, place
+    points). Without it the stage reads 100% for as long as that pass takes. The stage's own wall time goes on."""
+    with _lock:
+        s = _stages.get(stage)
+        if s is not None and s["state"] == RUNNING:
+            s.update(phase=name, phase_since=time.time(), done=0, total=int(total or 0))
 
 
 def progress(stage: str, done: int, total: Optional[int] = None) -> None:
@@ -405,7 +414,7 @@ def leave(stage: str, ok: bool = True) -> None:
         s = _stages.get(stage)
         if s is None:
             return
-        s["state"] = DONE if ok else FAILED
+        s.update(state=DONE if ok else FAILED, phase=None)
         if ok and s["total"]:
             s["done"] = s["total"]
         s["ended"] = time.time()
@@ -706,7 +715,7 @@ def _skipped_pct() -> Optional[float]:
 
 def _live_rate(stage: Dict[str, Any], now: float) -> Optional[float]:
     """done / elapsed for a RUNNING stage, done / wall once it ended; None before it has a measurement."""
-    since, done = stage.get("since"), stage.get("done") or 0
+    since, done = stage.get("phase_since") or stage.get("since"), stage.get("done") or 0
     if since is None or done <= 0 or stage.get("state") in (PENDING, SKIPPED, RESTORED):
         return None
     end = stage.get("ended") if stage.get("ended") is not None else now

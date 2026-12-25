@@ -73,7 +73,7 @@ export function stageRows(dash) {
   return STAGE_IDS.filter((id) => dash.stages[id]).map((id) => {
     const s = dash.stages[id];
     const live = s.state === 'RUNNING';
-    const counts = isNum(s.total) ? `${count(s.done)}/${count(s.total)} ${s.unit}` : `${count(s.done)} ${s.unit}`;
+    const counts = !s.done && !s.total ? '' : isNum(s.total) ? `${count(s.done)}/${count(s.total)} ${s.unit}` : `${count(s.done)} ${s.unit}`;
     let status;
     if (s.state === 'PENDING') status = 'pending';
     else if (s.state === 'SKIPPED') status = 'skipped (not needed for this job)';

@@ -91,6 +91,11 @@ ok('S2 carries scene cuts and the face-free bypass share',
   ok('S2 uses samples per second during the pre-scan', scan.name === 'Pre-scan' && scan.note.startsWith('96.0 smp/s'));
 }
 ok('S1 is done with its steps', rows.S1.state === 'DONE' && rows.S1.pctText === '100.0%' && rows.S1.note.includes('media probe'));
+{
+  const dash = clone(run);
+  Object.assign(dash.stages.S2, { state: 'RESTORED', done: 0, total: 0 });
+  ok('a restored stage with no count shows none, not 0/0', M.stageRows(dash).find((row) => row.id === 'S2').counts === '');
+}
 ok('S4 is pending before the finalize', rows.S4.state === 'PENDING' && rows.S4.counts === '' && rows.S4.status === 'pending');
 
 // ── latency split, bottleneck, hit rates ─────────────────────────────────────

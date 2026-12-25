@@ -5,6 +5,19 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-26
+
+- **The terminal shows one clean panel.** Big digits for the running step, the file, what happens now in plain words, the time left, the four stages and the load of
+  the PC. The hundreds of technical lines went to `app/logs/render_details.log`; above the panel only errors, warnings and frames left unswapped appear, the same one
+  at most three times. `D` brings the technical lines back while a job runs. Log output into a pipe is unchanged.
+- **Fixed: Stage 2 looked stuck at 100% for up to 20 minutes.** After the tracking it follows people (SAM 2) and places covered, blurred and fast-turning faces
+  (TAPNext++), and neither had a counter. Both now count their own frames and give a time left. The work itself is unchanged and not faster. While a TensorRT
+  engine is built, the panel says which model it is and for how long.
+- **Fixed: things that broke the picture of the terminal.** Half lines of two threads mixed, a console write that Windows refused stopped the repaint, server
+  errors were written into the panel, double-width characters in a file name pushed the lines out of place, and "0.0 fps" came with an ETA of years. Alerts and
+  crash reports called a function that did not exist and fell back to a plain print. A render you stop is no longer shown as done in the web page, a restored step does
+  not show "0/0 frames", and a picture job says it is finished only after its files are complete.
+
 ## 2026-12-25
 
 - **Graphics cards under 7 GB have their own settings profile.** The shipped `default_config.yaml` is a 12 GB desktop's, and its explicit values switched off

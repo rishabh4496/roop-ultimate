@@ -1818,12 +1818,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                 fakeimages.append(f.finalname)
 
             _dashboard_begin(origimages[0], None, len(origimages), 0, len(origimages), is_image=True)
-            try:
-                process_mgr.run_batch(origimages, fakeimages, roop.globals.execution_threads)
-                _refused = _failed_pictures('photos', len(fakeimages))
-            finally:
-                from roop import terminal_dashboard as _dash
-                _dash.end_job(ok=bool(roop.globals.processing))
+            process_mgr.run_batch(origimages, fakeimages, roop.globals.execution_threads)
+            _refused = _failed_pictures('photos', len(fakeimages))
             from roop import synthetic_label
             if synthetic_label.label_enabled():
                 for _out in fakeimages:
@@ -1849,6 +1845,9 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         settings={'swap_model': str(getattr(
                             roop.globals, '_batch_swap_model', 'inswapper')),
                                   'export': export_receipt(_out)})
+            # Only now is it finished: an exception above ends the panel as failed, in the `finally` below.
+            from roop import terminal_dashboard as _dash
+            _dash.end_job(ok=bool(roop.globals.processing) and not _refused)
             origimages.clear()
             fakeimages.clear()
 
@@ -2126,7 +2125,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     _swallowed("roop/core.py:1606", _degrade_error, "fallback continued")
                     pass
                 from roop import terminal_dashboard as _dash
-                _dash.end_job(ok=bool(destination))
+                _dash.end_job(ok=is_streaming_only or bool(destination))
                 import gc
                 gc.collect()
                 try:
@@ -2156,6 +2155,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
         # batch_process (e.g. the legacy Gradio caller has no finally), so a
         # later Ctrl-C / window-close never waits on a batch that is gone.
         keep_awake.release()
+        from roop import terminal_dashboard
+        terminal_dashboard.end_job(ok=False)     # no-op unless an exception left the panel open
         roop.globals.batch_active = False
         if '_batch_gc_was_enabled' in locals() and _batch_gc_was_enabled:
             import gc

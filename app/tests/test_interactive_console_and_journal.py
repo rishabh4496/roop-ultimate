@@ -196,11 +196,11 @@ class TestInteractiveConsoleHotkeys(unittest.TestCase):
     def test_handle_toggle_detail(self):
         self.assertFalse(self.mgr._detail_telemetry)
         msg1 = self.mgr.handle_key("d")
-        self.assertIn("EXPANDED", msg1)
+        self.assertIn("ON", msg1)
         self.assertTrue(self.mgr._detail_telemetry)
 
         msg2 = self.mgr.handle_key("D")
-        self.assertIn("COLLAPSED", msg2)
+        self.assertIn("OFF", msg2)
         self.assertFalse(self.mgr._detail_telemetry)
 
     def test_handle_toggle_throttle(self):
@@ -217,17 +217,13 @@ class TestInteractiveConsoleHotkeys(unittest.TestCase):
 
     def test_hotkey_footer_bar_format(self):
         footer = td.render_hotkey_footer(paused=False, throttle=False, detailed=False, color=False)
-        self.assertIn("[P] Pause/Resume GPU", footer)
-        self.assertIn("[S] Dump Debug Frame", footer)
-        self.assertIn("[D] Toggle Kernel Detail", footer)
-        self.assertIn("[T] Throttle Mode", footer)
-        self.assertIn("[Q] Save Checkpoint & Exit", footer)
+        self.assertEqual(footer, "P Pause   D Details   T Slow mode   S Save a debug picture   Q Save and stop")
 
     def test_hotkey_footer_bar_active_badges(self):
         footer = td.render_hotkey_footer(paused=True, throttle=True, detailed=True, color=False)
-        self.assertIn("[P] Resume GPU", footer)
-        self.assertIn("[D] Kernel Detail (ON)", footer)
-        self.assertIn("[T] Throttle Mode (ON)", footer)
+        self.assertIn("P Go on", footer)
+        self.assertIn("D Details ON", footer)
+        self.assertIn("T Slow mode ON", footer)
 
     def test_telemetry_lines_detailed_expansion(self):
         snap = {

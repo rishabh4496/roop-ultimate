@@ -91,7 +91,7 @@ class TestTerminalNonTtyLoggerSafety(unittest.TestCase):
         self.mgr._mode = "log"
         # Test hotkey toggles
         msg_detail = self.mgr.handle_key("d")
-        self.assertIn("EXPANDED", msg_detail)
+        self.assertIn("ON", msg_detail)
         self.assertTrue(self.mgr._detail_telemetry)
 
         msg_throttle = self.mgr.handle_key("t")

@@ -11,9 +11,13 @@ WHAT IT IS. One module with three layers, each testable without a terminal or a 
             `api._telemetry_snapshot` copies it into `/ws/telemetry` (`dashboard`) and `GET /api/v1/pipeline/dashboard`,
             so the React `#/processing` screen and the console show the same numbers by construction: they are the
             same rounded values, not two computations that agree today.
-  2. RENDER pure functions (`render_profile`, `render_stage_lines`, `render_telemetry_lines`, `render_log_lines`).
+  2. RENDER pure functions (`compose_live_lines` for the panel, `render_log_lines` for logs).
   3. OUTPUT `_LiveTerminal` (TTY: a redrawn block under the scrolling output, with stdout/stderr proxied so a stray
             `print` lands ABOVE the block instead of inside it) or plain line-buffered logs (pipe / CI / pytest).
+
+WHAT THE SCREEN SHOWS (2026-12-26). The panel, and above it only what the user has to know: errors, warnings and frames
+left unswapped (`_SHOW` minus `_HIDE`), the same message at most three times. Everything a render prints is in `DETAILS_LOG`
+(`logs/render_details.log`); `[D]` shows it on the screen too, with the technical lines. Without that file nothing is hidden.
 
 SOURCES, not duplicates. Stage 2 and 3 state, counters, retired frames, per-operation seconds, Smart-Skip and VRAM are
 read from `roop.stage_telemetry` (the registry the HUD already uses); segment facts from `roop.segment_output`'s spec on
@@ -36,9 +40,8 @@ speedup budget": it names where thread time goes, not what removing it would buy
 
 BATCH PANEL / SYSTEM LINE (2026-11-27). While the job queue (`routes_queue`) or a multi-video `core.batch_process`
 runs, the block lists every job with its state, frames, fps, time and ETA, plus a batch ETA (see `build_batch_view`).
-`[B]` toggles the full list; `ROOP_DASHBOARD_BATCH_ROWS` (default 8) sets the compact one. A system line shows the
-card's NVML load and the host's psutil load. The block is laid out by `compose_live_lines` to the terminal's width and
-height: only the batch table gives up rows when the terminal is short.
+`[B]` toggles the full list; `ROOP_DASHBOARD_BATCH_ROWS` (default 8) sets the compact one. Four meters show the
+card's NVML load and the host's psutil load. `compose_live_lines` fits the block to the terminal's width and height.
 
 MODES (`ROOP_DASHBOARD`): `auto` (default) = live on a real terminal, log otherwise; `live`; `log`; `off` (the legacy
 `ChunkedProgress` lines come back). `auto` falls to `log` under CI, `TERM=dumb`, a pytest run and a Windows console that
@@ -49,6 +52,7 @@ from __future__ import annotations
 import atexit
 import datetime
 import json
+import logging
 import math
 import os
 import re
@@ -56,7 +60,8 @@ import shutil
 import sys
 import threading
 import time
-from collections import deque
+import unicodedata
+from collections import Counter, deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from roop.degrade import swallowed as _swallowed
@@ -64,18 +69,19 @@ from roop.degrade import swallowed as _swallowed
 SCHEMA = 1
 
 # ── palette (xterm-256) ──────────────────────────────────────────────────────────────────────────────────────────
+# Mid tones only, and plain bold instead of white: Pinokio also has a light theme.
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
-GOLD, YELLOW, RED, GRAY, WHITE = "\033[1;38;5;220m", "\033[1;38;5;220m", "\033[1;38;5;196m", "\033[38;5;245m", "\033[1;37m"
-TRACK = "\033[38;5;238m"
-GREEN, ORANGE, SKY, VIOLET = "\033[38;5;46m", "\033[38;5;208m", "\033[38;5;117m", "\033[38;5;141m"
+GOLD, YELLOW, RED, GRAY = "\033[1;38;5;178m", "\033[1;38;5;178m", "\033[1;38;5;203m", "\033[38;5;245m"
+TRACK = "\033[38;5;240m"
+GREEN, ORANGE, SKY, VIOLET = "\033[38;5;71m", "\033[38;5;173m", "\033[38;5;74m", "\033[38;5;103m"
 RULE = "\033[38;5;240m"
 
-# id, short name, long title, colour. S1 cyan, S2 magenta, S3 emerald (percent in gold), S4 blue.
+# id, short name, long title, colour. S1 cyan, S2 rose, S3 green, S4 blue.
 STAGES: Tuple[Tuple[str, str, str, str], ...] = (
-    ("S1", "Probe", "Audio, demux & GOP/segment probe", "\033[38;5;45m"),
-    ("S2", "Analysis", "Pre-scan, scene cuts & face tracking", "\033[38;5;201m"),
-    ("S3", "Swap", "Core swap & restoration", "\033[38;5;42m"),
-    ("S4", "Finalize", "Custody, lossless concat & remux", "\033[38;5;33m"),
+    ("S1", "Probe", "Audio, demux & GOP/segment probe", "\033[38;5;38m"),
+    ("S2", "Analysis", "Pre-scan, scene cuts & face tracking", "\033[38;5;175m"),
+    ("S3", "Swap", "Core swap & restoration", "\033[38;5;72m"),
+    ("S4", "Finalize", "Custody, lossless concat & remux", "\033[38;5;68m"),
 )
 STAGE_NAME = {s[0]: s[1] for s in STAGES}
 STAGE_TITLE = {s[0]: s[2] for s in STAGES}
@@ -113,21 +119,56 @@ CLAIMED_BAR_PREFIXES = ("Processing", "Scanning keyframes", "Tracking identities
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
+# ── what may appear on the screen while the live panel is up ─────────────────────────────────────────────────────
+# Everything else a render prints goes to DETAILS_LOG only ([D] shows it live).
+DETAILS_LOG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "render_details.log")
+DETAILS_LOG_MAX = 5_000_000    # bytes; then it becomes render_details.log.1
+REPEAT_MAX = 3                 # the same message (numbers aside) is shown this often per job
+
+_ERROR = re.compile(r"\[BUG-DETECTED\]|\[CUSTODY\s+FAILED|error|exception|traceback|fatal|crash|fail(?:ed|ure)|out of memory|corrupt", re.I)
+_SHOW = re.compile(_ERROR.pattern + r"""|\[(?:WARN|PERF-WARN|CUSTODY\s+OK|VRAM-GOVERNOR)\]|\[Provider\]\s+Downgrade
+    |\[Resume\].*(?:part\ \d+\ is\ EMPTY|stopped|the\ merged\ video\ has)
+    |warn(?:ing)?\b|needs\ review|abort|cannot|could\ not|missing|truncat|partial\ output|stopped\b|timed?\s*out
+    |never\ (?:drained|returned|invoked)|non-finite|nan/inf|collapsed|unenhanced|no\ face\ was\ enhanced|nothing\ was\ restored
+    |no\ target\ face\ found|no\ (?:usable\ )?driving\ audio|not\ swapped|not\ used|8-bit\ SDR-tagged|ignored
+    |swap\ refused|falling\ back|code\ defect|unavailable|overriding\ max\ threads|step-down|sub-7gb.*safety|pass(?:es|ing)?\ through|hardware\ fallback
+    |fallback\ triggered|zero-copy\ broken|preserving\ original|original/interpolated|untouched""".replace("\n    ", ""), re.I)
+# Fallbacks that change nothing in the picture, and probes that are expected to say no.
+_HIDE = re.compile("|".join((
+    r"\b(?:Future|Deprecation|User|Runtime)Warning\b", r"\berrors 0$", r"^\W+TensorRT Engine Warmup", r"^\[UltraMax\] CUDA graph off",
+    r"^\[Fallback\] (?:roop/)?(?:terminal_dashboard|baseline_probe|runtime_state|stage_telemetry)\.py:",
+    r"^\[Fallback\] [^:]+:[^:]*: ?(?:ModuleNotFound|Import|FileNotFound)Error:", r"^\[Backend\] accept aborted by the peer",
+    r"^\[A/V\] the source audio cannot be stream-copied", r"common with long H\.265", r"cudnn_conv_algo_search=DEFAULT",
+    r"chunkSizeWarningLimit", r"== SWAP AUDIT", r"different artefact from the one above", r"^\[BatchSwap\] cross-frame batching OFF", r"cannot attach HDR10 mastering-display", r"failed before the first frame; continuing with",
+    r"Could not delete temp file after", r"that session runs plain", r"plain session from now on", r"using the shipped path",
+    r"finalize_web_video: .*; retrying with", r"using ffmpeg SOFTWARE decode", r"zero-copy path disabled .*host path used",
+    r"CPU post-process used", r"full restorer output used", r"DFM discovery failed", r"^\[Distributed\] free V?RAM unknown",
+    r"^HDR (?:policy probe|encoder (?:stderr|abort))", r"capability query failed", r"device name query failed", r"NVDEC process cleanup failed")), re.I)
+
+
 # ── small formatting helpers ─────────────────────────────────────────────────────────────────────────────────────
 
 def strip_ansi(text: str) -> str:
     return _ANSI.sub("", text)
 
 
+def _cells(ch: str) -> int:
+    """Terminal columns of one character: a Chinese, Japanese or emoji file name takes two each."""
+    if ch < "\u0300":
+        return 1
+    return 0 if unicodedata.category(ch) in ("Mn", "Me", "Cf") else 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+
+
 def visible_len(text: str) -> int:
-    return len(strip_ansi(text))
+    return sum(map(_cells, strip_ansi(text)))
 
 
 def pad_visible(text: str, width: int, align: str = "<") -> str:
     """`text` padded (or cut) to exactly `width` visible columns; escapes do not count."""
     n = visible_len(text)
     if n > width:
-        return truncate_visible(text, width)
+        text = truncate_visible(text, width)
+        n = visible_len(text)                         # one short when a double-width character did not fit
     gap = " " * (width - n)
     return gap + text if align == ">" else text + gap
 
@@ -136,19 +177,19 @@ def truncate_visible(text: str, width: int) -> str:
     """`text` cut to `width` visible columns, escape sequences kept whole and the colour closed."""
     if width <= 0:
         return ""
-    out, seen, i = [], 0, 0
+    out, seen, i, coloured = [], 0, 0, False
     while i < len(text):
         m = _ANSI.match(text, i)
         if m:
             out.append(m.group(0))
-            i = m.end()
+            i, coloured = m.end(), True
             continue
-        if seen >= width:
-            if len(out) != seen:                      # an escape was copied: close the colour it may have opened
+        if seen + _cells(text[i]) > width:
+            if coloured:                              # close the colour that may still be open
                 out.append(RESET)
             break
         out.append(text[i])
-        seen += 1
+        seen += _cells(text[i])
         i += 1
     return "".join(out)
 
@@ -161,6 +202,14 @@ def fmt_dur(seconds: Optional[float]) -> str:
     h, rem = divmod(s, 3600)
     m, sec = divmod(rem, 60)
     return f"{h}h {m:02d}m {sec:02d}s" if h else f"{m:02d}m {sec:02d}s"
+
+
+def fmt_short(seconds: Optional[float]) -> str:
+    """`42s`, `4m 10s`, `1h 02m`: for reading, not for lining up."""
+    if seconds is None or not math.isfinite(seconds) or seconds < 0:
+        return "--"
+    m, s = divmod(int(round(seconds)), 60)
+    return f"{s}s" if not m else f"{m}m {s:02d}s" if m < 60 else f"{m // 60}h {m % 60:02d}m"
 
 
 def fmt_clock(epoch: Optional[float], ref: Optional[float] = None) -> str:
@@ -211,7 +260,7 @@ def _bar(pct: Optional[float], width: int, color: str, on: bool) -> str:
     filled = int(round(width * p / 100.0))
     if not on:
         return "[" + "#" * filled + "." * (width - filled) + "]"
-    return f"{color}{'█' * filled}{TRACK}{'░' * (width - filled)}{RESET}"
+    return f"{color}{'━' * filled}{TRACK}{'─' * (width - filled)}{RESET}"
 
 
 # ── adaptive EMA throughput / ETA ────────────────────────────────────────────────────────────────────────────────
@@ -258,6 +307,10 @@ class AdaptiveEma:
         self.slow += a_slow * (inst - self.slow)
         self.fast += a_fast * (inst - self.fast)
 
+    def pause(self) -> None:
+        """The clock stands still: the time until the next `update` is not measured, the learned rate stays."""
+        self._last = None
+
     @property
     def rate(self) -> Optional[float]:
         if self.slow is None or self.fast is None:
@@ -268,7 +321,7 @@ class AdaptiveEma:
 
     def eta(self, remaining: float) -> Optional[float]:
         r = self.rate
-        if r is None or r <= 0.0 or remaining <= 0:
+        if r is None or round(r, 1) <= 0.0 or remaining <= 0:      # "0.0 fps" with an ETA of years is no estimate
             return None
         return remaining / r
 
@@ -577,21 +630,19 @@ def profile_rows(p: Dict[str, Any]) -> List[Tuple[str, List[Tuple[str, str]]]]:
 
 
 def render_profile(p: Dict[str, Any], *, color: bool, width: int = 110) -> List[str]:
-    """The Swap Profile Box (live) or `[SwapProfile] section.label: value` lines (log)."""
-    rows = profile_rows(p)
+    """Live: a short box with what the job is made of. Log and details file: every value, `[SwapProfile] section.label: value`."""
     if not color:
         return [f"[SwapProfile] {sec.lower().replace(' ', '_').replace('&', 'and')}.{lab.lower().replace(' ', '_')}: {val}"
-                for sec, items in rows for lab, val in items]
-    inner = max(60, width - 4)
-    lab_w = max(len(lab) for _, items in rows for lab, _ in items)
-    out = [f"{STAGE_COLOR['S2']}╭─ {BOLD}SWAP PROFILE{RESET}{STAGE_COLOR['S2']} " + "─" * max(0, inner - 16) + f"╮{RESET}"]
-    for sec, items in rows:
-        out.append(f"{STAGE_COLOR['S2']}│{RESET} {BOLD}{STAGE_COLOR['S1']}{sec}{RESET}")
-        for lab, val in items:
-            body = truncate_visible(f"   {GRAY}{lab:<{lab_w}}{RESET}  {val}", inner)
-            out.append(f"{STAGE_COLOR['S2']}│{RESET}{body}")
-    out.append(f"{STAGE_COLOR['S2']}╰" + "─" * (inner - 1) + f"╯{RESET}")
-    return out
+                for sec, items in profile_rows(p) for lab, val in items]
+    ident, t, m, h = (p.get(k) or {} for k in ("identity", "target", "models", "hardware"))
+    items = [("Face from", ", ".join(str(s["name"]) for s in ident.get("sources") or [])),
+             ("Video", " · ".join([str(t["resolution"])] * bool(t.get("resolution"))
+                                  + [f"{_num(t.get('fps'), '{:.2f}')} fps"] * bool(t.get("fps"))
+                                  + [f"{_count(t.get('frames'))} frames"] * bool(t.get("frames")))),
+             ("Models", " → ".join([_na((m.get("swapper") or {}).get("model"))] + [str(x) for x in m.get("restore_chain") or []]) if m else ""),
+             ("Computer", " · ".join(str(x).replace("NVIDIA GeForce ", "") for x in (h.get("gpu"), h.get("workers") and f"{h['workers']} workers") if x))]
+    box = _Box(width)
+    return [box.top(f"{BOLD}SWAP PROFILE{RESET}")] + [box.row(f"{GRAY}{lab:<10}{RESET} {val}") for lab, val in items if val] + [box.bottom()]
 
 
 # ── system load (GPU via NVML, CPU/RAM via psutil) ───────────────────────────────────────────────────────────────
@@ -1073,73 +1124,59 @@ def rule_line(text: str, *, color: bool, width: int, char: str = "─", lead: in
     return truncate_visible(ch * lead + body + ch * fill, width)
 
 
-def render_header_line(snap: Dict[str, Any], *, color: bool, width: int = 110) -> str:
-    """The full-width job header: which file, where it sits in the batch, what is running, job elapsed / ETA, clock."""
-    job = snap.get("job") or {}
-    prof = snap.get("profile") or {}
-    tgt = prof.get("target") or {}
-    stages = snap.get("stages") or {}
-    cur = snap.get("current")
-    c = (lambda code, text: f"{code}{text}{RESET}") if color else (lambda code, text: text)
-    bits: List[str] = []
-    keys: List[str] = []
+class _Box:
+    """Rounded frame of the live panel; every line it returns is exactly `width` columns."""
+    MAX_WIDTH = 170                # past this the eye loses the row between its name and its numbers
 
-    def add(key: str, text: str) -> None:
-        keys.append(key)
-        bits.append(text)
+    def __init__(self, width: int) -> None:
+        self.width = min(width, self.MAX_WIDTH)
+        self.inner = self.width - 6
 
-    add("title", c(BOLD + VIOLET, "ROOP ULTIMATE"))
-    if job.get("batch_index") and job.get("batch_count") and int(job["batch_count"]) > 1:
-        add("job", c(BOLD + GOLD, f"JOB {job['batch_index']}/{job['batch_count']}"))
-    name = job.get("label") or tgt.get("file")
-    if name:
-        add("file", c(WHITE, str(name)))
-    fmt = " @ ".join(x for x in (str(tgt["resolution"]) if tgt.get("resolution") else "",
-                                 f"{_num(tgt['fps'], '{:.3f}').rstrip('0').rstrip('.')} fps" if tgt.get("fps") else "") if x)
-    vid = " · ".join(x for x in (fmt, f"{_count(tgt['frames'])} frames" if tgt.get("frames") else "") if x)
-    if vid:
-        add("video", c(GRAY, vid))
-    if job.get("mode"):
-        add("mode", c(GRAY, str(job["mode"]).upper()))
-    if cur and cur in stages:
-        s = stages[cur]
-        add("now", c(STAGE_COLOR.get(cur, "") + BOLD, f"now {cur} {s['name']}") + (" " + c(ORANGE, "PAUSED") if s.get("paused") else ""))
-    elif snap.get("active") is False:
-        s3 = stages.get("S3") or {}
-        add("now", c(GREEN if s3.get("state") in (DONE, RESTORED) else ORANGE, "finished"))
-    started = job.get("started_at")
-    upd = snap.get("updated_at")
-    if started and upd:
-        add("elapsed", f"elapsed {fmt_dur(upd - started)}")
-    if cur and cur in stages and stages[cur].get("eta_s") is not None:
-        add("eta", f"{cur} ETA {fmt_eta(stages[cur]['eta_s'], stages[cur]['eta_at'], upd)}")
-    sep = c(RULE, " │ ") if color else " | "
-    right = fmt_clock(upd) if upd else ""
-    lead = c(VIOLET, "▌") if color else ""
-    fill_ch = "━" if color else "="
-    # Narrow terminal: give up the least useful fields first (mode, then video facts, then the product name).
-    left = ""
-    for drop in (None, "mode", "video", "elapsed", "title"):
-        if drop is not None and drop in keys:
-            i = keys.index(drop)
-            del bits[i], keys[i]
-        left = sep.join(bits)
-        gap = width - visible_len(lead) - visible_len(left) - visible_len(right) - 3
-        if gap >= 1:
-            return f"{lead}{left} {c(RULE, fill_ch * gap) if color else fill_ch * gap} {c(GRAY, right) if color else right} "
-    return truncate_visible(f"{lead}{left}", width)
+    def top(self, left: str, right: str = "") -> str:
+        right = f" {right} {RULE}─" if right else ""
+        left = truncate_visible(left, self.width - visible_len(right) - 6)
+        fill = self.width - visible_len(left) - visible_len(right) - 6
+        return f"{RULE}╭─{RESET} {left} {RULE}{'─' * fill}─{RESET}{right}{RULE}╮{RESET}"
+
+    def row(self, text: str = "") -> str:
+        return f"{RULE}│{RESET}  {pad_visible(text, self.inner)}  {RULE}│{RESET}"
+
+    def bottom(self) -> str:
+        return f"{RULE}╰{'─' * (self.width - 2)}╯{RESET}"
+
+
+# 3 x 5 pixels per sign, drawn two pixel rows to a text line.
+_DIGITS = {"0": "xxxx.xx.xx.xxxx", "1": ".x.xx..x..x.xxx", "2": "xxx..xxxxx..xxx", "3": "xxx..xxxx..xxxx", "4": "x.xx.xxxx..x..x",
+           "5": "xxxx..xxx..xxxx", "6": "xxxx..xxxx.xxxx", "7": "xxx..x..x..x..x", "8": "xxxx.xxxxx.xxxx", "9": "xxxx.xxxx..xxxx",
+           "%": "x.x..x.x.x..x.x"}
+
+
+def big_text(text: str) -> List[str]:
+    """`text` (digits and %) three lines high."""
+    out = []
+    for top in (0, 2, 4):
+        cells = []
+        for ch in text:
+            px = _DIGITS[ch] + "..."
+            cells.append("".join(" ▀▄█"[(px[top * 3 + x] == "x") + 2 * (px[top * 3 + 3 + x] == "x")] for x in range(3)))
+        out.append(" ".join(cells))
+    return out
 
 
 # ── the manager ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 class _LiveTerminal:
     """A redrawn block under the scrolling output. stdout/stderr are proxied while it lives, so anything else that
-    prints is written ABOVE the block (erase, write, redraw) instead of landing inside it."""
+    prints is written ABOVE the block (erase, write, redraw) instead of landing inside it.
+
+    With `keep`, only whole lines are written, and only what `keep(line)` returns of them (None = not on the screen)."""
 
     PARTIAL_VALVE_S = 2.0
 
-    def __init__(self, real_out) -> None:
+    def __init__(self, real_out, keep: Optional[Callable[[str], Optional[str]]] = None) -> None:
         self.real = real_out
+        self.keep = keep
+        self._open: Dict[Tuple[int, int], str] = {}      # (stream, thread) -> its line that has no end yet
         self.lock = threading.RLock()
         self.lines: List[str] = []
         self.drawn = 0
@@ -1149,14 +1186,17 @@ class _LiveTerminal:
         self._cursor_hidden = False
 
     # -- raw writes (lock held) --
-    def _w(self, text: str) -> None:
+    def _w(self, text: str, stream: Any = None) -> None:
+        stream = stream or self.real
         try:
-            self.real.write(text)
+            stream.write(text)
         except UnicodeEncodeError:
-            enc = getattr(self.real, "encoding", None) or "ascii"
-            self.real.write(text.encode(enc, "replace").decode(enc, "replace"))
+            enc = getattr(stream, "encoding", None) or "ascii"
+            stream.write(text.encode(enc, "replace").decode(enc, "replace"))
+        except OSError as exc:                            # Windows refuses a console write now and then; the next repaint is 0.25 s away
+            _swallowed("roop/terminal_dashboard.py:write", exc, "one terminal write lost")
         try:
-            self.real.flush()
+            stream.flush()
         except Exception as exc:
             _swallowed("roop/terminal_dashboard.py:flush", exc, "terminal flush skipped")
 
@@ -1200,16 +1240,23 @@ class _LiveTerminal:
                 self._paint_locked()
 
     def foreign(self, stream, text: str) -> int:
+        """What anything else prints."""
+        if self.keep is None:
+            return self._above(stream, text)
+        with self.lock:
+            key = (id(stream), threading.get_ident())
+            *lines, rest = (self._open.pop(key, "") + text).split("\n")
+            if rest:                                      # of a bar redrawn with \r only the last state counts
+                self._open[key] = rest[max(0, rest.rfind("\r", 0, len(rest) - 1)):][-8000:]
+            shown = [s for s in map(self.keep, lines) if s is not None]
+            if shown:
+                self._above(stream, "\n".join(shown) + "\n")
+        return len(text)
+
+    def _above(self, stream, text: str) -> int:
         with self.lock:
             self._erase_locked()
-            if stream is self.real:
-                self._w(text)
-            else:
-                stream.write(text)
-                try:
-                    stream.flush()
-                except Exception as exc:
-                    _swallowed("roop/terminal_dashboard.py:flush_foreign", exc, "stream flush skipped")
+            self._w(text, stream)
             if text:
                 self.at_line_start = text.endswith("\n")
                 self._partial_since = None if self.at_line_start else (self._partial_since or time.monotonic())
@@ -1218,18 +1265,39 @@ class _LiveTerminal:
             return len(text)
 
     def print_above(self, lines: List[str]) -> None:
-        self.foreign(self.real, "".join(ln + "\n" for ln in lines))
+        self._above(self.real, "".join(ln + "\n" for ln in lines))
 
     def install(self) -> None:
         with self.lock:
             self._saved = (sys.stdout, sys.stderr)
-            sys.stdout = _Proxy(self._saved[0], self)
-            sys.stderr = _Proxy(self._saved[1], self)
+            self._proxies = sys.stdout, sys.stderr = _Proxy(self._saved[0], self), _Proxy(self._saved[1], self)
             self._w("\x1b[?25l")
             self._cursor_hidden = True
+        self._move_log_handlers(self._saved, self._proxies)
+
+    @staticmethod
+    def _move_log_handlers(old, new) -> None:
+        """A logging handler keeps the stream it was made with (uvicorn's), so it would write into the block. Never
+        call this with `self.lock` held: a handler that is writing holds its own lock and waits for ours."""
+        for logger in (logging.root, *list(logging.root.manager.loggerDict.values())):
+            for h in getattr(logger, "handlers", ()):
+                for a, b in zip(old, new):
+                    if isinstance(h, logging.StreamHandler) and h.stream is a:
+                        try:
+                            h.setStream(b)
+                        except (OSError, ValueError) as exc:      # it flushes the old stream first
+                            _swallowed("roop/terminal_dashboard.py:log_handler", exc, "a log handler keeps its stream")
+                        break
 
     def uninstall(self, leave: List[str]) -> None:
+        if self._saved is not None:
+            self._move_log_handlers(self._proxies, self._saved)
         with self.lock:
+            left = [s for s in map(self.keep, list(self._open.values())) if s is not None] if self.keep else []
+            self._open.clear()
+            self.keep = None                              # whoever still holds a proxy prints plainly from here on
+            if left:
+                self.print_above(left)
             self._erase_locked()
             self.lines = []
             if leave:
@@ -1298,6 +1366,7 @@ class TerminalProgressManager:
     # -- state --
     def _reset_state(self) -> None:
         self._job: Dict[str, Any] = {}
+        self._old_run: Optional[float] = None
         self._profile: Optional[Dict[str, Any]] = None
         self._started: Optional[float] = None
         self._started_wall: Optional[float] = None
@@ -1306,6 +1375,9 @@ class TerminalProgressManager:
         self._ema: Dict[str, AdaptiveEma] = {}
         self._ring: Deque[Tuple[float, Dict[str, Tuple[float, int]], int]] = deque(maxlen=400)
         self._bars: List[Any] = []
+        self._details: Any = None                         # the open details file of a live job
+        self._shown: Counter = Counter()
+        self._in_traceback: Dict[int, bool] = {}          # thread printing one -> is it shown
         self._last_states: Dict[str, str] = {}
         self._last_log = 0.0
         self._marks: Dict[str, float] = {}
@@ -1339,6 +1411,8 @@ class TerminalProgressManager:
                 self._mode = "log"
             self._reset_state()
             self._job = dict(job or {})
+            from roop import stage_telemetry
+            self._old_run = stage_telemetry.progress_view()["started"]
             self._profile = profile
             self._started, self._started_wall = self._clock(), self._wall()
             files = self._job.get("batch_files")
@@ -1349,11 +1423,15 @@ class TerminalProgressManager:
             self._s1.update(state=RUNNING, since=self._started)
             color = self._mode == "live" and _color_on()
             try:
+                live = self._mode == "live"
+                if live:
+                    self._open_details(profile)
                 if profile:
-                    self._print_plain(render_profile(profile, color=color, width=self._cols()))
+                    lines = render_profile(profile, color=live, width=self._cols() - 1)
+                    self._print_plain([ln if color else strip_ansi(ln) for ln in lines])
                 self._active = True
                 if self._mode == "live":
-                    self._term = _LiveTerminal(sys.stdout)
+                    self._term = _LiveTerminal(sys.stdout, self._keep if self._details else None)
                     self._term.install()
                 self._stop.clear()
                 self._tick()
@@ -1367,6 +1445,7 @@ class TerminalProgressManager:
                 if self._term is not None:
                     self._term.uninstall([])
                     self._term = None
+                self._close_details()
                 self._active = False
                 raise
 
@@ -1381,7 +1460,7 @@ class TerminalProgressManager:
             t.join(timeout=2.0)
         with self._lock:
             self._tick(final=True, ok=ok, emit=not _quiet)
-            snap = dict(self._snap, active=False, finished_at=self._wall())
+            snap = dict(self._snap, active=False, ok=bool(ok), finished_at=self._wall())
             self._snap = snap
             self._record_history(snap, ok)
             leave = [] if _quiet else self._final_lines(snap)
@@ -1390,8 +1469,67 @@ class TerminalProgressManager:
                 self._term = None
             elif leave:
                 self._print_plain(leave)
+            self._close_details()
             self._active = False
             self._thread = None
+
+    # -- the details file and the filter in front of the screen --
+    def _open_details(self, profile: Optional[Dict[str, Any]]) -> None:
+        try:
+            os.makedirs(os.path.dirname(DETAILS_LOG), exist_ok=True)
+            if os.path.exists(DETAILS_LOG) and os.path.getsize(DETAILS_LOG) > DETAILS_LOG_MAX:
+                os.replace(DETAILS_LOG, DETAILS_LOG + ".1")
+            self._details = open(DETAILS_LOG, "a", encoding="utf-8", errors="replace", buffering=1)
+        except OSError as exc:                            # no file: `_keep` is not installed and every line stays on the screen
+            _swallowed("roop/terminal_dashboard.py:details_log", exc, "nothing is hidden from the terminal")
+            return
+        self._log(f"===== {time.strftime('%Y-%m-%d')} {self._job.get('label') or self._job.get('job_id') or 'render'} =====")
+        for ln in render_profile(profile, color=False) if profile else ():
+            self._log(ln)
+
+    def _close_details(self) -> None:
+        f, self._details = self._details, None
+        if f is not None:
+            f.close()
+
+    def _log(self, text: str) -> None:
+        if self._details is not None:
+            try:
+                self._details.write(f"{fmt_clock(self._wall())} {text}\n")
+            except (OSError, ValueError) as exc:          # ValueError: closed by the end of the job
+                _swallowed("roop/terminal_dashboard.py:details_write", exc, "a line is missing in the details file")
+
+    def _keep(self, line: str) -> Optional[str]:
+        """What of one printed line the screen shows; the details file gets all of it."""
+        text = strip_ansi(line).rstrip().rpartition("\r")[2]
+        if not text.strip():
+            return None
+        self._log(text)
+        if self._detail_telemetry:
+            return line
+        me, last = threading.get_ident(), False
+        if text.startswith("Traceback "):
+            self._shown["Traceback"] += 1
+            self._in_traceback[me] = self._shown["Traceback"] <= REPEAT_MAX
+        if me in self._in_traceback:
+            last = not text[0].isspace() and not text.startswith("Traceback ")      # the exception itself
+            if not last:
+                return text if self._in_traceback[me] else None
+            del self._in_traceback[me]
+        text = text.strip()
+        if not last and (not _SHOW.search(text) or _HIDE.search(text)):
+            return None
+        key = re.sub(r"\d+", "#", text)
+        self._shown[key] += 1
+        if self._shown[key] > REPEAT_MAX:
+            return None
+        error = last or _ERROR.search(text)
+        out = f"  {GRAY}{fmt_clock(self._wall())}{RESET}  {RED + '✖' if error else GOLD + '!'}{RESET}  {text}"
+        if self._shown[key] == REPEAT_MAX:
+            out += f" {GRAY}(more of these: only in the log){RESET}"
+        if not error:
+            out = truncate_visible(out, self._cols() - 1)
+        return out if _color_on() else strip_ansi(out)
 
     HISTORY_MAX = 1000
 
@@ -1428,8 +1566,11 @@ class TerminalProgressManager:
         return max(60, shutil.get_terminal_size((120, 30)).columns)
 
     def _print_plain(self, lines: List[str]) -> None:
-        if self._term is not None:
-            self._term.print_above(lines)
+        term = self._term                                 # end_job may clear it meanwhile
+        if term is not None:
+            for ln in lines:
+                self._log(strip_ansi(ln))
+            term.print_above(lines)
             return
         for ln in lines:
             try:
@@ -1538,7 +1679,7 @@ class TerminalProgressManager:
 
     def _handle_toggle_batch(self) -> str:
         self._batch_expanded = not self._batch_expanded
-        msg = f"[Interactive] Batch list: {'ALL JOBS' if self._batch_expanded else 'COMPACT'}"
+        msg = f"Batch list: {'all jobs' if self._batch_expanded else 'the next jobs'}"
         self._set_flash_message(msg)
         return msg
 
@@ -1555,7 +1696,7 @@ class TerminalProgressManager:
                     g.pause = False
                 except Exception as exc:
                     _swallowed("terminal_dashboard:pause_flag", exc)
-                msg = "[Interactive] Render RESUMED."
+                msg = "RESUMED."
             else:
                 pr.pause_controller.request()
                 try:
@@ -1574,7 +1715,7 @@ class TerminalProgressManager:
                     release_frame_buffer_pools()
                 except Exception as exc:
                     _swallowed("terminal_dashboard:release_pools", exc)
-                msg = "[Interactive] Render PAUSED — GPU scratch buffers released."
+                msg = "PAUSED. The graphics card memory it can spare is free. P goes on."
             self._set_flash_message(msg)
             return msg
         except Exception as exc:
@@ -1586,7 +1727,7 @@ class TerminalProgressManager:
             from roop import debug_snapshot
             s3_done = int(self._snap.get("stages", {}).get("S3", {}).get("done") or 0)
             png_path, json_path = debug_snapshot.dump_snapshot(frame_idx=s3_done)
-            msg = f"[Snapshot] Saved frame {s3_done} grid -> {os.path.basename(png_path)}"
+            msg = f"Debug picture of frame {s3_done} saved: {os.path.basename(png_path)}"
             self._set_flash_message(msg)
             return msg
         except Exception as exc:
@@ -1595,8 +1736,7 @@ class TerminalProgressManager:
 
     def _handle_toggle_detail(self) -> str:
         self._detail_telemetry = not self._detail_telemetry
-        state = "EXPANDED" if self._detail_telemetry else "COLLAPSED"
-        msg = f"[Interactive] Telemetry detail: {state}"
+        msg = "Details ON: timings, and every message as it comes" if self._detail_telemetry else "Details OFF"
         self._set_flash_message(msg)
         return msg
 
@@ -1608,13 +1748,12 @@ class TerminalProgressManager:
             g.throttle_delay_s = 0.05 if self._throttle_mode else 0.0
         except Exception as exc:
             _swallowed("terminal_dashboard:throttle_flag", exc)
-        state = "ON (50ms cooldown)" if self._throttle_mode else "OFF"
-        msg = f"[Interactive] Throttle mode: {state}"
+        msg = "Slow mode ON: cooler and quieter, but slower" if self._throttle_mode else "Slow mode OFF: full speed"
         self._set_flash_message(msg)
         return msg
 
     def _handle_graceful_quit(self) -> str:
-        msg = "[Interactive] Checkpoint & Exit requested — finalizing current segment."
+        msg = "Saving what is done, then closing."
         self._set_flash_message(msg)
         try:
             import roop.globals as g
@@ -1637,7 +1776,7 @@ class TerminalProgressManager:
             with open(receipt_path + ".tmp", "w", encoding="utf-8") as fh:
                 json.dump(receipt, fh, indent=2)
             os.replace(receipt_path + ".tmp", receipt_path)
-            self.end_job(ok=True)
+            self.end_job(ok=False)                        # saved, not finished
             if os.environ.get("ROOP_REACT_CLIENT") != "1" and not os.environ.get("PYTEST_CURRENT_TEST"):
                 sys.exit(0)
         except Exception as exc:
@@ -1716,7 +1855,9 @@ class TerminalProgressManager:
         elapsed = None if since is None else max(0.0, (ended if ended is not None else now) - since)
         eta_s = rate = None
         if ema is not None and state == RUNNING:
-            if done is not None and not paused:
+            if paused:
+                ema.pause()
+            elif done is not None:
                 ema.update(now, float(done if rate_done is None else rate_done))
             rate = ema.rate
             if total and done is not None:
@@ -1733,6 +1874,9 @@ class TerminalProgressManager:
             now, wall = self._clock(), self._wall()
             paused = self._paused()
             view = st.progress_view()
+            old = view["started"] is not None and view["started"] == self._old_run     # the video before this one
+            if old:
+                view = dict(view, stages={}, total_frames=0, scene_cuts=None, skipped_frames_pct=None)
             tel = view["stages"]
             S1n, S2n, S3n = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
             if self._s1["state"] == RUNNING and any(tel.get(n, {}).get("state") in (RUNNING, DONE, RESTORED, FAILED)
@@ -1778,6 +1922,7 @@ class TerminalProgressManager:
             unit, pct = "frames", None if s2_state == SKIPPED else 0.0
             if phase is not None and s2_state != SKIPPED:
                 key, label, unit, s = phase
+                label = s.get("phase") or label
                 done, total = s["done"], s["total"]
                 since, ended = wall_to_mono(s["since"]), wall_to_mono(s["ended"])
                 if s["state"] in (DONE, RESTORED):
@@ -1785,7 +1930,7 @@ class TerminalProgressManager:
                 elif total:
                     pct = min(100.0, 100.0 * done / total)
                 if s["state"] == RUNNING:
-                    ema2 = self._ema_for("S2:" + key)
+                    ema2 = self._ema_for(f"S2:{key}:{label}")          # each pass has a speed of its own
             stage2 = self._stage_dict(
                 "S2", s2_state, pct=pct, done=done, total=total, unit=unit,
                 since=since, ended=ended, ema=ema2, now=now, wall=wall, paused=paused,
@@ -1796,7 +1941,7 @@ class TerminalProgressManager:
             # S3: retired frames (writer-accepted) first, the attached bar's processed count until one is retired
             # An image job (and a frame-folder render) has no registry Stage 3: its 'Processing' bar is the only counter.
             s3 = tel.get(S3n)
-            retired = st.retired_total()
+            retired = 0 if old else st.retired_total()
             bar = next((b for b in self._bars if str(getattr(b, "desc", "")).startswith("Processing")), None)
             if s3 is not None:
                 s3_state = s3["state"]
@@ -1854,16 +1999,28 @@ class TerminalProgressManager:
                                       detail={"steps": list(self._s4["steps"]), "walls_s": {k: _r(v, 2) for k, v in self._s4["walls"].items()},
                                               "ok": self._s4["ok"]})
             stages = {"S1": stage1, "S2": stage2, "S3": stage3, "S4": stage4}
+            if final and not ok:                          # a stop or a crash: nobody told the running stage that it is over
+                for s in stages.values():
+                    if s["state"] == RUNNING:
+                        s["state"] = FAILED
             current = next((k for k in ("S4", "S3", "S2", "S1") if stages[k]["state"] == RUNNING), None)
             self._snap = {"schema": SCHEMA, "active": True, "mode": self._mode, "updated_at": _r(wall, 2),
                           "job": {**self._job, "started_at": _r(self._started_wall, 1)}, "has_profile": self._profile is not None,
                           "current": current, "stages": stages, "telemetry": self._telemetry(now, view, retired, s3_state == RUNNING)}
             self._snap["batch"] = _safe(lambda: self._batch_view(now, wall, stages, current, final, ok), None, "batch")
             self._snap["system"] = _safe(lambda: self._sys.sample(now), None, "system")
+            self._snap["engine_build"] = _safe(self._engine_build, None, "engine_build")
             if self._profile is not None:
                 self._snap["profile"] = self._profile
             if emit:
                 self._emit(final)
+
+    @staticmethod
+    def _engine_build() -> Optional[Dict[str, Any]]:
+        """The TensorRT engine being built right now: minutes in which no frame counter moves."""
+        ps = sys.modules.get("roop.pipeline_status")
+        got = ps and next((a for a in ps.snapshot(0)["active"] if a["kind"] == ps.STAGE_COMPILING_TRT), None)
+        return {"model": str(got.get("model") or "a model"), "since": _r(got["since"], 0)} if got else None
 
     # -- batch --
     def _files_source(self) -> Optional[Dict[str, Any]]:
@@ -2009,7 +2166,7 @@ class TerminalProgressManager:
                     throttle=self._throttle_mode,
                     detailed=self._detail_telemetry,
                     color=color,
-                    width=self._cols(),
+                    width=_Box(self._cols() - 1).inner,
                     message=msg,
                     batch=bool(snap.get("batch")),
                     batch_expanded=self._batch_expanded,
@@ -2055,95 +2212,131 @@ class TerminalProgressManager:
             # Left in the scrollback after every job: keep the batch to its two summary lines, or a 30-job queue
             # would print its whole table 30 times. The full table is printed once, when the queue ends.
             return compose_live_lines(snap, color=color, width=self._cols() - 1, height=10 ** 6,
-                                      detailed=self._detail_telemetry, footer=None, batch_rows=0)
+                                      footer=f"{GRAY}Full log: {DETAILS_LOG}{RESET}" if self._details else None, batch_rows=0)
         return []                                        # log mode already printed its final lines from the last tick
 
 
 # ── rendering (pure) ─────────────────────────────────────────────────────────────────────────────────────────────
 
-def _stage_extra(s: Dict[str, Any], with_rate: bool = True) -> str:
+def _stage_extra(s: Dict[str, Any]) -> str:
+    """The `note=` of a log record."""
     d = s["detail"]
     bits: List[str] = []
     if s["id"] == "S2":
-        if s["rate"] is not None and with_rate:
-            unit = "smp/s" if s["unit"] == "samples" else "fps"
-            bits.append(f"{_num(s['rate'])} {unit}")
         if d.get("scene_cuts") is not None:
             bits.append(f"cuts {d['scene_cuts']}")
         if d.get("face_free_bypass_pct") is not None:
             bits.append(f"face-free {_num(d['face_free_bypass_pct'])}%")
     elif s["id"] == "S3":
-        if s["rate"] is not None:
-            processed_rate = d.get("rate_basis") == "processed" and d.get("fps_basis") == "retired"
-            if with_rate:
-                bits.append(f"{_num(s['rate'])} fps" + (" processed" if processed_rate else ""))
-            elif processed_rate:
-                bits.append("rate basis processed")
+        if s["rate"] is not None and d.get("rate_basis") == "processed" and d.get("fps_basis") == "retired":
+            bits.append("rate basis processed")
         if d.get("fps_avg") is not None and s["state"] != RUNNING:
             bits.append(f"avg {_num(d['fps_avg'])} fps")
         if d.get("short_by"):
             bits.append(f"SHORT by {_count(d['short_by'])} frames")
         bits.append(f"basis {d.get('fps_basis')}")
-    elif s["id"] == "S1" and d.get("steps"):
-        bits.append(", ".join(d["steps"]))
-    elif s["id"] == "S4" and d.get("steps"):
+    elif d.get("steps"):
         bits.append(", ".join(d["steps"]))
     return " · ".join(bits)
 
 
-_STATE_MARK = {RUNNING: ("▶", GOLD), DONE: ("✔", GREEN), RESTORED: ("✔", GREEN), FAILED: ("✖", RED),
-               SKIPPED: ("–", GRAY), PENDING: ("○", GRAY)}
+_STATE_MARK = {DONE: ("✔", GREEN), RESTORED: ("✔", GREEN), FAILED: ("✖", RED), SKIPPED: ("–", GRAY), PENDING: ("○", GRAY)}
+_SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+_PLAIN_NAME = {"S1": "Read file", "S2": "Find faces", "S3": "Swap faces", "S4": "Save file"}
+_PLAIN_TEXT = {
+    "S1": "Reading the file", "Pre-scan": "Looking for the parts with faces", "Tracking": "Finding and following every face",
+    "Follow people": "Following each person through the video", "Fix hard faces": "Placing covered, blurred and fast-turning faces",
+    "S2": "Finding the faces", "S3": "Swapping the faces", "S4": "Joining the parts, adding the sound, checking the result"}
 
 
 def render_stage_lines(snap: Dict[str, Any], *, color: bool, width: int = 110) -> List[str]:
-    """One line per stage. The text columns are fixed-width so the four lines line up, and the bar takes whatever the
-    terminal has left (12-80 columns), so the block spans the full width of a wide terminal."""
-    upd = snap.get("updated_at")
-    rows = []
+    """One line per stage, columns lined up. The bar takes the space that is left; a narrow terminal loses columns, the
+    note ("not finished", "300 frames missing") last."""
+    heads, rows = [], []
     for sid in ("S1", "S2", "S3", "S4"):
-        s = snap["stages"][sid]
-        c = STAGE_COLOR[sid] if color else ""
-        state = s["state"]
-        mark, mark_c = _STATE_MARK.get(state, ("?", GRAY))
-        lead = f"{mark_c}{mark}{RESET} " if color else ""
-        head = f"{lead}{c}{BOLD if color else ''}{sid} {s['name']:<8}{RESET if color else ''}"
-        if state in (SKIPPED, PENDING):
-            text = "skipped (not needed for this job)" if state == SKIPPED else "pending"
-            rows.append((head, False, None, f"{DIM if color else ''}{text}{RESET if color else ''}"))
+        s, d, state = snap["stages"][sid], snap["stages"][sid]["detail"], snap["stages"][sid]["state"]
+        mark, mark_c = _STATE_MARK.get(state) or (_SPINNER[int((snap.get("updated_at") or 0) * 4) % 10], GOLD)
+        quiet = state in (SKIPPED, PENDING)
+        heads.append(f"{mark_c}{mark}{RESET} {GRAY if quiet else STAGE_COLOR[sid] + BOLD}{sid}  {_PLAIN_NAME[sid]:<11}{RESET}")
+        if quiet:
+            rows.append(None)
             continue
-        pct_c = (GOLD if sid == "S3" else c) if color else ""
-        pct = f"{pct_c}{_num(s['pct']):>5}%{RESET if color else ''}"
-        counts = f"{_count(s['done'])}/{_count(s['total'])} {s['unit']}" if s["total"] is not None else f"{_count(s['done'])} {s['unit']}"
-        elapsed = f"elapsed {fmt_dur(s['elapsed_s'])}"
-        if state == RUNNING:
-            eta = (f"{ORANGE}PAUSED{RESET}" if color else "PAUSED") if s["paused"] else \
-                f"ETA: {fmt_eta(s['eta_s'], s['eta_at'], upd)}"
-        else:
-            eta = state.lower()
-            if color:
-                eta = f"{mark_c}{eta}{RESET}"
-        extra = _stage_extra(s)
-        extra = f"{GRAY if color else ''}{extra}{RESET if color else ''}" if extra else ""
-        rows.append((head, True, s["pct"], [pct, counts, elapsed, eta, extra]))
-    # Columns pad to the widest value actually present, so the four lines align without wasting a narrow terminal.
-    cols = [max((visible_len(r[3][i]) for r in rows if r[1]), default=0) for i in range(4)]
-    for r in rows:
-        if r[1]:
-            pct, counts, elapsed, eta, extra = r[3]
-            r[3][:] = [f"{pct}  {pad_visible(counts, cols[1])}  {pad_visible(elapsed, cols[2])}  "
-                       f"{pad_visible(eta, cols[3])}" + (f"  {extra}" if extra else "")]
-    rows = [(h, b, p, t[0].rstrip() if isinstance(t, list) else t) for h, b, p, t in rows]
-    head_w = max(visible_len(r[0]) for r in rows)
-    widest_tail = max((visible_len(r[3]) for r in rows if r[1]), default=0)
-    bar_w = max(12, min(80, width - head_w - widest_tail - 2 - (0 if color else 2)))
+        rate = s["rate"] if state == RUNNING else None if state == RESTORED else d.get("fps_avg")
+        note = f"{RED}{_count(d['short_by'])} frames missing{RESET}" if d.get("short_by") else \
+            f"{ORANGE}paused{RESET}" if s["paused"] else f"{ORANGE}not finished{RESET}" if state == FAILED else \
+            f"{GRAY}kept from last time{RESET}" if state == RESTORED else ""
+        rows.append([f"{BOLD}{_num(s['pct']):>5}%{RESET}", fmt_short(s["elapsed_s"]),
+                     f"{_num(rate)} {'per s' if s['unit'] == 'samples' else 'fps'}" if rate is not None else "",
+                     f"{_count(s['done'])}{'/' + _count(s['total']) if s['total'] else ''} {s['unit']}" if s["done"] or s["total"] else "", note])
+    for keep in ((0, 1, 2, 3, 4), (0, 1, 2, 4), (0, 1, 4), (0, 4), (0,)):
+        cols = [max((visible_len(r[i]) for r in rows if r), default=0) if i in keep else 0 for i in range(5)]
+        bar_w = width - visible_len(heads[0]) - 1 - sum(c + 2 for c in cols if c)
+        if bar_w >= 12:
+            break
     out = []
-    for (head, has_bar, pct, tail), sid in zip(rows, ("S1", "S2", "S3", "S4")):
-        h = pad_visible(head, head_w)
-        if not has_bar:
-            out.append(f"{h} {tail}")
+    for sid, head, r in zip(("S1", "S2", "S3", "S4"), heads, rows):
+        if r is None:
+            out.append(f"{head} {GRAY}{'waiting' if snap['stages'][sid]['state'] == PENDING else 'not needed'}{RESET}")
         else:
-            out.append(f"{h} {_bar(pct, bar_w, STAGE_COLOR[sid] if color else '', color)} {tail}")
-    return out
+            out.append(f"{head} {_bar(snap['stages'][sid]['pct'], max(4, bar_w), STAGE_COLOR[sid], True)}"
+                       + "".join("  " + pad_visible(x, c, "<" if i == 4 else ">") for i, (x, c) in enumerate(zip(r, cols)) if c))
+    return out if color else [strip_ansi(ln) for ln in out]
+
+
+def render_gauges(sysv: Optional[Dict[str, Any]], width: int) -> str:
+    """GPU, VRAM, CPU and RAM as four small meters. A busy GPU or CPU is good news, so only heat and full memory turn red."""
+    v = sysv or {}
+    cells = []
+    if v.get("gpu_util_pct") is not None:
+        temp = v.get("gpu_temp_c")
+        cells.append(("GPU", v["gpu_util_pct"], SKY, f"{v['gpu_util_pct']:.0f}%" + ("" if temp is None else f" {_load_color(temp, 78, 84)}{temp}°C{RESET}")))
+    for label, used, total in (("VRAM", v.get("gpu_mem_used_gb"), v.get("gpu_mem_total_gb")), ("CPU", v.get("cpu_pct"), None),
+                               ("RAM", v.get("ram_used_gb"), v.get("ram_total_gb"))):
+        if used is not None and label == "CPU":
+            cells.append((label, used, SKY, f"{used:.0f}%"))
+        elif used is not None and total:
+            pct = 100.0 * used / total
+            cells.append((label, pct, _load_color(pct, 88, 96), f"{used:.1f}/{total:.0f} GB"))
+    if not cells:
+        return ""
+    room = (width + 3) // len(cells) - 3
+    out = []
+    for label, pct, col, text in cells:
+        bar_w = room - len(label) - visible_len(text) - 2
+        out.append(pad_visible(f"{GRAY}{label}{RESET} " + (_bar(pct, bar_w, col, True) + " " if bar_w >= 4 else "") + text, room))
+    return "   ".join(out)
+
+
+def render_hero(snap: Dict[str, Any], width: int, small: bool = False) -> List[str]:
+    """Three lines: how far the running stage is in big digits, the file, what happens now in plain words, how long it takes."""
+    stages, cur, now = snap["stages"], snap.get("current"), snap.get("updated_at") or 0
+    job, s = snap.get("job") or {}, stages.get(cur) or {}
+    name = job.get("label") or ((snap.get("profile") or {}).get("target") or {}).get("file") or job.get("job_id") or "Render"
+    build = snap.get("engine_build")
+    over = next((k for k in ("S4", "S3", "S2", "S1") if stages[k]["state"] in (DONE, RESTORED)), None)      # between two stages
+    pct, col, left = (s or stages.get(over) or {}).get("pct"), STAGE_COLOR.get(cur or over, GRAY), ""
+    if not snap.get("active"):
+        ok, spent = snap.get("ok"), fmt_short(now - (job.get("started_at") or now))
+        broke = next((s for s in stages.values() if s["state"] == FAILED), stages["S3"])
+        pct, col = (100, GREEN) if ok else (broke["pct"], ORANGE)
+        what = f"{BOLD}{GREEN}Finished{RESET} in {spent}" if ok else f"{BOLD}{ORANGE}Stopped{RESET} after {spent}"
+    else:
+        what = _PLAIN_TEXT.get(s.get("detail", {}).get("phase") or cur) or "Getting the next step ready"
+        if build and now - build["since"] >= 5:
+            what = f"Preparing {build['model']} for your graphics card"
+            left = f"{fmt_short(now - build['since'])} so far · minutes the first time, then it is remembered"
+        elif s.get("paused"):
+            left = f"{ORANGE}Paused{RESET} · P goes on"
+        elif s.get("eta_s") is not None:
+            left = f"{BOLD}{fmt_short(s['eta_s'])} left{RESET}" + (f" · ready at about {fmt_clock(s['eta_at'], now)[:5] + fmt_clock(s['eta_at'], now)[8:]}"
+                                                                  if cur == "S3" else " in this step · then the swap")
+        elif cur in ("S2", "S3"):
+            left = "Finishing this step" if s["total"] and s["done"] >= s["total"] else "Working out the time left"
+    text = [f"{BOLD}{name}{RESET}", what, left]
+    if small:
+        return [truncate_visible(" · ".join([f"{col}{BOLD}{int(pct or 0)}%{RESET}", what] + [left] * bool(left)), width)]
+    big = big_text(f"{int(pct or 0)}%")
+    return [truncate_visible(f" {col}{b}{RESET}{' ' * (18 - len(b))}{t}", width) for b, t in zip(big, text)]
 
 
 def queue_cells(queues: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:
@@ -2241,69 +2434,57 @@ def render_hotkey_footer(
     batch: bool = False,
     batch_expanded: bool = False,
 ) -> str:
-    """Compact hotkey footer bar:
-    [P] Pause/Resume GPU    [S] Dump Debug Frame    [D] Toggle Kernel Detail    [T] Throttle Mode    [Q] Save Checkpoint & Exit
-    (+ [B] Batch list while a batch is running)
-    """
+    """The keys that work while a job runs, or `message` for the moment after one was pressed."""
     if message:
-        prefix = f"{GOLD}▶ {RESET}" if color else "▶ "
-        return f"{prefix}{message}"
-
-    k_c = GOLD if color else ""
-    d_c = WHITE if color else ""
-    r = RESET if color else ""
-    b = BOLD if color else ""
-
-    p_label = "Resume GPU" if paused else "Pause/Resume GPU"
-    d_label = "Kernel Detail (ON)" if detailed else "Toggle Kernel Detail"
-    t_label = "Throttle Mode (ON)" if throttle else "Throttle Mode"
-
-    item_p = f"{k_c}{b}[P]{r} {d_c}{p_label}{r}"
-    item_s = f"{k_c}{b}[S]{r} {d_c}Dump Debug Frame{r}"
-    item_d = f"{k_c}{b}[D]{r} {d_c}{d_label}{r}"
-    item_t = f"{k_c}{b}[T]{r} {d_c}{t_label}{r}"
-    item_q = f"{k_c}{b}[Q]{r} {d_c}Save Checkpoint & Exit{r}"
-    items = [item_p, item_s, item_d, item_t]
-    if batch:
-        items.append(f"{k_c}{b}[B]{r} {d_c}{'Batch: all jobs' if batch_expanded else 'Batch: compact'}{r}")
-    items.append(item_q)
-    line = "    ".join(items)
-    if width is None or visible_len(line) <= width:
-        return line
-    short = [("P", "Resume" if paused else "Pause"), ("S", "Snapshot"), ("D", "Detail" + (" on" if detailed else "")),
-             ("T", "Throttle" + (" on" if throttle else ""))]
-    if batch:
-        short.append(("B", "Batch" + (" all" if batch_expanded else "")))
-    short.append(("Q", "Quit"))
-    return "  ".join(f"{k_c}{b}[{k}]{r} {d_c}{text}{r}" for k, text in short)
+        line = f"{GOLD}▶{RESET} {message}"
+        return line if color else strip_ansi(line)
+    long = [("P", "Go on" if paused else "Pause"), ("D", "Details" + (" ON" if detailed else "")), ("T", "Slow mode" + (" ON" if throttle else "")),
+            ("S", "Save a debug picture"), ("Q", "Save and stop")]
+    short = [("P", "Go on" if paused else "Pause"), ("D", "Details"), ("T", "Slow"), ("S", "Picture"), ("Q", "Stop")]
+    for keys in (long, short):
+        if batch:
+            keys.insert(4, ("B", "Next jobs only" if batch_expanded else "All jobs"))
+        line = "   ".join(f"{GOLD}{k}{RESET} {text}" for k, text in keys)
+        if width is None or visible_len(line) <= width:
+            break
+    return line if color else strip_ansi(line)
 
 
 def compose_live_lines(snap: Dict[str, Any], *, color: bool, width: int, height: int, detailed: bool = False,
                        footer: Optional[str] = None, batch_rows: int = 8) -> List[str]:
-    """The whole live block, fitted to the terminal: header, the four stages, the batch panel, telemetry, system load,
-    footer. Only the batch table shrinks when the terminal is short (it gives up rows, then its table, then itself);
-    everything else is a fixed handful of lines."""
-    header = [render_header_line(snap, color=color, width=width)]
-    stages = render_stage_lines(snap, color=color, width=width)
-    tel = [rule_line(f"{GRAY}per-frame cost · queues · system{RESET}" if color else "per-frame cost / queues / system",
-                     color=color, width=width)]
-    tel += render_telemetry_lines(snap, color=color, width=width, detailed=detailed)
-    sys_line = render_system_line(snap.get("system"), color=color, width=width)
-    if sys_line:
-        tel.append(sys_line)
-    tail = [footer] if footer else []
-    fixed = len(header) + len(stages) + len(tel) + len(tail)
+    """The live panel, fitted to the terminal. A short terminal loses, in this order: the rows of the batch table, the empty
+    lines, the batch panel, the technical lines, the big digits."""
+    box = _Box(width)
+    job, upd = snap.get("job") or {}, snap.get("updated_at") or 0
+    n, count = job.get("batch_index"), job.get("batch_count")
+    title = f"{BOLD}{VIOLET}ROOP ULTIMATE{RESET}" + (f"  {BOLD}JOB {n} of {count}{RESET}" if n and count and int(count) > 1 else "")
+    hero, stages = render_hero(snap, box.inner), render_stage_lines(snap, color=True, width=box.inner)
+    gauges = render_gauges(snap.get("system"), box.inner) if snap.get("active") else ""
+    tech = [rule_line(f"{GRAY}time per frame · queues · system{RESET}", color=True, width=box.inner),
+            *render_telemetry_lines(snap, color=True, width=box.inner, detailed=True),
+            render_system_line(snap.get("system"), color=True, width=box.inner)] if detailed else []
+    tech = [ln for ln in tech if ln]
+    fixed = 2 + len(hero) + len(stages) + bool(gauges) + bool(footer)
+    if fixed > height:
+        hero = render_hero(snap, box.inner, small=True)
+        fixed -= 2
+    tech = tech[:max(0, height - fixed)]
+    room = height - fixed - len(tech)
     batch = snap.get("batch")
+    gaps = 3 + bool(gauges) + bool(tech) + bool(batch) + bool(footer)      # one above each part, one below the last
+    airy = room >= gaps + (2 if batch else 0)
+    room -= gaps if airy else 0
     blines: List[str] = []
-    if batch:
-        room = height - fixed
-        now = snap.get("updated_at")
-        if batch_rows > 0 and room >= 5:
-            rows = min(batch_rows, room - 4)             # rule + bar + column header + "… more" line
-            blines = render_batch_lines(batch, color=color, width=width, max_rows=rows, now=now)
-        elif room >= 2:
-            blines = render_batch_lines(batch, color=color, width=width, compact=True, now=now)
-    return header + stages + blines + tel + tail
+    if batch and room >= 2:
+        rows = min(batch_rows, room - 4)                 # rule + bar + column header + "… more" line
+        blines = render_batch_lines(batch, color=True, width=box.inner, now=upd, **({"max_rows": rows} if rows > 0 else {"compact": True}))
+    spent = f"{fmt_short(upd - (job.get('started_at') or upd))}"
+    lines = [box.top(title, f"{GRAY}{spent + ' so far · ' if snap.get('active') else ''}{fmt_clock(upd)}{RESET}")]
+    for part in (hero, stages, blines, [gauges] if gauges else [], tech, [footer] if footer else []):
+        if part:
+            lines += [box.row()] * airy + [box.row(ln) for ln in part]
+    lines += [box.row()] * airy + [box.bottom()]
+    return lines if color else [strip_ansi(ln) for ln in lines]
 
 
 def render_log_lines(snap: Dict[str, Any], only: Optional[Tuple[str, ...]] = None) -> List[str]:
@@ -2325,7 +2506,7 @@ def render_log_lines(snap: Dict[str, Any], only: Optional[Tuple[str, ...]] = Non
             rec.append(f"elapsed={fmt_dur(s['elapsed_s'])}")
             if s["state"] == RUNNING:
                 rec.append("paused=yes" if s["paused"] else f"eta={fmt_eta(s['eta_s'], s['eta_at'], wall)}")
-            extra = _stage_extra(s, with_rate=False)
+            extra = _stage_extra(s)
             if extra:
                 rec.append("note=" + extra.replace(" · ", "; "))
         lines.append(" ".join(rec))
@@ -2364,6 +2545,14 @@ def begin_job(job: Optional[Dict[str, Any]] = None, profile: Optional[Dict[str, 
 
 def end_job(ok: bool = True) -> None:
     _guard("end_job", manager.end_job, ok)
+
+
+def print_above(lines: List[str]) -> None:
+    """An alert (one line: through the filter, so a repeated one stops) or a report (several lines: as it is) above the panel."""
+    if len(lines) == 1:
+        print(lines[0], flush=True)
+    else:
+        _guard("print_above", manager._print_plain, list(lines))
 
 
 def handle_key(key: str) -> Optional[str]:
