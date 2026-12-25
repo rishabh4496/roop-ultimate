@@ -223,7 +223,7 @@ def progress_view() -> Dict[str, Any]:
         stages = {n: {"state": s["state"], "done": int(s.get("done") or 0), "total": int(s.get("total") or 0),
                       "since": s.get("since"), "ended": s.get("ended"), "phase": s.get("phase")} for n, s in _stages.items()}
         c1 = dict(_counters.get(STAGE_1_SPARSE_PRESCAN) or {})
-        return {"stages": stages, "total_frames": _run.get("total_frames") or 0,
+        return {"stages": stages, "started": _run.get("started"), "total_frames": _run.get("total_frames") or 0,
                 "scene_cuts": c1.get("scene_cuts"), "skipped_frames_pct": _skipped_pct(),
                 "smart_skip": _stage3_rates(None, dict(_counters.get(STAGE_3_MAIN_SWAP) or {}), running=False)}
 

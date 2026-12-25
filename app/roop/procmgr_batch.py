@@ -1154,7 +1154,7 @@ class BatchProcessingMixin:
             if _stage2_restored and not _prepass_failed:
                 _st.restored(_st.STAGE_2_ACTIVE_PREPASS)
             else:
-                _st.leave(_st.STAGE_2_ACTIVE_PREPASS, ok=not _prepass_failed)
+                _st.leave(_st.STAGE_2_ACTIVE_PREPASS, ok=not _prepass_failed and bool(roop.globals.processing))
             print("[Pipeline] Pre-Pass complete.\n", flush=True)
 
         if getattr(_stage_cache, 'tracks_only', False):
@@ -1360,7 +1360,8 @@ class BatchProcessingMixin:
             self._lipsync_audio = None
             _publish_faces(self, source_video, frame_start, fps)
             _st.put(_st.STAGE_3_MAIN_SWAP, faces_swapped=int(self.total_swaps - self.total_withheld - _swaps_at_stage3))
-            _st.leave(_st.STAGE_3_MAIN_SWAP, ok=sys.exc_info()[1] is None and self._writer_error is None)
+            _st.leave(_st.STAGE_3_MAIN_SWAP, ok=sys.exc_info()[1] is None and self._writer_error is None
+                      and (bool(roop.globals.processing) or getattr(_stage_cache, 'tracks_only', False)))
             try:
                 _stage3_line = _st.stage3_line(getattr(self, 'total_frames', None))
                 if _stage3_line:

@@ -307,6 +307,10 @@ class AdaptiveEma:
         self.slow += a_slow * (inst - self.slow)
         self.fast += a_fast * (inst - self.fast)
 
+    def pause(self) -> None:
+        """The clock stands still: the time until the next `update` is not measured, the learned rate stays."""
+        self._last = None
+
     @property
     def rate(self) -> Optional[float]:
         if self.slow is None or self.fast is None:
@@ -1366,6 +1370,7 @@ class TerminalProgressManager:
     # -- state --
     def _reset_state(self) -> None:
         self._job: Dict[str, Any] = {}
+        self._old_run: Optional[float] = None
         self._profile: Optional[Dict[str, Any]] = None
         self._started: Optional[float] = None
         self._started_wall: Optional[float] = None
@@ -1410,6 +1415,8 @@ class TerminalProgressManager:
                 self._mode = "log"
             self._reset_state()
             self._job = dict(job or {})
+            from roop import stage_telemetry
+            self._old_run = stage_telemetry.progress_view()["started"]
             self._profile = profile
             self._started, self._started_wall = self._clock(), self._wall()
             files = self._job.get("batch_files")
@@ -1769,7 +1776,7 @@ class TerminalProgressManager:
             with open(receipt_path + ".tmp", "w", encoding="utf-8") as fh:
                 json.dump(receipt, fh, indent=2)
             os.replace(receipt_path + ".tmp", receipt_path)
-            self.end_job(ok=True)
+            self.end_job(ok=False)                        # saved, not finished
             if os.environ.get("ROOP_REACT_CLIENT") != "1" and not os.environ.get("PYTEST_CURRENT_TEST"):
                 sys.exit(0)
         except Exception as exc:
@@ -1848,7 +1855,9 @@ class TerminalProgressManager:
         elapsed = None if since is None else max(0.0, (ended if ended is not None else now) - since)
         eta_s = rate = None
         if ema is not None and state == RUNNING:
-            if done is not None and not paused:
+            if paused:
+                ema.pause()
+            elif done is not None:
                 ema.update(now, float(done if rate_done is None else rate_done))
             rate = ema.rate
             if total and done is not None:
@@ -1865,6 +1874,9 @@ class TerminalProgressManager:
             now, wall = self._clock(), self._wall()
             paused = self._paused()
             view = st.progress_view()
+            old = view["started"] is not None and view["started"] == self._old_run     # the video before this one
+            if old:
+                view = dict(view, stages={}, total_frames=0, scene_cuts=None, skipped_frames_pct=None)
             tel = view["stages"]
             S1n, S2n, S3n = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
             if self._s1["state"] == RUNNING and any(tel.get(n, {}).get("state") in (RUNNING, DONE, RESTORED, FAILED)
@@ -1929,7 +1941,7 @@ class TerminalProgressManager:
             # S3: retired frames (writer-accepted) first, the attached bar's processed count until one is retired
             # An image job (and a frame-folder render) has no registry Stage 3: its 'Processing' bar is the only counter.
             s3 = tel.get(S3n)
-            retired = st.retired_total()
+            retired = 0 if old else st.retired_total()
             bar = next((b for b in self._bars if str(getattr(b, "desc", "")).startswith("Processing")), None)
             if s3 is not None:
                 s3_state = s3["state"]
@@ -1987,6 +1999,10 @@ class TerminalProgressManager:
                                       detail={"steps": list(self._s4["steps"]), "walls_s": {k: _r(v, 2) for k, v in self._s4["walls"].items()},
                                               "ok": self._s4["ok"]})
             stages = {"S1": stage1, "S2": stage2, "S3": stage3, "S4": stage4}
+            if final and not ok:                          # a stop or a crash: nobody told the running stage that it is over
+                for s in stages.values():
+                    if s["state"] == RUNNING:
+                        s["state"] = FAILED
             current = next((k for k in ("S4", "S3", "S2", "S1") if stages[k]["state"] == RUNNING), None)
             self._snap = {"schema": SCHEMA, "active": True, "mode": self._mode, "updated_at": _r(wall, 2),
                           "job": {**self._job, "started_at": _r(self._started_wall, 1)}, "has_profile": self._profile is not None,
@@ -2246,11 +2262,11 @@ def render_stage_lines(snap: Dict[str, Any], *, color: bool, width: int = 110) -
             continue
         rate = s["rate"] if state == RUNNING else d.get("fps_avg")
         note = f"{RED}{_count(d['short_by'])} frames missing{RESET}" if d.get("short_by") else \
-            f"{ORANGE}paused{RESET}" if s["paused"] else f"{RED}failed{RESET}" if state == FAILED else \
+            f"{ORANGE}paused{RESET}" if s["paused"] else f"{ORANGE}not finished{RESET}" if state == FAILED else \
             f"{GRAY}kept from last time{RESET}" if state == RESTORED else ""
         rows.append([f"{BOLD}{_num(s['pct']):>5}%{RESET}", fmt_short(s["elapsed_s"]),
                      f"{_num(rate)} {'per s' if s['unit'] == 'samples' else 'fps'}" if rate is not None else "",
-                     f"{_count(s['done'])}{'/' + _count(s['total']) if s['total'] is not None else ''} {s['unit']}", note])
+                     f"{_count(s['done'])}{'/' + _count(s['total']) if s['total'] else ''} {s['unit']}" if s["done"] or s["total"] else "", note])
     for n in range(5, 0, -1):
         cols = [max((visible_len(r[i]) for r in rows if r), default=0) for i in range(n)]
         bar_w = width - visible_len(heads[0]) - 1 - sum(c + 2 for c in cols if c)

@@ -337,6 +337,59 @@ class Stages(_Env):
         self.assertTrue(after["paused"])
         self.assertIn("paused", td.render_stage_lines(self.mgr.snapshot(), color=False)[2])
 
+    def test_a_pause_is_not_measured_as_slowness(self):
+        self.start()
+        st.begin_run(600)
+        st.enter(S3, 600)
+        self.tick()
+        for _ in range(4):
+            st.retire(25)
+            self.tick(1.0)
+        with mock.patch.object(self.mgr, "_paused", return_value=True):
+            self.tick(1.0)
+            self.tick(60.0)
+        self.tick(0.5)
+        st.retire(25)
+        s3 = self.tick(1.0)["stages"]["S3"]
+        self.assertAlmostEqual(s3["rate"], 25.0, delta=1.0)
+        self.assertLess(s3["eta_s"], 25)
+
+    def test_a_job_that_breaks_off_leaves_no_stage_running(self):
+        self.start()
+        st.begin_run(100)
+        st.enter(S2, 100)
+        st.progress(S2, 20)
+        self.tick()
+        self.finish(ok=False)
+        s2 = self.mgr.snapshot()["stages"]["S2"]
+        self.assertEqual((s2["state"], s2["done"], s2["pct"]), (td.FAILED, 20, 20.0))
+        self.assertIn("not finished", td.render_stage_lines(self.mgr.snapshot(), color=False)[1])
+
+    def test_the_next_video_does_not_open_with_the_stages_of_the_one_before(self):
+        self.start({"job_id": "a", "mode": "video"})
+        st.begin_run(100)
+        st.enter(S3, 100)
+        st.retire(100)
+        st.leave(S3)
+        self.tick()
+        self.finish()
+        self.start({"job_id": "b", "mode": "video"})
+        s = self.tick()["stages"]
+        self.assertEqual((s["S1"]["state"], s["S3"]["state"], s["S3"]["done"]), (td.RUNNING, td.PENDING, 0))
+        self.clock.advance(1)
+        st.begin_run(50)
+        st.enter(S3, 50)
+        self.assertEqual(self.tick()["stages"]["S3"]["total"], 50)
+
+    def test_a_restored_stage_shows_no_made_up_count(self):
+        self.start()
+        st.begin_run(100)
+        st.enter(S2)
+        st.restored(S2)
+        line = td.render_stage_lines(self.tick(), color=False)[1]
+        self.assertIn("100.0%", line)
+        self.assertNotIn("0 frames", line)
+
     def test_an_image_job_skips_the_video_only_stages(self):
         self.start(job={"job_id": "i1", "mode": "image"})
         bar = mock.Mock(desc="Processing", n=3, total=10)

@@ -2126,7 +2126,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     _swallowed("roop/core.py:1606", _degrade_error, "fallback continued")
                     pass
                 from roop import terminal_dashboard as _dash
-                _dash.end_job(ok=bool(destination))
+                _dash.end_job(ok=is_streaming_only or bool(destination))
                 import gc
                 gc.collect()
                 try:
@@ -2156,6 +2156,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
         # batch_process (e.g. the legacy Gradio caller has no finally), so a
         # later Ctrl-C / window-close never waits on a batch that is gone.
         keep_awake.release()
+        from roop import terminal_dashboard
+        terminal_dashboard.end_job(ok=False)     # no-op unless an exception left the panel open
         roop.globals.batch_active = False
         if '_batch_gc_was_enabled' in locals() and _batch_gc_was_enabled:
             import gc
