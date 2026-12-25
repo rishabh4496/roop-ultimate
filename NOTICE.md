@@ -126,6 +126,13 @@ and are not bundled with this source tree.
   <https://github.com/ibaiGorordo/ONNX-NeuFlowV2-Optical-Flow>, MIT. The "mixed" weights were trained on sets that
   include KITTI, which is CC BY-NC-SA 3.0.
 
+### 3D head: ICT-FaceKit Light
+
+The optional `geometry_mode: 3d_ict_scaffold` uses the head shapes of **ICT-FaceKit** (<https://github.com/ICT-VGL/ICT-FaceKit>),
+the light model that is published on GitHub, MIT License, Copyright (c) 2020 USC Institute for Creative Technologies.
+`tools/pack_ict_facekit.py` packs them on your computer into `app/models/ict_facekit_shell_v1.npz`, which keeps this
+notice. The file is not part of this repository. The larger model that USC hands out under other terms is not used.
+
 The weights are not part of this repository. The licences above are the publishers' own statements about their code and
 weights; the terms of the training data are noted because they may matter for commercial use.
 
