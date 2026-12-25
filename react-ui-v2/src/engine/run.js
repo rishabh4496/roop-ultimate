@@ -18,7 +18,7 @@ import { notify } from '../ui/controls';
 import { announceRunEnd } from './runStats';
 import { termLog } from '../fx/termFeed';
 import { acceptSnapshot } from './transactions';
-import { consentScope, confirmAuthorization } from './consent';
+import { confirmJobs } from './consent';
 
 export { consentScope, confirmAuthorization } from './consent';
 
@@ -83,7 +83,7 @@ export const useRun = create((set, get) => ({
       if (queue.running) return false;
       if (queue.jobs?.some((job) => RUNNABLE_STATES.includes(jobState(job)))) {
         const jobs = queue.jobs.filter((job) => RUNNABLE_STATES.includes(jobState(job)));
-        if (!await confirmAuthorization('starting the queued render(s)', jobs.map((job) => consentScope(job, st)))) return false;
+        if (!await confirmJobs('starting the queued render(s)', jobs, st)) return false;
         await postJSON('/api/queue/start', { consent_attested: true });
         return true;
       }
@@ -99,7 +99,7 @@ export const useRun = create((set, get) => ({
           ...job,
           payload: { ...job.payload, consent_attested: true },
         }));
-        if (!await confirmAuthorization('rendering the queued pieces', jobs.map((job) => consentScope(job, st)))) return false;
+        if (!await confirmJobs('rendering the queued pieces', jobs, st)) return false;
         await sendOnce('/api/queue/add_batch', { jobs }, (b) => postJSON('/api/queue/add_batch', b));
         await postJSON('/api/queue/start', { consent_attested: true });
         termLog(`render queued as ${plan.pieces.length} piece(s) for scene overrides / curves`, 'ok', 'run');
@@ -107,7 +107,7 @@ export const useRun = create((set, get) => ({
         return true;
       }
       const body = buildEnginePayload(st);
-      if (!await confirmAuthorization('rendering this target', [consentScope(body, st)])) return false;
+      if (!await confirmJobs('rendering this target', [body], st)) return false;
       const res = await sendOnce('/api/swap', { ...body, consent_attested: true }, (b) => postJSON('/api/swap', b, { timeout: 0 }));
       if (res?.replayed) {
         notify('The engine had already started this render, so it was not started twice', 'info');
@@ -125,7 +125,7 @@ export const useRun = create((set, get) => ({
     if (action === 'resume') {
       const studio = useStudio.getState();
       const resumeBody = buildEnginePayload(studio);
-      if (!await confirmAuthorization('resuming this render', [consentScope(resumeBody, studio)])) return;
+      if (!await confirmJobs('resuming this render', [resumeBody], studio)) return;
       const now = get();
       if (now.busy || !now.progress.processing || now.progress.started_at !== before.started_at) return; // it ended while the question was open
     }

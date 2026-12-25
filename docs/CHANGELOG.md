@@ -13,6 +13,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
   choices stay. Swap model, enhancer and output are not touched, and a card with 7 GB or more gets no change. Moving the config to a bigger card undoes it.
   Start-up no longer builds a TensorRT test session there (the provider is refused below 7 GB anyway), and the check before a render and the job log now say
   when the chosen enhancer is left out on such a card. Before, it was dropped with a line in the console only.
+- **The permission question is asked once per clip, person and source.** React UI 2.0 asked again after switching the swap off and on, and once more for the
+  render. One "Authorize" now covers the preview, the render, the queue and a resume of the same clip, person and source, also after a page reload. A new clip,
+  person or source is asked, because the answer is about those people. "Withdraw permission" on the Projects screen forgets every saved answer. The engine
+  still checks and records the permission of each job.
 - **"Find angles" looks at the whole clip.** It stopped early: the last fifth of a 300-frame clip and half of a 239-frame one were never searched. The 120
   frames it looks at are now spread from the first to the last one.
 - **A head that is upside down and seen from the side is read right.** The detector took it for an upright face with the eyes at the chin, so the swap stayed away

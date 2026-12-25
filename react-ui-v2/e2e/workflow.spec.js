@@ -269,6 +269,26 @@ test('the permission question is the app\'s own: Cancel sends nothing, and only 
   expect(v2.errors).toEqual([]);
 });
 
+test('one Authorize covers the preview and the render of the same clip, person and source, also after a reload', async ({ page, v2 }) => {
+  // The mock's people have no lasting id; the engine's do.
+  await page.route('**/api/state', async (route) => {
+    const json = await (await route.fetch()).json();
+    if (json.target_faces?.length) Object.assign(json, { target_person_ids: json.target_faces.map((_, i) => `tp_${i}`), selected_target_person_id: 'tp_0' });
+    await route.fulfill({ json });
+  });
+  await readyStudio(page, v2);
+  await page.reload(); // reads the ids; the fixture answers the question
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('roop.v2.authorized') || '[]').length);
+  await expect.poll(saved).toBe(1);
+  await page.addInitScript(() => { window.__askByHand = true; });
+  await page.reload();
+  await page.getByRole('button', { name: 'Start render' }).first().click();
+  await expect.poll(() => v2.bodiesOf('/api/swap').map((b) => b.consent_attested)).toEqual([true]);
+  await expect(page.getByTestId('two-step')).toHaveCount(0);
+  await stopEverything(page);
+  expect(v2.errors).toEqual([]);
+});
+
 test('history: a run is deleted only after the question is answered', async ({ page, v2 }) => {
   await openScreen(page, 'history');
   const rows = page.getByRole('button', { name: 'Delete from history' });
