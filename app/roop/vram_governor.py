@@ -44,9 +44,11 @@ wrong prior is visible on the first run rather than trusted silently.
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import os
+import sys
 import threading
 import time
 import weakref
@@ -61,6 +63,9 @@ MARGIN_RANGE_GB = (0.5, 4.0)
 CEILING_FRACTION = 0.90
 # Above this fraction of the card a Windows driver spills to shared system memory.
 CRITICAL_FRACTION = 0.95
+# Hard ceiling on a 12GB-class card. `vram_ceiling_gb` / ROOP_VRAM_CEILING_GB set one for any card; a ceiling only
+# ever lowers what CEILING_FRACTION and CRITICAL_FRACTION allow.
+CEILING_12GB_CLASS_GB = 11.5
 # Pool name (the key session_pool caps under) -> the JobSpec field holding its width.
 _POOL_FIELDS = (('enhancer', 'enhancer_contexts'), ('swap', 'swap_contexts'),
                 ('detmask', 'detmask_contexts'))
@@ -123,6 +128,23 @@ def clamp_margin_gb(value: Any) -> float:
     return max(MARGIN_RANGE_GB[0], min(MARGIN_RANGE_GB[1], margin))
 
 
+def hard_cap_mb(total_mb: float) -> float:
+    """The configured ceiling in MiB, else 11.5GB on a 12GB-class card, else no limit."""
+    import roop.globals as g
+    try:
+        gb = float(os.environ.get('ROOP_VRAM_CEILING_GB') or getattr(g, 'vram_ceiling_gb', None) or 0.0)
+    except (TypeError, ValueError):
+        gb = 0.0
+    if math.isfinite(gb) and gb > 0:
+        return gb * 1024.0
+    return CEILING_12GB_CLASS_GB * 1024.0 if tier_label(total_mb) == '12GB' else math.inf
+
+
+def ceiling_mb(total_mb: float) -> float:
+    """The highest peak a render may be planned to."""
+    return min(CEILING_FRACTION * total_mb, hard_cap_mb(total_mb))
+
+
 def gpen_size_for(enhancer: Any) -> Optional[int]:
     """The GPEN resolution an enhancer name asks for, or None if not sized."""
     return _GPEN_SIZED.get(str(enhancer or ''))
@@ -175,7 +197,7 @@ def admit_transient(name: str, mb: float, device_id: int = 0) -> bool:
 
     The render plan covers the models of the swap stage. This is for one that is loaded and freed before it."""
     reading = query_vram_mb(device_id)
-    if reading is not None and reading[1] + mb > CRITICAL_FRACTION * reading[2]:
+    if reading is not None and reading[1] + mb > min(CRITICAL_FRACTION * reading[2], hard_cap_mb(reading[2])):
         _say("[VramGovernor] %s needs about %.0f MB and only %.0f MB is free; not loaded." % (name, mb, reading[0]))
         return False
     _transient[name] = float(mb)
@@ -184,6 +206,15 @@ def admit_transient(name: str, mb: float, device_id: int = 0) -> bool:
 
 def release_transient(name: str) -> None:
     _transient.pop(name, None)
+
+
+def free_transient(name: str) -> None:
+    """`release_transient` after the caller dropped its last reference: collect it and hand the memory back now."""
+    release_transient(name)
+    gc.collect()
+    torch = sys.modules.get('torch')                 # never imported just to free nothing
+    if torch is not None and torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 # ── the job and its budget ─────────────────────────────────────────────────
@@ -351,7 +382,7 @@ def plan_job(job: JobSpec, free_mb: float, total_mb: float,
             f"free_mb and total_mb must be finite numbers, got free_mb={free_mb!r}, total_mb={total_mb!r}"
         )
     margin_mb = max(clamp_margin_gb(margin_gb) * 1024.0,
-                    (1.0 - CEILING_FRACTION) * total_mb)
+                    total_mb - ceiling_mb(total_mb))
     ratio = max(_RATIO_BAND[0], min(_RATIO_BAND[1], float(ratio or 1.0)))
     requested_gpen = gpen_size_for(job.enhancer)
     batch = max(1, int(job.batch_cap))
@@ -534,7 +565,6 @@ def warn_if_vram_critical(used_mb: float, total_mb: float, where: str = '',
     over-commit instead. Returns True when it printed.
     """
     global _critical_warned
-    import sys
     if (platform or sys.platform) != 'win32' or not total_mb or total_mb <= 0:
         return False
     if used_mb < CRITICAL_FRACTION * total_mb:

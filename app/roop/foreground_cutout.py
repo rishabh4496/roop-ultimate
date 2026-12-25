@@ -226,6 +226,15 @@ def over_crop(face: Any, M: np.ndarray, size: int) -> Optional[np.ndarray]:
     return out
 
 
+def occ_fg_mask(face: Any, M: np.ndarray, shape) -> Optional[np.ndarray]:
+    """float32 0..1 of `shape` (h, w): where other people stand over `face`, None without.
+
+    `M` (2x3, picture -> target) is the alignment matrix for a face crop (`occluder_fill.fill_crop`), or
+    [[1, 0, -x0], [0, 1, -y0]] for a box in the picture (`layer_composite.Layer.occ_fg_mask`)."""
+    found = over_crop(face, M, max(shape[:2]))
+    return None if found is None else found[:shape[0], :shape[1]].astype(np.float32) / 255.0
+
+
 def without_others(crop: np.ndarray, face: Any, M: Optional[np.ndarray]) -> np.ndarray:
     """`crop` for a network that looks for one face: whoever stands over `face` is painted over with the average colour
     of the rest. It took the more complete face for the one it was asked about, and the swap went off in a hug."""

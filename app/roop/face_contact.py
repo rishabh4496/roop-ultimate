@@ -498,6 +498,34 @@ def stamp_contamination(faces):
     return faces
 
 
+def stamp_occlusion(faces, depth_map=None, occ_fg_mask=None):
+    """Tag each face with `depth_value` (median of `depth_map` over what is seen of it, larger = nearer) and
+    `occlusion_ratio` (share of it under `occ_fg_mask`). Both pictures are frame-sized; an absent one sets nothing.
+
+    Read by `face_overlap.build_regions` and `depth_order.DepthOrderEstimator`."""
+    for face in faces or ():
+        try:
+            x0, y0, x1, y1 = (float(v) for v in face.bbox)
+            height, width = (depth_map if depth_map is not None else occ_fg_mask).shape[:2]
+            left, top = max(0, int(x0)), max(0, int(y0))
+            right, bottom = min(width, int(np.ceil(x1))), min(height, int(np.ceil(y1)))
+            if right <= left or bottom <= top:
+                continue
+            inner = np.zeros((bottom - top, right - left), np.uint8)
+            cv2.ellipse(inner, (int((x0 + x1) / 2) - left, int((y0 + y1) / 2) - top),
+                        (max(1, int((x1 - x0) / 2)), max(1, int((y1 - y0) / 2))), 0, 0, 360, 1, -1)
+            seen = inner > 0
+            if occ_fg_mask is not None:
+                covered = occ_fg_mask[top:bottom, left:right] > 0.5
+                face['occlusion_ratio'] = float(covered[seen].mean()) if seen.any() else 0.0
+                seen &= ~covered
+            if depth_map is not None and seen.any():
+                face['depth_value'] = float(np.median(depth_map[top:bottom, left:right][seen]))
+        except Exception as _degrade_error:
+            _swallowed("roop/face_contact.py:stamp_occlusion", _degrade_error, "fallback continued")
+    return faces
+
+
 def annotate(faces):
     """Suppress junction detections, then tag what is left with how much of each
     recognition crop belongs to somebody else.
