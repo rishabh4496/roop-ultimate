@@ -1946,7 +1946,8 @@ _SETTINGS_INT_RANGES = {
     "stabilization_workers": (1, 12),
     "identity_lock_hold": (1, 30),
     "occlusion_grace_frames": (0, 45),
-    "distributed_halo_frames": (0, 120),
+    "distributed_halo_frames": (30, 120),
+    "occlusion_gap_bridge_max": (0, 120),
 }
 _SETTINGS_FLOAT_RANGES = {
     "face_detector_threshold": (0.0, 1.0),
@@ -1964,6 +1965,7 @@ _SETTINGS_FLOAT_RANGES = {
     "identity_lock_margin": (0.0, 0.5),
     "track_hold_distance": (0.0, 2.0),
     "far_cheek_feather": (0.0, 1.0),
+    "occlusion_seam_ema_alpha": (0.0, 1.0),
 }
 
 
@@ -5469,6 +5471,15 @@ def _apply_surgical_settings(payload):
             "occlusion_erosion", getattr(cfg, "occlusion_erosion", 3)))))
     except (TypeError, ValueError):
         roop_globals.occlusion_erosion = 3
+    for key in ("occlusion_soft_nms", "occlusion_gap_bridge_max", "occlusion_weighted_alignment",
+                "occlusion_crop_fill", "occlusion_rgba_layers", "occlusion_depth_backend",
+                "occlusion_pose_emb_interp", "occlusion_damped_enhance", "occlusion_seam_ema_alpha"):
+        default = getattr(roop_globals, key)
+        try:
+            value = type(default)(payload.get(key, getattr(cfg, key, default)))
+        except (TypeError, ValueError):
+            value = default
+        setattr(roop_globals, key, value)
 
 
 def _apply_enhancer_settings(payload):

@@ -2,8 +2,10 @@ from roop.degrade import swallowed as _swallowed
 from roop import gpu_recovery as _gpu_recovery
 from roop import stage_telemetry as _stage_telemetry
 import gc
+import json
 import math
 import os
+import sys
 from copy import copy
 import cv2
 try:
@@ -59,7 +61,8 @@ import roop.vr_util as vr
 
 from typing import Any, List, Callable
 from roop.typing import Frame, Face
-from roop.procmgr_masking import EditSupport, MaskingMixin, keep_union, nonfrontal_routing_enabled
+from roop.procmgr_masking import (EditSupport, MaskingMixin, alpha_over, build_layer, external_occluder, keep_union,
+                                  nonfrontal_routing_enabled)
 from roop.nonfrontal import NonFrontalRouter
 from roop.procmgr_color import ColorTransferMixin
 from roop.procmgr_merger import MergerMixin
@@ -72,7 +75,7 @@ from roop.adaptive_enhancer import evaluate_face_frame
 from roop.procmgr_tiling import PixelBoostMixin
 from roop.procmgr_tracking import TrackingMixin, track_source_index
 from roop.procmgr_batch import BatchProcessingMixin, should_emit_frame
-from roop.procmgr_stabilization import StabilizationSchedulingMixin
+from roop.procmgr_stabilization import StabilizationSchedulingMixin, enhancer_gamma, occlusion_damp
 from roop.one_euro import _MAX_WARMUP as _MAX_STAB_WARMUP, StreamingStabilizationHistory
 from roop.face_overlap import actor_territory, build_regions as build_face_regions, FaceRegion
 from roop.ownership_receipt import (CONFIDENTLY_PROTECTED, OBSERVED_VISIBLE, UNCERTAIN,
@@ -152,6 +155,66 @@ def _owned_fallback_frame(frame):
     except Exception as _degrade_error:
         _swallowed("roop/ProcessMgr.py:71", _degrade_error, "fallback continued")
         return frame
+
+
+_TELEMETRY_LOCK = threading.Lock()
+_PEAK_VRAM_MB = [0.0]
+
+
+def _face_value(face, key):
+    return face.get(key) if isinstance(face, dict) else getattr(face, key, None)
+
+
+def _write_telemetry(path, rows):
+    """Append one JSON line per face (ROOP_AUDIT_TELEMETRY_PATH, scripts/audit_occlusion_frames.py)."""
+    try:
+        torch = sys.modules.get('torch')
+        peak = None
+        if torch is not None and torch.cuda.is_available():
+            free, total = torch.cuda.mem_get_info()             # the whole card: ORT and TensorRT too
+            _PEAK_VRAM_MB[0] = max(_PEAK_VRAM_MB[0], (total - free) / 1048576.0)
+            peak = round(_PEAK_VRAM_MB[0], 1)
+        lines = ''.join(json.dumps(dict(row, peak_vram_mb=peak),
+                                   default=lambda v: v.tolist()) + '\n' for row in rows)
+        with _TELEMETRY_LOCK, open(path, 'a', encoding='utf-8') as out:
+            out.write(lines)
+    except Exception as exc:
+        _swallowed("roop/ProcessMgr.py:telemetry", exc, "telemetry rows dropped")
+
+
+def _faces_close(painted, claimants):
+    """Is any painted face's box, grown by 10 %, on another face's box?"""
+    for a in painted:
+        ax0, ay0, ax1, ay1 = (float(v) for v in a.bbox[:4])
+        mx, my = 0.1 * (ax1 - ax0), 0.1 * (ay1 - ay0)
+        for b in claimants:
+            if b is a:
+                continue
+            bx0, by0, bx1, by1 = (float(v) for v in b.bbox[:4])
+            if ax0 - mx < bx1 and bx0 < ax1 + mx and ay0 - my < by1 and by0 < ay1 + my:
+                return True
+    return False
+
+
+def _foreground_flagged(face):
+    return (any(_face_value(face, key) is not None
+                for key in (foreground_cutout.CUTOUT, foreground_cutout.SIDE, '_ext_fg_mask'))
+            or float(_face_value(face, 'occlusion_ratio') or 0.0) > 0.15)
+
+
+def _fill_occluded_crop(crop, occluded, skin):
+    """The swapper's input with what is in front painted over (roop.occluder_fill); `crop` itself without it."""
+    try:
+        from roop.occluder_fill import fill_crop
+    except ImportError:
+        return crop
+    try:
+        filled = fill_crop(crop.copy(), occluded, None if skin is None else skin * (1.0 - occluded))
+        if isinstance(filled, np.ndarray) and filled.shape == crop.shape and filled.dtype == crop.dtype:
+            return filled
+    except Exception as exc:
+        _swallowed("roop/ProcessMgr.py:occluder_fill", exc, "unfilled crop swapped")
+    return crop
 
 
 def _whole_box(bbox):
@@ -1398,6 +1461,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 getattr(options, 'stabilize_hf_texture_weight', 0.15))))
         except (TypeError, ValueError):
             pass
+        if getattr(roop.globals, 'occlusion_damped_enhance', True) and self._hf_stabilizer.weight > 0.0:
+            self._hf_stabilizer.weight = min(0.22, max(0.10, self._hf_stabilizer.weight))
         self._landmark_smoother.reset()
         self._hf_stabilizer.reset()
         self._stab_active = False
@@ -5991,6 +6056,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 return (-1e3, 0.0)
 
         order = sorted(range(len(pending)), key=lambda k: _depth(pending[k][1]))
+        depths = [_face_value(face, 'depth_value') for _, face in pending]
+        use_depth = (getattr(roop.globals, 'occlusion_depth_backend', 'auto') != 'off'
+                     and all(d is not None for d in depths))
+        if use_depth:                                   # measured nearness (larger = nearer) over on-screen size
+            order.sort(key=lambda k: float(depths[k]))
         order = foreground_cutout.paint_order([face for _, face in pending], order)
         # Per-thread tally of faces painted, read back by `update_progress` as the
         # delta over one finished frame (the pipeline monitor's faces/frame).
@@ -6007,18 +6077,39 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                       f"order={list(order)} regions={'None' if regions is None else sorted(regions.keys())} "
                       f"bboxes={[[round(float(v),0) for v in f.bbox] for f in claimants]}")
         painted, unpainted_reason, protected_px = [], {}, {}
-        for k in order:
+        layer_api = self._layer_api([face for _, face in pending], claimants)
+        layers = []
+        for rank, k in enumerate(order):
             src_index, face = pending[k]
             unpainted_before = getattr(_tls, 'withheld', 0)
-            others = foreground_cutout.before_painting(temp_frame, face)
-            temp_frame = self.process_face(
-                src_index, face, temp_frame, plate=plate,
-                region=None if regions is None else regions.get(k))
-            foreground_cutout.after_painting(temp_frame, others)
+            region = None if regions is None else regions.get(k)
+            if layer_api is None:
+                others = foreground_cutout.before_painting(temp_frame, face)
+                temp_frame = self.process_face(src_index, face, temp_frame, plate=plate, region=region)
+                foreground_cutout.after_painting(temp_frame, others)
+            else:
+                # Alone on its own copy of the untouched frame: no face sees another's swap.
+                sink = []
+                if _tls is not None:
+                    _tls.layer_sink = sink
+                try:
+                    alone = self.process_face(src_index, face, plate.copy(), plate=plate, region=region)
+                finally:
+                    if _tls is not None:
+                        _tls.layer_sink = None
             if getattr(_tls, 'withheld', 0) == unpainted_before:
                 painted.append(k)
+                built = None if layer_api is None else build_layer(alone, plate, sink, face)
+                if built is not None:
+                    rgb, alpha, box, front = built
+                    track = self._temporal_track_id(face)
+                    layers.append(layer_api[0](
+                        rgb, alpha, box, depth=float(depths[k]) if use_depth else float(rank),
+                        track_id=-1 if track is None else int(track), occ_fg_mask=front))
             else:
                 unpainted_reason[k] = getattr(_tls, 'unpainted_reason', None) or 'no permission record'
+        if layers:
+            temp_frame = self._composite_layers(layer_api[1], temp_frame, layers)
 
         receipts = []
         for i, face in enumerate(claimants):
@@ -6058,7 +6149,68 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 outcomes[id(face)] = (unpainted_reason.get(i) or (None if share else face_ledger.MASKED_OUT),
                                       share, protected_px.get(i, 0))
             _tls.paint_outcomes = outcomes
+        telemetry = os.environ.get('ROOP_AUDIT_TELEMETRY_PATH')
+        if telemetry:
+            self._emit_telemetry(telemetry, pending, painted, len(layers))
         return temp_frame
+
+    def _layer_api(self, faces, claimants):
+        """(Layer, composite) when this frame is painted as layers, else None (the sequential paint).
+
+        Layers only where they can matter: two faces close or overlapping, or something flagged in front.
+        """
+        if (not getattr(roop.globals, 'occlusion_rgba_layers', True)
+                or getattr(getattr(self, 'options', None), 'show_face_area_overlay', False)):
+            return None
+        if not (any(_foreground_flagged(face) for face in faces) or _faces_close(faces, claimants)):
+            return None
+        try:
+            from roop.layer_composite import Layer, composite
+        except ImportError:
+            return None
+        return Layer, composite
+
+    def _composite_layers(self, composite, base, layers):
+        """All layers onto `base` at once, back to front; a plain alpha paint if the compositor fails."""
+        state = None
+        smoothing = float(getattr(roop.globals, 'occlusion_seam_ema_alpha', 0.35))
+        tls = getattr(self, '_tls', None)
+        if smoothing > 0.0 and tls is not None:
+            index = getattr(tls, 'frame_idx', None)
+            last, state = getattr(tls, 'seam_state', (None, None))
+            if index is None or last is None or index != last + 1:       # a gap or a new block: no history
+                state = {}
+            state['alpha'] = smoothing
+            tls.seam_state = (index, state)
+        try:
+            out = composite(base, layers, seam_ema_state=state)
+            if isinstance(out, np.ndarray) and out.shape == base.shape and out.dtype == base.dtype:
+                return out
+            raise ValueError('layer compositor returned a different shape or type')
+        except Exception as exc:
+            _swallowed("roop/ProcessMgr.py:layer_composite", exc, "plain back-to-front paint used")
+            return alpha_over(base, layers)
+
+    def _emit_telemetry(self, path, pending, painted, layer_count):
+        processors = list(getattr(self, 'processors', None) or ())
+        swap = next((p for p in processors if getattr(p, 'type', None) == 'swap'), None)
+        swap_model = (getattr(getattr(self, 'options', None), 'swap_model', None)
+                      or getattr(swap, 'loaded_model_key', None))
+        enhancer = '+'.join(str(getattr(p, 'processorname', '')) for p in processors
+                            if getattr(p, 'type', None) == 'enhance') or None
+        rows = []
+        for k, (_, face) in enumerate(pending):
+            matrix = getattr(face, 'matrix', None) if k in painted else None
+            kps = getattr(face, 'kps', None)
+            pose = None if kps is None else solve_pose_5pt(kps)
+            rows.append({
+                'frame_idx': getattr(getattr(self, '_tls', None), 'frame_idx', None),
+                'track_id': self._temporal_track_id(face), 'bbox': getattr(face, 'bbox', None),
+                'M': matrix, 'kps': kps, 'yaw': None if pose is None else float(pose[0]),
+                'occlusion_ratio': _face_value(face, 'occlusion_ratio') or _face_occluded_frac(face),
+                'depth_value': _face_value(face, 'depth_value'), 'layer_count': layer_count,
+                'painted': k in painted, 'swap_model': swap_model, 'enhancer': enhancer})
+        _write_telemetry(path, rows)
 
 
     @staticmethod
@@ -6546,6 +6698,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # Stash the crop affine per-thread so the SAM2 mask engine can warp its
         # precomputed full-frame mask into this exact crop space (see process_mask).
         self._tls.cur_M = M
+        # 1 = a person or an object is in front, in this crop; None (the common case) when nothing is.
+        _occ = external_occluder(target_face, M, subsample_size)
 
         import math as _math
         tgt_lm68_crop = None
@@ -6815,8 +6969,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 # into interleaved tiles has no plate-space equivalent, and a
                 # frontalized crop has been warped after alignment. Both default
                 # off. `is` and not `==`: frontalization returns a new array.
+                _swap_in = aligned_img
+                if (_occ is not None and M_frontal is None
+                        and getattr(roop.globals, 'occlusion_crop_fill', True)):
+                    _swap_in = _fill_occluded_crop(aligned_img, _occ, self._skin_region_mask(aligned_img))
+                # A filled crop no longer is the plate, so the second net must not cut its own from there.
                 _usable_ctx = (subsample_total == 1
-                               and subsample_size == model_output_size)
+                               and subsample_size == model_output_size and _swap_in is aligned_img)
                 if hasattr(p, 'set_plate_context'):
                     p.set_plate_context(plate, M, _usable_ctx)
                 if target_face is not None:
@@ -6826,7 +6985,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         _swallowed("roop/ProcessMgr.py:5784", _degrade_error, "fallback continued")
                         pass
                 self._tls.broken_swap = None
-                subsample_frames = self.implode_pixel_boost(aligned_img, model_output_size, subsample_total)
+                subsample_frames = self.implode_pixel_boost(_swap_in, model_output_size, subsample_total)
                 # Only skip the global GPU lock when THIS processor owns a real
                 # SessionPool (per-thread TRT contexts). Without one, concurrent
                 # threads would share a single non-thread-safe TensorRT context
@@ -6969,7 +7128,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             _over = _cover if M_frontal is None else None
                             fake_frame = self.apply_color_transfer(
                                 fake_frame, aligned_img if _over is None else _over.target,
-                                appearance=_target_appearance, cover=_over)
+                                appearance=_target_appearance, cover=_over,
+                                **({} if _occ is None or M_frontal is not None else {'occluded': _occ > 0.5}))
                     except Exception as e:
                         bar_write(f"[ProcessMgr] Face color transfer failed: {e}")
 
@@ -7434,6 +7594,35 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             self._withhold_render(target_face)
             return frame
 
+        # ── Occlusion-damped enhancement ──────────────────────────────────────
+        # A restorer draws a whole face: beside a hand or on a steep profile that is doubled features and halos.
+        # After the mask engines, so what they kept from the plate is known. Frontal and uncovered: untouched.
+        if (enhanced_frame is not None and fake_frame is not None and not _smart_skip_reused
+                and getattr(roop.globals, 'occlusion_damped_enhance', True)):
+            _hidden = max(float(_face_value(target_face, 'occlusion_ratio') or 0.0),
+                          _face_occluded_frac(target_face))
+            if _occ is not None:
+                _yy, _xx = np.ogrid[-1:1:_occ.shape[0] * 1j, -1:1:_occ.shape[1] * 1j]
+                _hidden = max(_hidden, float((_occ[_xx * _xx + _yy * _yy <= 0.7] > 0.5).mean()))
+            _gamma = enhancer_gamma(_hidden, _head_angles()[0])
+            if _gamma < 0.999 or _occ is not None:
+                try:
+                    with _prof('enhance_damp'):
+                        _size = enhanced_frame.shape[1::-1]
+                        _base = _swap_ref if _swap_ref is not None else fake_frame
+                        if _base.shape[1::-1] != _size:
+                            _base = cv2.resize(_base, _size, interpolation=cv2.INTER_CUBIC)
+                        _covered = None
+                        for _m in (_occ, _img_mask):
+                            if _m is None:
+                                continue
+                            _m = np.asarray(_m, np.float32)
+                            _m = cv2.resize(_m if _m.ndim == 2 else _m[:, :, 0], _size)
+                            _covered = _m if _covered is None else np.maximum(_covered, _m)
+                        enhanced_frame = occlusion_damp(enhanced_frame, _base, _gamma, _covered)
+                except Exception as e:
+                    bar_write(f"[ProcessMgr] enhancer damping failed: {e}")
+
         # ── Anti-flicker: temporally smooth the enhanced aligned crop ─────────
         # enhanced_frame is registered to the canonical face template, so a
         # motion-adaptive blend across frames removes enhancer texture shimmer
@@ -7459,6 +7648,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     frame_index=getattr(self._tls, 'frame_idx', None),
                     base=((fake_frame if _swap_ref is None else _swap_ref)
                           if (enhanced_frame is not None and _hf_band_residual()) else None))
+                if _occ is not None and getattr(roop.globals, 'occlusion_damped_enhance', True):
+                    _pre = enhanced_frame if enhanced_frame is not None else fake_frame
+                    _hf_crop = _linear_blend.blend(_pre, _hf_crop, cv2.resize(_occ, _pre.shape[1::-1])[:, :, None])
                 if enhanced_frame is None:
                     fake_frame = _hf_crop
                 else:
@@ -7520,6 +7712,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     enhanced_frame = self.apply_color_transfer(
                         enhanced_frame, ref, appearance=_target_appearance,
                         cover=_cover,
+                        **({} if _occ is None else {'occluded': _occ > 0.5}),
                         conditioned_strength=(float(getattr(
                             roop.globals, 'target_conditioned_appearance_strength',
                             0.75) or 0.75) * 0.50))

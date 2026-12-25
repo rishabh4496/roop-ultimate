@@ -96,7 +96,16 @@
     "restore_original_mouth",
     "mouth_open_threshold",
     "enable_xseg_occlusion",
-    "occlusion_erosion"
+    "occlusion_erosion",
+    "occlusion_soft_nms",
+    "occlusion_gap_bridge_max",
+    "occlusion_weighted_alignment",
+    "occlusion_crop_fill",
+    "occlusion_rgba_layers",
+    "occlusion_depth_backend",
+    "occlusion_pose_emb_interp",
+    "occlusion_damped_enhance",
+    "occlusion_seam_ema_alpha"
   ],
   "settings": {
     "hardware": {
@@ -616,6 +625,78 @@
       "type": "int",
       "ui": {
         "label": "Occlusion erosion kernel size",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_soft_nms": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Keep overlapping faces",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_gap_bridge_max": {
+      "default": 45,
+      "type": "int",
+      "ui": {
+        "label": "Bridge hidden faces (frames)",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_weighted_alignment": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Align covered faces by visible points",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_crop_fill": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Fill covered crop before swap",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_rgba_layers": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Layered compositing of touching faces",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_depth_backend": {
+      "default": "auto",
+      "type": "str",
+      "ui": {
+        "label": "Who-is-in-front estimator",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_pose_emb_interp": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Pose-aware identity across cover",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_damped_enhance": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Soften enhancer on covered / turned faces",
+        "section": "Surgical mouth & occlusion"
+      }
+    },
+    "occlusion_seam_ema_alpha": {
+      "default": 0.35,
+      "type": "float",
+      "ui": {
+        "label": "Layer seam smoothing",
         "section": "Surgical mouth & occlusion"
       }
     },
@@ -1272,7 +1353,7 @@
       }
     },
     "distributed_halo_frames": {
-      "default": 12,
+      "default": 30,
       "type": "int",
       "ui": {
         "label": "Distributed render: overlap frames per chunk",
