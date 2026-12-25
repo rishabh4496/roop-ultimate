@@ -112,7 +112,8 @@ class FakeSession:
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        # A virus scanner can hold a file here for a moment, and then Windows cannot remove the folder (WinError 145).
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.cache = os.path.join(self._tmp.name, 'trt_cache')
         os.makedirs(self.cache)
         self.model = os.path.join(self._tmp.name, 'm.onnx')
