@@ -83,6 +83,42 @@ def test_the_production_feather_chain_is_bit_identical():
     assert np.array_equal(got, ref)
 
 
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("size", [3, 21, 41, 47, 91, 137, 171])
+def test_the_wide_feather_looks_like_the_gaussian(kind, size):
+    """It works on a small copy, because a wide blur has no detail. 3 of 255 levels of the matte are at most 0.3 in the picture."""
+    rng = np.random.default_rng(size)
+    m = _blob((360, 480), rng, kind)
+    before = m.copy()
+    got, want = mask_roi.feather(m, size), cv2.GaussianBlur(m, (size, size), 0)
+    assert got.dtype == np.uint8 and got.shape == m.shape and np.array_equal(m, before)
+    off = np.abs(got.astype(int) - want)
+    assert off.max() <= 3 and off.mean() < 0.25
+    if size < 40:
+        assert not off.any()
+
+
+def test_a_wide_feather_of_a_float_mask_is_the_gaussian():
+    m = np.zeros((64, 80), np.float32)
+    m[20:50, 20:60] = 0.5
+    assert np.array_equal(mask_roi.feather(m, 41), cv2.GaussianBlur(m, (41, 41), 0))
+
+
+def test_the_wide_feather_is_several_times_faster():
+    import time
+    m = np.zeros((1080, 1920), np.uint8)
+    cv2.ellipse(m, (900, 520), (300, 400), 0, 0, 360, 255, -1)    # a face as large as in a close-up
+
+    def best(fn):
+        times = []
+        for _ in range(5):
+            t = time.perf_counter()
+            fn(m, 121)
+            times.append(time.perf_counter() - t)
+        return min(times)
+    assert best(mask_roi.feather) < best(lambda x, k: mask_roi.gaussian_blur(x, (k, k))) / 2
+
+
 def test_empty_mask_returns_zeros_like_cv2():
     m = np.zeros((100, 120), np.uint8)
     out = mask_roi.gaussian_blur(m, (9, 9))

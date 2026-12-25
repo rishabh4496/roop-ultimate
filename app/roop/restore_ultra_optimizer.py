@@ -200,7 +200,7 @@ class RestoreUltraBufferPool:
         hwc += 1.0
         hwc *= 127.5
         np.clip(hwc, 0.0, 255.0, out=hwc)
-        return hwc.astype(np.uint8)
+        return np.rint(hwc, out=hwc).astype(np.uint8)
 
     @classmethod
     def get_knee_lut(cls, threshold: float, softness: float, strength: float) -> np.ndarray:
@@ -401,7 +401,7 @@ class IdentityPreservationGuard:
 
         # Recovered low tone
         guarded_low = cv2.addWeighted(low_res, 1.0 - guard_weight, low_ref, guard_weight, 0.0).astype(np.float32)
-        guarded = np.clip(guarded_low + high_res, 0.0, 255.0).astype(np.uint8)
+        guarded = np.rint(np.clip(guarded_low + high_res, 0.0, 255.0)).astype(np.uint8)
 
         return guarded, True
 

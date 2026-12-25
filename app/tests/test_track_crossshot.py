@@ -236,7 +236,7 @@ class InheritingAcrossACut(unittest.TestCase):
 
 
 class SameShotAlternativePolicy(unittest.TestCase):
-    """Separate shots remain independent; same-shot alternatives abstain."""
+    """Separate shots remain independent; in one shot a doubtful track gets nothing and costs the certain one nothing."""
     CLOSEUP = _at(PERSON_A, 0.10, 20)
     CROWD = _at(PERSON_A, 0.55, 21)     # under the absolute 0.75 gate
 
@@ -260,18 +260,17 @@ class SameShotAlternativePolicy(unittest.TestCase):
         self.assertEqual(src[1], 0)
         self.assertEqual(refused, 0)
 
-    def test_inside_one_shot_alternatives_abstain(self):
-        """Same-shot alternatives abstain rather than use an uncalibrated gap."""
+    def test_inside_one_shot_the_doubtful_track_is_refused(self):
         src, _m, refused, _i = self._assign_cut({200}, *self._clip())
-        self.assertIsNone(src[0])
+        self.assertEqual(src[0], 0)
         self.assertIsNone(src[1])
-        self.assertEqual(refused, 2)
+        self.assertEqual(refused, 1)
 
     def test_no_cuts_recorded_is_the_old_behaviour(self):
         src, _m, refused, _i = self._assign_cut((), *self._clip())
-        self.assertIsNone(src[0])
+        self.assertEqual(src[0], 0)
         self.assertIsNone(src[1])
-        self.assertEqual(refused, 2)
+        self.assertEqual(refused, 1)
 
     def test_a_track_spanning_the_anchor_shot_is_held_to_it(self):
         """Re-ID joins one face across cuts, so a track can sit in several
@@ -280,9 +279,9 @@ class SameShotAlternativePolicy(unittest.TestCase):
         per_frame = _shots((0, 0, 49), (1, 100, 199))
         _merge(per_frame, _shots((1, 60, 70)))
         src, _m, refused, _i = self._assign_cut({100}, tracks, per_frame)
-        self.assertIsNone(src[0])
+        self.assertEqual(src[0], 0)
         self.assertIsNone(src[1])
-        self.assertEqual(refused, 2)
+        self.assertEqual(refused, 1)
 
     def test_over_the_gate_in_another_shot_is_still_refused(self):
         """The single-person guard above, with a real cut: a disjoint track is

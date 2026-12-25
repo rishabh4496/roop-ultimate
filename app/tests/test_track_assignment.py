@@ -13,8 +13,9 @@ The converse does not follow: a bystander's fragment that lies entirely inside a
 stretch where the target is off screen is concurrent with nothing, so that guard
 never looks at it, and it inherits the target's source for exactly those frames.
 
-Without a calibrated margin, same-shot alternatives abstain as a group; the
-absolute identity gate and explicit user pins remain available.
+Without a calibrated margin, tracks that are seen together abstain as a group.
+Tracks that never are do not compete: each that is certain keeps the source, a
+doubtful one gets nothing. The absolute gate and explicit user pins remain.
 """
 
 import inspect
@@ -93,27 +94,29 @@ class BystanderInheritsSourceTest(unittest.TestCase):
         track_src, _assign_max, refused, _inh = mgr._assign_track_sources(tracks)
         return track_src, refused
 
-    def test_same_shot_target_and_bystander_tracks_abstain_without_calibration(self):
-        """No uncalibrated relative margin may pick a target over a bystander."""
+    def test_disjoint_bystander_track_is_refused(self):
+        """The bystander's fragment covers frames where the target is absent. It scrapes under the absolute gate
+        but is no certain match, and it must not cost the target theirs."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.30), 0, 199),      # the target
             _track(2, _at_distance(TARGET, 0.55), 200, 400),    # the bystander
         ]
         track_src, refused = self._assign(tracks)
-        self.assertIsNone(track_src[1], 'the competing target track must also abstain')
+        self.assertEqual(track_src[1], 0, 'the target must keep its source')
         self.assertIsNone(track_src[2], 'the bystander must not inherit it')
-        self.assertEqual(refused, 2)
+        self.assertEqual(refused, 1)
 
-    def test_same_shot_fragment_abstains_without_calibrated_margin(self):
-        """Even a plausible same-person fragment needs a calibrated comparison."""
+    def test_targets_own_fragment_still_binds(self):
+        """The same shape, a disjoint second track, but it really is the target, back after turning away. It must
+        still lock, or the fix for a wrong face is a flicker bug."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.30), 0, 199),
             _track(2, _at_distance(TARGET, 0.38), 200, 400),
         ]
         track_src, refused = self._assign(tracks)
-        self.assertIsNone(track_src[1])
-        self.assertIsNone(track_src[2])
-        self.assertEqual(refused, 2)
+        self.assertEqual(track_src[1], 0)
+        self.assertEqual(track_src[2], 0)
+        self.assertEqual(refused, 0)
 
     def test_concurrent_lookalike_still_refused(self):
         """Ambiguous same-shot tracks do not receive an automatic source."""
@@ -126,7 +129,7 @@ class BystanderInheritsSourceTest(unittest.TestCase):
         self.assertIsNone(track_src[2])
 
     def test_anchor_is_the_closest_track_not_the_first_seen(self):
-        """Several same-shot tracks do not get a guessed relative winner."""
+        """A poor early track does not keep the certain one from its source."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.52), 0, 99),       # early, poor
             _track(2, _at_distance(TARGET, 0.30), 100, 199),    # the real target
@@ -134,7 +137,7 @@ class BystanderInheritsSourceTest(unittest.TestCase):
         ]
         track_src, _ = self._assign(tracks)
         self.assertIsNone(track_src[1])
-        self.assertIsNone(track_src[2], 'same-shot alternatives must abstain')
+        self.assertEqual(track_src[2], 0, 'the closest track anchors the person')
         self.assertIsNone(track_src[3])
 
     def test_absolute_gate_still_applies_first(self):
@@ -144,26 +147,25 @@ class BystanderInheritsSourceTest(unittest.TestCase):
         self.assertIsNone(track_src[1])
         self.assertEqual(refused, 0, 'refused by the absolute gate, not the margin')
 
-    def test_same_shot_identity_fragments_are_not_selected_by_uncalibrated_gap(self):
+    def test_a_very_good_track_does_not_refuse_a_fragment_that_is_certain_too(self):
         tracks = [
             _track(1, _at_distance(TARGET, 0.10), 0, 199),
             _track(2, _at_distance(TARGET, 0.40), 200, 400),
         ]
         track_src, refused = self._assign(tracks)
-        self.assertIsNone(track_src[1])
-        self.assertIsNone(track_src[2])
-        self.assertEqual(refused, 2)
+        self.assertEqual(track_src[1], 0)
+        self.assertEqual(track_src[2], 0)
+        self.assertEqual(refused, 0)
 
-    def test_same_shot_candidates_abstain_across_similarity_gap(self):
-        """Both same-shot tracks abstain without a calibrated comparison."""
+    def test_a_bystander_is_refused_however_good_the_targets_track_is(self):
         tracks = [
             _track(1, _at_distance(TARGET, 0.10), 0, 199),
             _track(2, _at_distance(TARGET, 0.55), 200, 400),
         ]
         track_src, refused = self._assign(tracks)
-        self.assertIsNone(track_src[1])
+        self.assertEqual(track_src[1], 0)
         self.assertIsNone(track_src[2])
-        self.assertEqual(refused, 2)
+        self.assertEqual(refused, 1)
 
     def test_single_track_is_unaffected(self):
         """One track means no anchor to compare against — the common case must

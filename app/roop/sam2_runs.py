@@ -29,11 +29,13 @@ Shot = Tuple[int, int, List[Person], List[Seed]]        # (first, last inclusive
 GAP = 90
 PAD = 10
 TOUCHING = 0.8                      # contact_closeness: a quarter of a face height apart
-MIN_SIGHTS = 5                      # a bystander seen less often is a false detection or passes by
+MIN_SIGHTS = 5                      # a bystander really seen less often is a false detection or passes by
 MAX_BYSTANDERS = 4                  # shortcut: each person costs ~5 ms a frame, raise when crowds must be cut out
 NEAR = 1 / 3                        # contact_closeness: two face heights apart
 SAME_PERSON = 0.55                  # cosine, as in bystander_bank.bystanders_from_tracks
 CLEAR = 0.7                         # share of a face box that no other face box covers
+SOON = 15                           # frames between a head turning away and a face found on the back of it
+A_FACE = 13.0                       # length of the w600k vector: the back of a head stayed under 10.7, anyone real passed 14.7 within 5 frames
 SAME_VIEW = 25.0                    # degrees a head may have turned while the finder did not see it
 
 
@@ -101,7 +103,8 @@ def people_in_shots(faces_by_frame: Mapping[int, Sequence[Any]], track_source_ma
         order = sorted(sights, key=lambda t: (not everyone and source.get(t) is None, -len(sights[t]), t))
         for tid in order:
             target = everyone or source.get(tid) is not None
-            if not target and len(sights[tid]) < MIN_SIGHTS:
+            if not target and (len(_seen(sights[tid])) < MIN_SIGHTS or _same_head(
+                    sights[tid], [sights[t] for t in order if everyone or source.get(t) is not None])):
                 continue
             home = None
             for person, members in groups:
@@ -119,6 +122,29 @@ def people_in_shots(faces_by_frame: Mapping[int, Sequence[Any]], track_source_ma
         shots.append(ShotPeople(first, last, [(p, {f: x for m in members for f, x in sights[m].items()})
                                               for p, members in groups]))
     return shots
+
+
+def _seen(faces: Mapping[int, Any]) -> set:
+    """The frames on which the finder really saw them."""
+    return {f for f, x in faces.items() if not (_field(x, "_interpolated") or _field(x, "_coasted"))}
+
+
+def _same_head(faces: Mapping[int, Any], targets: List[Mapping[int, Any]]) -> bool:
+    """Is a bystander only the hair or an ear of a target who turned away? Then the two are never seen side by side,
+    and the one is where the other just was."""
+    mine = _seen(faces)
+    if any(np.linalg.norm(_field(faces[f], "embedding")) >= A_FACE for f in mine
+           if _field(faces[f], "embedding") is not None):
+        return False                         # a face for sure: somebody stepped in front of the target
+    for target in targets:
+        theirs = _seen(target)
+        if theirs and not mine & theirs:
+            seen = np.array(sorted(theirs))
+            f, g = min(((f, int(seen[np.abs(seen - f).argmin()])) for f in mine), key=lambda p: abs(p[0] - p[1]))
+            a, b = _field(faces[f], "bbox"), _field(target[g], "bbox")
+            if abs(f - g) <= SOON and min(_uncovered(a, [b]), _uncovered(b, [a])) < 0.5:
+                return True
+    return False
 
 
 def _in_doubt(targets, close, sights, boxes) -> List[int]:

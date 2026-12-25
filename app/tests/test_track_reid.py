@@ -134,21 +134,29 @@ class NewcomerAbsorptionTest(unittest.TestCase):
     """A face that is not the target must not inherit the target's source."""
 
     def test_stranger_does_not_join_the_targets_track(self):
-        """Separate tracks do not get source assignments without a calibrated
-        global margin when both are plausible for the one selected identity."""
+        """A plausible stranger who comes later gets no source, and does not
+        cost the target, who is certain, theirs."""
         mgr, tracks = _run_scan(_newcomer_script(0.65))
         self.assertEqual(len(tracks), 2, 'the stranger must be their own track')
-        self.assertIsNone(_src_at(mgr, 10), 'uncalibrated global ambiguity abstains')
+        self.assertEqual(_src_at(mgr, 10), 0, 'the target keeps the source')
         self.assertIsNone(_src_at(mgr, 60), 'the stranger must not be swapped')
+        self.assertEqual(set(mgr._track_assignment_diagnostics['ambiguous_tracks']),
+                         {max(track['id'] for track in tracks)})
         diagnostics = mgr._track_assignment_diagnostics
-        self.assertEqual(
-            set(diagnostics['ambiguous_tracks']), {track['id'] for track in tracks})
-        evidence = diagnostics['global_assignment_evidence']
-        self.assertEqual(len(evidence), 1)
-        self.assertFalse(evidence[0]['margin_calibrated'])
-        self.assertEqual(
-            evidence[0]['margin_status'],
-            'non-unique-alternative-abstained; no margin threshold applied')
+        self.assertEqual(sorted(diagnostics['assignment_decisions'].values()),
+                         ['assigned', 'global-assignment-ambiguous'])
+        self.assertEqual([e['margin_status'] for e in diagnostics['global_assignment_evidence']],
+                         ['unique-assignment; no margin threshold applied'])
+
+    def test_two_plausible_newcomers_still_get_nothing(self):
+        """Without a certain track nobody can say which of the two is the target."""
+        first, later = _either_side(0.65)
+        script = [[_Face(first, NEAR)] for _ in range(20)] + [[] for _ in range(30)]
+        script += [[_Face(later, FAR)] for _ in range(30)]
+        mgr, tracks = _run_scan(script)
+        self.assertEqual(set(mgr._track_assignment_diagnostics['ambiguous_tracks']),
+                         {track['id'] for track in tracks})
+        self.assertEqual([_src_at(mgr, 10), _src_at(mgr, 60)], [None, None])
 
     def test_stranger_is_refused_by_the_assignment_too(self):
         """Belt and braces: even once they are their own track, their mean is
@@ -163,6 +171,54 @@ class NewcomerAbsorptionTest(unittest.TestCase):
         mgr, tracks = _run_scan(_newcomer_script(0.95))
         self.assertEqual(len(tracks), 2)
         self.assertIsNone(_src_at(mgr, 60))
+
+
+def _either_side(d):
+    """Two views of the target, each `d` from the captured photo, that do not look like each other."""
+    c, s = 1.0 - d, float(np.sqrt(1.0 - (1.0 - d) ** 2))
+    side = _at_distance(TARGET, 1.0)
+    return c * TARGET + s * side, c * TARGET - s * side
+
+
+class TurnedAwayAndBackTest(unittest.TestCase):
+    """Somebody turns away on one side and comes back on the other: two tracks, one person."""
+
+    def test_both_tracks_keep_the_source(self):
+        """Seen in a render of a full turn: neither got it, every frame was judged alone, and the swap
+        flashed on single frames."""
+        left, right = _either_side(0.30)
+        script = [[_Face(left, NEAR)] for _ in range(20)] + [[] for _ in range(30)]
+        script += [[_Face(right, FAR)] for _ in range(30)]
+        mgr, tracks = _run_scan(script)
+        self.assertEqual(len(tracks), 2)
+        self.assertEqual([_src_at(mgr, 10), _src_at(mgr, 60)], [0, 0])
+
+    def test_two_who_are_seen_together_still_compete(self):
+        left, right = _either_side(0.30)
+        mgr, tracks = _run_scan([[_Face(left, NEAR), _Face(right, FAR)] for _ in range(30)])
+        self.assertEqual(len(tracks), 2)
+        self.assertEqual(len(mgr._track_assignment_diagnostics['ambiguous_tracks']), 2)
+
+
+    def test_a_doubtful_track_does_not_make_two_certain_ones_compete(self):
+        """Somebody unclear stands next to the target through two of their three appearances."""
+        looks = [_at_distance(TARGET, 0.35, axis) for axis in (1, 2, 3)] + [_at_distance(TARGET, 0.65, 4)]
+        seen = [(0, 20, NEAR), (40, 60, (100.0, 600.0)), (80, 100, (900.0, 100.0)), (5, 55, FAR)]
+        script = [[_Face(look, at) for look, (a, b, at) in zip(looks, seen) if a <= f < b] for f in range(100)]
+        mgr, tracks = _run_scan(script)
+        self.assertEqual(len(tracks), 4)
+        self.assertEqual([_src_at(mgr, f) for f in (2, 57, 90, 30)], [0, 0, 0, None])       # each alone there
+
+    def test_what_is_certain_follows_the_scale_of_adaface(self):
+        """AdaFace's distances are smaller: 0.45 is beyond its Re-ID gate (0.33), not within."""
+        from roop import recognizer_adaface as ada
+        script = [[_Face(_at_distance(TARGET, 0.10, 1), NEAR)] for _ in range(20)] + [[] for _ in range(30)]
+        script += [[_Face(_at_distance(TARGET, 0.45, 2), FAR)] for _ in range(30)]
+        with mock.patch.object(ada, '_run_active', True), mock.patch.object(ada, 'ready', lambda: True), \
+                mock.patch.object(ada, 'DIST_THRESHOLD', 0.5), \
+                mock.patch.object(ada, 'face_embedding', lambda face, *_a: face.embedding):
+            mgr, _tracks = _run_scan(script)
+        self.assertEqual([_src_at(mgr, 10), _src_at(mgr, 60)], [0, None])
 
 
 class ReidStillReconnectsTest(unittest.TestCase):

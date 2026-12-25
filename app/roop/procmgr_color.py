@@ -111,7 +111,7 @@ class ColorTransferMixin:
                                      (desired - out_hsv[:, :, 1]) *
                                      (sat_strength * mask))
                 out[:, :, :3] = cv2.cvtColor(
-                    np.clip(out_hsv, 0.0, 255.0).astype(np.uint8),
+                    np.rint(np.clip(out_hsv, 0.0, 255.0)).astype(np.uint8),
                     cv2.COLOR_HSV2BGR)
 
         if abs(warmth) > 1e-6:
@@ -122,7 +122,7 @@ class ColorTransferMixin:
             lab[:, :, 1] += 1.5 * warmth * mask
             lab[:, :, 2] += 4.0 * warmth * mask
             out[:, :, :3] = cv2.cvtColor(
-                np.clip(lab, 0.0, 255.0).astype(np.uint8),
+                np.rint(np.clip(lab, 0.0, 255.0)).astype(np.uint8),
                 cv2.COLOR_LAB2BGR)
         return out
 
@@ -282,7 +282,7 @@ class ColorTransferMixin:
                 s_lab[:, :, 1] = np.clip(s_lab[:, :, 1] + delta_a, 0.0, 255.0)
                 s_lab[:, :, 2] = np.clip(s_lab[:, :, 2] + delta_b, 0.0, 255.0)
 
-        out[:, :, :3] = cv2.cvtColor(np.clip(s_lab, 0.0, 255.0).astype(np.uint8), cv2.COLOR_LAB2BGR)
+        out[:, :, :3] = cv2.cvtColor(np.rint(np.clip(s_lab, 0.0, 255.0)).astype(np.uint8), cv2.COLOR_LAB2BGR)
         return out
 
     def apply_detail_transfer(self, face_img, orig_crop, strength):
@@ -327,7 +327,7 @@ class ColorTransferMixin:
         dark_spot_layer = -dark_spots * min(0.8, max(0.2, s * 0.8))
 
         out = face + s * high_freq * core * skin_gate + dark_spot_layer
-        return np.clip(out, 0, 255).astype(np.uint8)
+        return np.rint(np.clip(out, 0, 255)).astype(np.uint8)
 
     @staticmethod
     def _cover_of(target, face, M):
@@ -336,7 +336,8 @@ class ColorTransferMixin:
         if tone is None or target.ndim != 3 or target.dtype != np.uint8:
             return None
         return temporal_color.find_cover(target, tone, face['_clean_weight'], face['kps'], M,
-                                         foreground_cutout.over_crop(face, np.asarray(M) * (64 / target.shape[1]), 64))
+                                         foreground_cutout.over_crop(face, np.asarray(M) * (64 / target.shape[1]), 64),
+                                         float(getattr(roop.globals, 'video_sar', 1.0) or 1.0))
 
     def apply_color_transfer(self, source, target, appearance=None,
                              conditioned_strength=None, cover=None):
@@ -433,7 +434,7 @@ class ColorTransferMixin:
         std_scale[0, 0, 2] = np.clip(std_scale[0, 0, 2], 0.80, 1.20)
 
         source = (source - source_mean) * std_scale + target_mean
-        return cv2.cvtColor(np.clip(source, 0, 255).astype("uint8"), cv2.COLOR_LAB2BGR)
+        return cv2.cvtColor(np.rint(np.clip(source, 0, 255)).astype("uint8"), cv2.COLOR_LAB2BGR)
 
     def _apply_target_conditioned_appearance(self, source, target,
                                               appearance, strength):
@@ -506,7 +507,7 @@ class ColorTransferMixin:
             # warm/cool scene estimate from becoming neon skin.
             out_ab = s_ab + delta.reshape(1, 1, 2) * (strength * 0.65) * mask[:, :, None]
             out = np.dstack((out_l, out_ab))
-            return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+            return cv2.cvtColor(np.rint(np.clip(out, 0, 255)).astype(np.uint8), cv2.COLOR_LAB2BGR)
         except (cv2.error, TypeError, ValueError, FloatingPointError):
             return source
 
@@ -527,9 +528,10 @@ class ColorTransferMixin:
             of 16 wide sample the same pixels they always did);
           * `np.clip(...).astype(np.uint8)` allocated two 3 MB temporaries per call on
             each of ten worker threads. The float32 transform output is now clamped in
-            place and truncated into a reused per-thread buffer -- the same
-            clip-then-truncate, without the allocations. (cv2.min/max take a Scalar:
-            a bare float would clamp only channel 0.)
+            place and rounded into a reused per-thread buffer, without the
+            allocations. (cv2.max takes a Scalar: a bare float would clamp only
+            channel 0.) It rounds: cutting the decimals off cost half a level per LAB
+            channel, twice per face, which left skin and lips less red.
         """
         s_lab = cv2.cvtColor(source, cv2.COLOR_BGR2LAB)
         # A 512x512 crop has 262k pixels. The transform is only 3x3, so using
@@ -567,8 +569,7 @@ class ColorTransferMixin:
         np.copyto(s_f, s_lab)                               # uint8 -> float32, no allocation
         cv2.transform(s_f, M, dst=out_f)
         cv2.max(out_f, (0.0, 0.0, 0.0, 0.0), dst=out_f)
-        cv2.min(out_f, (255.0, 255.0, 255.0, 255.0), dst=out_f)
-        np.copyto(out_u8, out_f, casting='unsafe')          # truncation, as .astype(np.uint8)
+        cv2.convertScaleAbs(out_f, dst=out_u8)              # rounds, and stops at 255
         return cv2.cvtColor(out_u8, cv2.COLOR_LAB2BGR)
 
     def _color_transfer_mkl(self, source, target, measured=None):
@@ -594,7 +595,7 @@ class ColorTransferMixin:
         T = Cs_half_inv @ M_half @ Cs_half_inv   # MKL transport matrix
 
         out = (s - s_mean) @ T.T + t_mean
-        out = np.clip(out, 0, 255).astype(np.uint8).reshape(source.shape)
+        out = np.rint(np.clip(out, 0, 255)).astype(np.uint8).reshape(source.shape)
         return out
 
     def _color_transfer_idt(self, source, target, iterations=4, bins=256):
@@ -658,7 +659,7 @@ class ColorTransferMixin:
                 s_proj[:, c] = lut[idx]
             s = s_proj @ rot.T
 
-        return np.clip(s, 0, 255).astype(np.uint8).reshape(shape)
+        return np.rint(np.clip(s, 0, 255)).astype(np.uint8).reshape(shape)
 
 
     def synchronize_stereo_specular_masks(

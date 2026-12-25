@@ -34,7 +34,7 @@ class Frame_Filter():
     def RenderC64Screen(self, image):
         # Simply round the color values to the nearest color in the palette
         image = cv2.resize(image,(320,200))
-        palette = self.c64_palette / 255.0  # Normalize palette
+        palette = self.c64_palette[:, ::-1] / 255.0  # RGB table, BGR pictures
         img_normalized = image  / 255.0  # Normalize image
 
         # Calculate the index in the palette that is closest to each pixel in the image

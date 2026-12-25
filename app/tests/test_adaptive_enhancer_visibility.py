@@ -51,7 +51,8 @@ def _metrics(quality, **over):
 class TelemetryExplainsTheDecision(unittest.TestCase):
     def _enh(self, decisions):
         enh = AdaptiveEnhancer()
-        enh._decisions = list(decisions)
+        for decision in decisions:
+            enh._note(decision)
         return enh
 
     def test_reasons_are_counted_not_discarded(self):

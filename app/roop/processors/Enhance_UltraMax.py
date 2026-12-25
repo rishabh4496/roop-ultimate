@@ -379,7 +379,10 @@ class Enhance_UltraMax:
 
     @classmethod
     def _structure_sharpen(cls):
-        """Unsharp gain applied to CodeFormer's output. `ROOP_ULTRAMAX_STRUCTURE_SHARPEN` re-measures it (default 0.18)."""
+        """Unsharp gain applied to CodeFormer's output. `ROOP_ULTRAMAX_STRUCTURE_SHARPEN` re-measures it (default 0.18).
+        0 in the comparison mode ROOP_ULTRAMAX_CHROMA=1, which shows the network's own picture."""
+        if _env_float('ROOP_ULTRAMAX_CHROMA', cls._CHROMA) == 1.0:
+            return 0.0
         return _env_float('ROOP_ULTRAMAX_STRUCTURE_SHARPEN', cls._STRUCTURE_SHARPEN)
 
     # ── LOW BAND FROM THE SWAP ───────────────────────────────────────────────
@@ -855,8 +858,8 @@ class Enhance_UltraMax:
         return tuple((int(round(float(e[0]))), int(round(float(e[1] - lift)))) for e in eyes[:2])
 
     @classmethod
-    def _cache_put(cls, cache, key, value):
-        if len(cache) >= cls._MASK_CACHE_MAX:
+    def _cache_put(cls, cache, key, value, most=_MASK_CACHE_MAX):
+        if len(cache) >= most:
             # Template keys are re-inserted on their next use; landmark keys rarely repeat.
             cache.clear()
         cache[key] = value
@@ -888,7 +891,7 @@ class Enhance_UltraMax:
             feathered = cv2.GaussianBlur(filled, (int(blur[1]), int(blur[1])), 0)
         else:
             feathered = cv2.GaussianBlur(filled, (0, 0), float(blur[1]))
-        return cls._cache_put(cls._patch_cache, key, (feathered, filled, centre))
+        return cls._cache_put(cls._patch_cache, key, (feathered, filled, centre), cls._PATCH_CACHE_MAX)
 
     @staticmethod
     def _patch_window(canvas_hw, patch_hw, patch_centre, centre):
@@ -1279,9 +1282,9 @@ class Enhance_UltraMax:
             # index tensor is an implicit `.item()`, i.e. a host sync.
             lo = torch.argmin(scores)
             s_lo, s_hi = scores.min(), scores.max()
-            fire = (s_lo > 0.0) & (s_hi > s_lo * cls._EYE_BALANCE_TRIGGER)
-            gain = ((s_hi - s_lo) / s_hi.clamp_min(1e-12)).clamp(0.0, cls._EYE_BALANCE_MAX)
-            gain = torch.where(fire, gain, torch.zeros_like(gain))
+            # From nothing at the trigger upwards: a step there made one eye flicker sharp and soft.
+            gain = ((s_hi - s_lo * cls._EYE_BALANCE_TRIGGER) / s_hi.clamp_min(1e-12)).clamp(0.0, cls._EYE_BALANCE_MAX)
+            gain = torch.where(s_lo > 0.0, gain, torch.zeros_like(gain))
             blur = cls._blur_gpu(image, 0.75)
             m = (feathers.index_select(0, lo.view(1))[0] * gain).unsqueeze(-1)
             return torch.clamp(image + m * (image - blur), 0.0, 255.0)
@@ -1314,7 +1317,7 @@ class Enhance_UltraMax:
             if scores[lo] <= 0.0 or scores[hi] <= scores[lo] * cls._EYE_BALANCE_TRIGGER:
                 return image
             gain = min(cls._EYE_BALANCE_MAX,
-                       max(0.0, (scores[hi] - scores[lo]) / scores[hi]))
+                       (scores[hi] - scores[lo] * cls._EYE_BALANCE_TRIGGER) / scores[hi])
             if gain <= 0.0:
                 return image
             base = image.astype(np.float32)

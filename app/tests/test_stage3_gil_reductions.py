@@ -125,7 +125,7 @@ def _reference_hist_match(face_img, orig_crop, strength):
         src_cdf = np.cumsum(src_hist) / src_total
         ref_cdf = np.cumsum(ref_hist) / ref_total
         lut = np.interp(src_cdf, ref_cdf, np.arange(256, dtype=np.float64))
-        matched[:, :, c] = np.clip(lut, 0, 255).astype(np.uint8)[src_c]
+        matched[:, :, c] = np.rint(np.clip(lut, 0, 255)).astype(np.uint8)[src_c]
     if s >= 1.0 - 1e-6:
         return matched
     return cv2.addWeighted(matched, s, face_img, 1.0 - s, 0)

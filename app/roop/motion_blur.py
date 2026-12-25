@@ -313,9 +313,9 @@ class MotionBlurHarmonizer:
 
 
 # ── blur a swap as far as the picture is blurred (tracking stage 5B) ─────────────────────────────────
-SHUTTER = 0.5                    # of the time between two frames the usual camera exposes
-BLUR_FROM, BLUR_FULL = 0.85, 0.35        # sharpness against the face's usual one: no blur above, all of it below
-MEASURE = 256                    # picture pixels a side that the two sharpnesses are compared on
+SHUTTERS = (0.0, 0.5, 1.0, 1.5, 2.0, 2.5)        # frames of time a smear is tried for; mixed frames smear beyond one
+BLUR_FROM, BLUR_FULL = 0.85, 0.60        # sharpness against the face's usual one: no blur above, all of it below
+MEASURE = 256                    # picture pixels a side that swap and picture are compared on
 
 
 def shutter_kernel(u: float, v: float, max_kernel_size: int = DEFAULT_MAX_KERNEL_SIZE) -> np.ndarray:
@@ -337,41 +337,63 @@ def shutter_kernel(u: float, v: float, max_kernel_size: int = DEFAULT_MAX_KERNEL
     return kernel / kernel.sum()
 
 
-def line_blur(img: np.ndarray, u: float, v: float) -> np.ndarray:
+def line_blur(img: np.ndarray, u: float, v: float, longest: float = DEFAULT_MAX_KERNEL_SIZE - 3) -> np.ndarray:
     """`img` under `shutter_kernel(u, v)`. A long line is a short one over a few shifted copies, which is several times
-    faster than one large kernel."""
-    longest = DEFAULT_MAX_KERNEL_SIZE - 3
+    faster than one large kernel; a very long one is that twice, 2 * sqrt(n) copies in place of n."""
     shrink = min(1.0, longest / max(float(np.hypot(u, v)), 1e-6))
     u, v = u * shrink, v * shrink
-    copies = max(int(np.ceil(np.hypot(u, v) / 7.0)), 1)
-    out = short = apply_motion_blur(img, shutter_kernel(u / copies, v / copies))
-    if copies > 1:
-        out = np.zeros_like(short)
-        for at in (np.arange(copies) - (copies - 1) / 2) / copies:
-            move = np.float32([[1, 0, at * u], [0, 1, at * v]])
-            cv2.add(out, cv2.warpAffine(short, move, short.shape[1::-1], flags=cv2.INTER_LINEAR,
-                                        borderMode=cv2.BORDER_REPLICATE), dst=out)
-        out *= 1.0 / copies
+    pieces = max(int(np.ceil(np.hypot(u, v) / 7.0)), 1)
+    near = pieces if pieces <= 16 else int(np.ceil(np.sqrt(pieces)))
+    far = int(np.ceil(pieces / near))
+    out = apply_motion_blur(img, shutter_kernel(u / (near * far), v / (near * far)))
+    for copies, share in ((near, 1 / (near * far)), (far, 1 / far)):
+        if copies > 1:
+            line, out = out, np.zeros_like(out)
+            for at in (np.arange(copies) - (copies - 1) / 2) * share:
+                move = np.float32([[1, 0, at * u], [0, 1, at * v]])
+                cv2.add(out, cv2.warpAffine(line, move, line.shape[1::-1], flags=cv2.INTER_LINEAR,
+                                            borderMode=cv2.BORDER_REPLICATE).reshape(out.shape), dst=out)
+            out *= 1.0 / copies
     return out
+
+
+def _smear(swap: np.ndarray, plate: np.ndarray, matte: np.ndarray, u: float, v: float) -> float:
+    """How long the shutter was open, in frames: the smear along (u, v) under which `swap` looks most like `plate`.
+    Less detail alone does not tell it, a swap is flatter than the picture to begin with."""
+    h, w = swap.shape[:2]
+    y, x = max(0, (h - MEASURE) // 2), max(0, (w - MEASURE) // 2)
+    part = np.s_[y:y + MEASURE:2, x:x + MEASURE:2]
+    inside = cv2.erode((matte.reshape(h, w)[part] > 0.8).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    if np.count_nonzero(inside) < 64:
+        return 0.0
+
+    def pattern(p: np.ndarray) -> np.ndarray:
+        p = cv2.GaussianBlur(p, (0, 0), 1.0)[inside]
+        p = p - p.mean()
+        return p / max(float(np.linalg.norm(p)), 1e-3)
+    ours, theirs = (np.ascontiguousarray(p[part][..., 1], np.float32) for p in (swap, plate))
+    theirs = pattern(theirs)
+    tried: Dict[float, float] = {}
+
+    def alike(t: float) -> float:
+        t = abs(t)                                                         # forwards and backwards smear the same
+        if t not in tried:
+            tried[t] = float(pattern(line_blur(ours, t * u / 2, t * v / 2, MEASURE)) @ theirs)
+        return tried[t]
+    best, step = max(SHUTTERS, key=alike), (SHUTTERS[1] - SHUTTERS[0]) / 2
+    best = max((best, abs(best - step), best + step), key=alike)
+    left, top, right = alike(best - step), alike(best), alike(best + step)
+    peak = 0.5 * (left - right) / min(left - 2 * top + right, -1e-9)                       # of the parabola through them,
+    return max(best + step * min(max(peak, -0.5), 0.5), 0.0)                               # which without detail is flat
 
 
 def follow_motion(swap: np.ndarray, plate: np.ndarray, matte: np.ndarray, velocity: Tuple[float, float],
                   sharpness: float) -> np.ndarray:
-    """`swap` blurred along `velocity` (picture pixels a frame), as far as the exposure explains and no further than
-    `plate` itself is: a swap that came out soft already stays as it is. All three cover the same picture area."""
+    """`swap` blurred along `velocity` (picture pixels a frame) as far as `plate` is: a swap that came out soft already
+    stays as it is. All three cover the same picture area."""
     smeared = min(max((BLUR_FROM - sharpness) / (BLUR_FROM - BLUR_FULL), 0.0), 1.0)
-    u, v = (SHUTTER * smeared * float(x) for x in velocity)
-    if np.hypot(u, v) < 0.5:
+    u, v = (float(x) for x in velocity)
+    if smeared * np.hypot(u, v) < 1.0:
         return swap
-    h, w = swap.shape[:2]
-    y, x = max(0, (h - MEASURE) // 2), max(0, (w - MEASURE) // 2)
-    part = np.s_[y:y + MEASURE, x:x + MEASURE]
-    inside = cv2.erode((matte.reshape(h, w)[part] > 0.8).astype(np.uint8), np.ones((3, 3), np.uint8))
-    if cv2.countNonZero(inside) < 64:
-        return swap
-    detail = [cv2.meanStdDev(cv2.Laplacian(np.ascontiguousarray(p[part][..., 1], np.float32), cv2.CV_32F),
-                             mask=inside)[1][0, 0] for p in (swap, plate)]
-    too_sharp = min(max(2.0 * (detail[0] / max(detail[1], 1e-3) - 1.0), 0.0), 1.0)      # all of it from 1.5 times on
-    if np.hypot(u, v) * too_sharp < 0.5:
-        return swap
-    return line_blur(swap, u * too_sharp, v * too_sharp)
+    time = smeared * _smear(swap, plate, matte, u, v)
+    return line_blur(swap, u * time, v * time, max(swap.shape)) if time * np.hypot(u, v) >= 0.5 else swap

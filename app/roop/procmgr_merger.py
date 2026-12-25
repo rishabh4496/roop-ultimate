@@ -138,7 +138,7 @@ def _hist_match_lut(face_img, orig_crop):
         ref_hist = cv2.calcHist([orig_crop], [c], None, [256], [0, 256]).ravel().astype(np.float64)
         src_cdf = np.cumsum(src_hist) / src_hist.sum()
         ref_cdf = np.cumsum(ref_hist) / ref_hist.sum()
-        luts[0, :, c] = np.clip(np.interp(src_cdf, ref_cdf, _LEVELS), 0, 255).astype(np.uint8)
+        luts[0, :, c] = np.rint(np.clip(np.interp(src_cdf, ref_cdf, _LEVELS), 0, 255)).astype(np.uint8)
     return cv2.LUT(face_img, luts)
 
 
@@ -248,7 +248,7 @@ class MergerMixin:
             # and before sharpen/motion/grain so the L-only work happens on real
             # structure rather than on a global unsharp's overshoot or on grain.
             if abs(clarity) > _EPS:
-                out = self.apply_clarity(out, clarity)
+                out = self.apply_clarity(out, clarity, orig_crop)
             if abs(sharp) > _EPS:
                 out = self.apply_sharpen(out, sharp)
             if abs(motion) > _EPS:
@@ -260,7 +260,7 @@ class MergerMixin:
             return out
 
     # ── individual ops ────────────────────────────────────────────────────
-    def apply_clarity(self, face_img, strength):
+    def apply_clarity(self, face_img, strength, plate):
         """LAB micro-clarity on L, plus a soft-knee bound on the chrominance.
 
         This was `Enhance_UltraMax._harmonize_face`, and it lives here now
@@ -281,9 +281,10 @@ class MergerMixin:
            tooth separation without ringing a halo. Weighted toward mid-tones,
            where skin lives, and away from specular highlights and deep shadow.
 
-        2. Chrominance soft-knee. `tanh` compression of A/B deviation about the
-           crop's own mean, which bounds the neon-orange / sunburned drift that
-           a GAN restorer can introduce, without touching hue.
+        2. Chrominance soft-knee, which bounds the neon-orange / sunburned drift
+           that a GAN restorer can introduce. Colours the `plate` has too are
+           left alone: UltraMax squeezed about the crop's own mean, and red lips
+           came out brown and blue eyes grey (a third of their colour gone).
 
         NOTE the L half is a sharpening operator, so judging it by Laplacian
         variance is the operator measuring itself -- that instrument counts
@@ -302,17 +303,21 @@ class MergerMixin:
             clarity = np.clip(L - blur_L, -18.0, 18.0)
             midtone = _MIDTONE_LUT[L_u8]
             L_out = np.clip(L + 0.32 * s * clarity * (0.65 + 0.35 * midtone),
-                            0.0, 255.0).astype(np.uint8)
+                            0.0, 255.0)
+            L_out = np.rint(L_out, out=L_out).astype(np.uint8)
 
             # Lerped rather than applied outright, so the op fades to identity
             # as strength -> 0 like every other knob in this chain.
             # Using 256-entry LUTs for A and B channels removes 524,000 transcendentals per face.
-            A = A_u8.astype(np.float32)
-            B = B_u8.astype(np.float32)
-            a_mean, b_mean = float(A.mean()), float(B.mean())
             lut_256 = np.arange(256, dtype=np.float32)
-            lut_a = np.clip(lut_256 + s * (a_mean + np.tanh((lut_256 - a_mean) / 16.0) * 14.5 - lut_256), 0, 255).astype(np.uint8)
-            lut_b = np.clip(lut_256 + s * (b_mean + np.tanh((lut_256 - b_mean) / 18.0) * 16.0 - lut_256), 0, 255).astype(np.uint8)
+            seen = cv2.cvtColor(np.ascontiguousarray(plate[::4, ::4]), cv2.COLOR_BGR2LAB).reshape(-1, 3)[:, 1:]
+            ends = [len(seen) // 500, len(seen) - 1 - len(seen) // 500]
+            luts = []
+            for lo, hi in np.partition(seen, ends, axis=0)[ends].T.astype(np.float32):
+                kept = np.clip(lut_256, lo, hi)
+                knee = kept + 8.0 * np.tanh((lut_256 - kept) / 8.0)
+                luts.append(np.rint(np.clip(lut_256 + s * (knee - lut_256), 0, 255)).astype(np.uint8))
+            lut_a, lut_b = luts
 
             out_lab = cv2.merge([L_out, lut_a[A_u8], lut_b[B_u8]])
             return cv2.cvtColor(out_lab, cv2.COLOR_LAB2BGR)
@@ -352,7 +357,7 @@ class MergerMixin:
             # For each source level, the reference level with the same CDF.
             # ref_cdf is non-decreasing, which is all np.interp requires.
             lut = np.interp(src_cdf, ref_cdf, np.arange(256, dtype=np.float64))
-            matched[:, :, c] = np.clip(lut, 0, 255).astype(np.uint8)[src_c]
+            matched[:, :, c] = np.rint(np.clip(lut, 0, 255)).astype(np.uint8)[src_c]
 
         if s >= 1.0 - _EPS:
             return matched
@@ -495,7 +500,7 @@ class MergerMixin:
         noise = np.empty(face_img.shape[:2], dtype=np.float32)
         cv2.randn(noise, 0.0, float(sigma))
         out = face_img.astype(np.float32) + noise[:, :, np.newaxis]
-        return np.clip(out, 0, 255).astype(np.uint8)
+        return np.rint(np.clip(out, 0, 255)).astype(np.uint8)
 
     def apply_degrade(self, face_img, strength):
         """Bicubic down-and-up, to match a soft or compression-mushed plate.

@@ -103,6 +103,44 @@ def test_only_lasting_bystanders_who_come_near_a_target_are_followed():
     assert ids(shot, BYSTANDER) == [3]
 
 
+def test_the_back_of_a_targets_head_is_no_second_person():
+    """Where a head turns away the finder sees a face in hair or on an ear. Followed as somebody else, its mask was
+    taken for a person in front and cut half of the swap out, long after the face was back."""
+    def clip(away, x=100, **more):
+        return {f: [face(9, x, BEN)] + ([face(1, 100, _interpolated=True)] if more else []) if f in away else
+                [face(1, 100)] for f in range(60)}
+    bindings = {1: (0, ANNA), 9: (None, BEN)}
+
+    def bystanders(faces):
+        return [p.id for shot in sr.people_in_shots(faces, bindings, None, 60) for p, _ in shot.people if p.role == BYSTANDER]
+    assert bystanders(clip(range(20, 30))) == [] == bystanders(clip(range(20, 30), guessed=True))
+    assert bystanders(clip(range(20, 30), x=400)) == [9]                 # somebody else, somewhere else
+    late = {f: x for f, x in clip(range(10, 60)).items() if not 10 <= f < 40}
+    assert bystanders(late) == [9]                                       # the target left long before they came
+    big = clip(range(20, 30))
+    for f in range(20, 30):
+        big[f][0].bbox = np.array([0, 0, 400, 400], np.float32)
+    assert bystanders(big) == []
+    beside = clip(range(20, 30))
+    beside[30] = [face(1, 100), face(9, 160, BEN)]
+    assert bystanders(beside) == [9]                                     # seen together once: two people
+    # seen in the middle of their frames: the ends say nothing
+    around = {f: [face(9, 100, BEN)] for f in range(0, 60, 4) if f != 28} | {28: [face(1, 100)]}
+    assert bystanders(around) == []
+    # somebody who steps right in front of a target who is lost there: the recogniser is sure that this is a face
+    for strength, who in ((10.6, []), (14.8, [9])):
+        front = clip(range(20, 30), guessed=True)
+        front[24][0].embedding = strength * BEN
+        assert bystanders(front) == who
+
+
+def test_a_guessed_sighting_does_not_count_towards_a_lasting_bystander():
+    faces = {f: [face(1, 100)] + ([face(4, 260, BEN, **({"_interpolated": True} if f > 2 else {}))] if f < 9 else [])
+             for f in range(20)}
+    (shot,) = sr.people_in_shots(faces, {1: (0, ANNA), 4: (None, BEN)}, None, 20)
+    assert [p.id for p, _ in shot.people] == [1]
+
+
 def test_with_no_source_at_all_everybody_is_a_target():
     faces = {f: [face(1, 100), face(2, 260, BEN)] for f in range(20)}
     (shot,) = sr.shots_from_tracks(faces, {1: (None, ANNA), 2: (None, BEN)}, None, 20)

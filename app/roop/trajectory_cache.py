@@ -329,8 +329,9 @@ class TrajectoryCache:
                 out.notes[f, ids[track]] = kept
         if self.people == piece.people:
             out.people = self.people
-            out.painted = {**self.painted, **{f: {ids[t]: s for t, s in who.items() if t in ids}
-                                              for f, who in piece.painted.items() if first <= f < end}}
+            out.painted = {f: who for f, who in self.painted.items() if not first <= f < end}
+            out.painted.update({f: {ids[t]: s for t, s in who.items() if t in ids}
+                                for f, who in piece.painted.items() if first <= f < end})
         return out
 
     def cutout(self, row: Any) -> Optional[np.ndarray]:

@@ -35,6 +35,7 @@ import threading
 import cv2
 import numpy as np
 
+from roop.ffmpeg_path import EXACT_COLOURS_IN
 from roop.ffmpeg_writer import FFMPEG_BINARY
 from roop.buffer_pool import get_frame_buffer_pool
 
@@ -347,7 +348,7 @@ class FFmpegVideoReader:
                 # holding half the content at an apparent half frame rate.
                 # passthrough makes the pipe match cv2's decoded-frame numbering,
                 # which is what frame_start / frame_count / seeking assume.
-                *_fps_mode_args(),
+                *_fps_mode_args(), *EXACT_COLOURS_IN,
                 "-f", "rawvideo", "-pix_fmt", self.pix_fmt, "-an", "-sn", "pipe:1"]
         if self.hwaccel == "cuda" and self.pix_fmt == "nv12":
             # Keep the decoded surface on CUDA until the one intentional

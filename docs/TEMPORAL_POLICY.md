@@ -47,8 +47,8 @@ Worked out once per track after the two-way smoother (`track_lock._for_the_rende
   still graded from its own picture. The `idt` colour mode only gets the target side of it.
 - **Restorer on a blurred face** (`enhance_blend.restorer_weight`, setting `continuous_enhancer_attenuation`). Full above 60% of the usual sharpness,
   down to 0.15 at 20%, and at most 0.15 per frame. Its two size limits fade over a range too.
-- **Blur along the movement** (`motion_blur.follow_motion`, setting `velocity_matched_motion_blur`). Only as much as the swap is sharper than the
-  picture. It often does nothing, because a swap made from a blurred crop is already soft.
+- **Blur along the movement** (`motion_blur.follow_motion`, setting `velocity_matched_motion_blur`). The length is measured on
+  the picture: the smear, from none to not quite 3 frames of time, under which the swap looks most like it. It often does nothing, because a swap made from a blurred crop is already soft.
 - **Source photo by head angle** (`pose_source_selector.steady_pose`, setting `source_angle_hysteresis_deg`). The angle follows the head from 6 degrees
   on and holds while less than 65% of the points are seen or the face is less than 60% as sharp as usual.
 - **The preview** uses the places, strengths, cut-outs and the swapped people of the last render of the same clip (`preview_provider.rendered_faces`),

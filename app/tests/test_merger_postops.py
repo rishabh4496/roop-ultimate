@@ -64,7 +64,7 @@ class NeutralIsAFreeNoOp(unittest.TestCase):
                     m.apply_motion_blur(face, ref, 0.0),
                     m.apply_grain_match(face, ref, 0.0),
                     m.apply_degrade(face, 0.0),
-                    m.apply_clarity(face, 0.0)):
+                    m.apply_clarity(face, 0.0, face)):
             np.testing.assert_array_equal(out, face)
 
     def test_one_enabled_knob_wakes_the_chain(self):
@@ -201,7 +201,10 @@ class EveryEntryPointPopulatesTheMergerGlobals(unittest.TestCase):
                               f"anything it launches")
 
 class ClarityIsTheMovedUltraMaxFilter(unittest.TestCase):
-    """`merger_clarity` at 1.0 must reproduce what UltraMax used to apply.
+    """`merger_clarity` at 1.0 must reproduce what UltraMax used to apply to the lightness.
+
+    Its colour half is gone on purpose (stage 6): it squeezed red lips to brown. Colours the picture has too stay now,
+    which `test_enhancer_audit.test_the_finish_keeps_red_lips_and_blue_eyes` pins.
 
     The filter was lifted out of Enhance_UltraMax so every enhancer can have it
     (measured: it was the ENTIRE difference between UltraMax and the CodeFormer
@@ -212,23 +215,20 @@ class ClarityIsTheMovedUltraMaxFilter(unittest.TestCase):
     def _ultramax_original(self, face_img):
         """Enhance_UltraMax._harmonize_face as it stood at 3c530f9."""
         lab = cv2.cvtColor(face_img, cv2.COLOR_BGR2LAB).astype(np.float32)
-        L_chan, A_chan, B_chan = lab[:, :, 0], lab[:, :, 1], lab[:, :, 2]
+        L_chan = lab[:, :, 0]
         blur_L_fine = cv2.GaussianBlur(L_chan, (0, 0), sigmaX=1.0)
         clarity_fine_clamped = np.clip(L_chan - blur_L_fine, -18.0, 18.0)
         lum_midtone = np.clip(np.sin(np.pi * np.clip(L_chan / 255.0, 0.0, 1.0)), 0.0, 1.0)
         lab[:, :, 0] = np.clip(
             L_chan + 0.32 * clarity_fine_clamped * (0.65 + 0.35 * lum_midtone), 0.0, 255.0)
-        a_mean, b_mean = float(A_chan.mean()), float(B_chan.mean())
-        lab[:, :, 1] = a_mean + np.tanh((A_chan - a_mean) / 16.0) * 14.5
-        lab[:, :, 2] = b_mean + np.tanh((B_chan - b_mean) / 18.0) * 16.0
-        return cv2.cvtColor(np.clip(lab, 0.0, 255.0).astype(np.uint8), cv2.COLOR_LAB2BGR)
+        return cv2.cvtColor(np.rint(np.clip(lab, 0.0, 255.0)).astype(np.uint8), cv2.COLOR_LAB2BGR)
 
     def test_strength_one_matches_the_original_implementation(self):
         m = _Merger()
         for seed in (1, 2, 3):
             face = _crop(seed, size=128)
             np.testing.assert_array_equal(
-                m.apply_clarity(face, 1.0), self._ultramax_original(face),
+                m.apply_clarity(face, 1.0, face), self._ultramax_original(face),
                 "merger_clarity 1.0 no longer reproduces the filter it replaced")
 
     def test_it_actually_sharpens_luminance(self):
@@ -236,7 +236,7 @@ class ClarityIsTheMovedUltraMaxFilter(unittest.TestCase):
         m, face = _Merger(), _crop(4, size=128)
         before = cv2.Laplacian(cv2.cvtColor(face, cv2.COLOR_BGR2LAB)[:, :, 0].astype(np.float32),
                                cv2.CV_32F).var()
-        after = cv2.Laplacian(cv2.cvtColor(m.apply_clarity(face, 1.0), cv2.COLOR_BGR2LAB)[:, :, 0]
+        after = cv2.Laplacian(cv2.cvtColor(m.apply_clarity(face, 1.0, face), cv2.COLOR_BGR2LAB)[:, :, 0]
                               .astype(np.float32), cv2.CV_32F).var()
         self.assertGreater(after, before * 1.05)
 
@@ -247,17 +247,18 @@ class ClarityIsTheMovedUltraMaxFilter(unittest.TestCase):
         neon = np.zeros((64, 64, 3), np.uint8)
         neon[:, :, 1], neon[:, :, 2] = 120, 255      # hot orange/red
         neon[::2, ::2, 2] = 180                      # some spread to compress
-        out = m.apply_clarity(neon, 1.0)
+        out = m.apply_clarity(neon, 1.0, np.full((64, 64, 3), (96, 122, 178), np.uint8))
         lab_in = cv2.cvtColor(neon, cv2.COLOR_BGR2LAB).astype(np.float32)
         lab_out = cv2.cvtColor(out, cv2.COLOR_BGR2LAB).astype(np.float32)
-        self.assertLessEqual(lab_out[:, :, 2].std(), lab_in[:, :, 2].std() + 1e-6)
+        for channel in (1, 2):                       # over-saturated against a plate of plain skin
+            self.assertLess(lab_out[:, :, channel].mean(), lab_in[:, :, channel].mean() - 5)
         self.assertTrue(np.isfinite(lab_out).all())
 
     def test_partial_strength_lands_between(self):
         """0.5 must be a real interpolation, not a second full application."""
         m, face = _Merger(), _crop(5, size=128)
-        half = m.apply_clarity(face, 0.5).astype(np.float32)
-        full = m.apply_clarity(face, 1.0).astype(np.float32)
+        half = m.apply_clarity(face, 0.5, face).astype(np.float32)
+        full = m.apply_clarity(face, 1.0, face).astype(np.float32)
         base = face.astype(np.float32)
         self.assertLess(np.abs(half - base).mean(), np.abs(full - base).mean())
 

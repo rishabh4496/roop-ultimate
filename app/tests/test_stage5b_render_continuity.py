@@ -75,7 +75,8 @@ def test_a_person_in_front_is_cut_out_without_one_flip_in_thirty_frames():
     for f in range(30):
         faces[f][1]["_swapped"] = False
         row = paint(faces, f)[170, :, 0]
-        assert (row[edge[f]:440] == 50).all() and (row[150:edge[f] - 4] == 200).all()
+        assert (row[edge[f]:440] == 50).all() and (row[150:edge[f] - 6] == 200).all()    # two cells of border
+        assert (np.diff(row[150:edge[f] + 1].astype(int)) <= 0).all()                    # and one soft step
 
 
 def test_the_order_holds_through_a_tie_and_through_single_wrong_frames():
@@ -419,7 +420,7 @@ def test_each_protection_can_be_turned_off(monkeypatch, key):
 
 
 # ── the paste ────────────────────────────────────────────────────────────────────────────────────────
-def pasted(target_face, blend_ratio=1.0, gate=None):
+def pasted(target_face, blend_ratio=1.0, gate=None, smear=0.0):
     import threading
     from types import SimpleNamespace
     from roop import procmgr_masking as pm
@@ -432,6 +433,10 @@ def pasted(target_face, blend_ratio=1.0, gate=None):
     fake = np.repeat(np.uint8(128 + 60 * ((x // 32 + y // 32) % 2))[..., None], 3, 2)
     restored = np.repeat(np.uint8(60 + 60 * ((x // 32 + y // 32) % 2))[..., None], 3, 2)
     frame = np.full((480, 640, 3), 110, np.uint8)
+    if smear:                                                    # the camera saw the same pattern in motion
+        from roop.motion_blur import line_blur
+        frame = line_blur(np.repeat(np.float32(80 + 60 * ((x // 14 + y // 14) % 2))[:480, :, None], 3, 2), smear, 0.0)
+        frame = np.pad(frame, ((0, 0), (0, 128), (0, 0)), mode="edge").astype(np.uint8)
     s = 512 * 0.8 / 230.0
     M = np.array([[s, 0, 256 - s * 320], [0, s, 256 - s * 240]], np.float32)
     a = np.linspace(0, 2 * np.pi, 106, endpoint=False)
@@ -445,8 +450,8 @@ def test_the_paste_fades_the_restorer_and_blurs_along_the_movement():
     base = {"bbox": np.array([215, 115, 425, 365], np.float32)}
     clear, smeared = pasted(base), pasted({**base, "_sharpness": 0.2})
     assert smeared.mean() - clear.mean() == pytest.approx(0.85 * 68, abs=3)         # 15 % of the restorer is left
-    moved = pasted({**base, "_sharpness": 0.3, "_velocity": (24.0, 0.0)})
-    still = pasted({**base, "_sharpness": 0.3})
+    moved = pasted({**base, "_sharpness": 0.3, "_velocity": (24.0, 0.0)}, smear=12.0)
+    still = pasted({**base, "_sharpness": 0.3}, smear=12.0)
     across, along = (lambda p: np.abs(np.diff(p, axis=0)).max()), (lambda p: np.abs(np.diff(p, axis=1)).max())
     assert along(moved) < 0.4 * along(still) and across(moved) > 0.8 * across(still)
     # a face just above the size limit gets a part of the restorer, one well above it all of it
@@ -474,7 +479,8 @@ def test_the_cut_out_lands_on_the_same_place_in_the_crop():
     front = fc.over_crop(faces[0][0], M, 100)
     want = np.zeros((100, 100), np.uint8)
     want[10:, 50:] = 255
-    assert front.shape == (100, 100) and np.mean(front != want) < 0.03
+    assert front.shape == (100, 100)
+    assert np.mean(front[10:] != want[10:]) < 0.03      # the rows above are in nobody's mask: test_foreground_cutout has the hair
     assert fc.over_crop(face(1, BOX_A, ANNA), M, 100) is None
 
 

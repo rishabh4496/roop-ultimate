@@ -379,7 +379,7 @@ TRUST_VISIBILITY = (0.45, 0.80)
 # Disagreement with the head, in eye distances, over which a tracked point stops counting. Eyes and nose are bone;
 # a mouth corner may really be that far off.
 TRUST_RIGID, TRUST_MOUTH = (0.08, 0.20), (0.35, 0.60)
-_KPS_POINTS = ((0, 1), (3, 4), (16,), (19,), (20,))      # the tracked points behind each of the five
+KPS_POINTS = ((0, 1), (3, 4), (16,), (19,), (20,))      # the tracked points behind each of the five
 
 
 def _generic_head() -> np.ndarray:
@@ -521,7 +521,7 @@ def solve_visibility_weighted_similarity(points: np.ndarray, visibility: np.ndar
     agrees[19:] = 1.0 - _ramp(apart[19:], *TRUST_MOUTH)
     trust = _ramp(vis, *TRUST_VISIBILITY) * agrees
     kps = project_head(params, head.kps)
-    for i, group in enumerate(_KPS_POINTS):
+    for i, group in enumerate(KPS_POINTS):
         kps[i] += np.mean([trust[j] * off[j] for j in group], axis=0)
     return head_solve(params, kps, trust, image_size)
 

@@ -104,7 +104,7 @@ _ENHANCER_INPUT = {
     'GPEN 256': ('enhancer:gpen', 256),
     'GPEN 256 Pro': ('enhancer:gpen', 256),
     'GPEN 256 Ultra': ('enhancer:gpen', 256),
-    'GPEN Realistic': ('enhancer:gpen', 256),
+    'GPEN Realistic': ('enhancer:gpen', 512),
     'DMDNet': ('enhancer:dmdnet', 512),
 }
 _GPEN_SIZED = {'GPEN 1024': 1024, 'GPEN 2048': 2048}

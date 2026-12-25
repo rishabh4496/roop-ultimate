@@ -26,6 +26,8 @@ from roop.stage2_plan import _field
 
 HIDDEN = va.TRUST_VISIBILITY[0]
 CARRY, CARRY_FADE = 15, 5    # frames a head movement is carried on without a solve, the last ones fading out
+FEW, WIDE, AGREE = 3, 0.5, 0.08      # points that hold a face, how far apart, how well they fit (eye distances)
+FITS, SLIPS, SIDE = 0.05, 0.10, 45.0     # mean miss of the points in eye distances, and the yaw from which it counts
 SLOWER = 0.8                 # of the movement is kept per carried frame
 _INDEX = list(va.POINT_106)
 
@@ -35,6 +37,7 @@ class Job(NamedTuple):
     stretches: List[hs.Stretch]
     others: Mapping[int, List[np.ndarray]] = {}      # per frame, the middle of everybody else's five points
     person: Any = None
+    overlap: Mapping[int, float] = {}    # per frame, the share of the face that lies inside another one
 
 
 @dataclass
@@ -76,7 +79,7 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
             if found:
                 others = {f: [np.mean(_field(x, "kps"), axis=0) for x in faces_by_frame[f]
                               if x is not face and _field(x, "kps") is not None] for f, face in seen.items()}
-                jobs.append(Job(seen, found, others, person.id))
+                jobs.append(Job(seen, found, others, person.id, overlap))
     return jobs
 
 
@@ -184,6 +187,8 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
         if s is not None:
             solves[f], last = (s, 1.0), s
     _carry(solves, lo, hi, head)
+    _keep_places(solves, head)
+    _hold_on(solves, points, vis, stretch.first, lo, hi, head)
     start = {f: va.solve_visibility_weighted_similarity(seeds[f], np.ones(24), head) for f in anchors}
     start = {f: s for f, s in start.items() if s is not None}
     if not start:
@@ -206,6 +211,10 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
             if (np.linalg.norm(middle - (boxes[f][:2] + boxes[f][2:]) / 2) > width
                     or any(np.linalg.norm(middle - x) < own for x in job.others.get(f, ()))):
                 reason = "on another face"
+            elif job.overlap.get(f, 0.0) <= hs.MAX_OVERLAP:
+                i = f - stretch.first
+                strength *= _fits(seen[f], solved, points[i], visible[i], head)
+                reason = None if strength > 0 else "points do not fit"
         if reason is not None:
             report.kept += is_hard
             report.reasons[reason] += int(is_hard)
@@ -217,6 +226,23 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
                                          f, seen, start)))
     report.reasons += Counter()                  # drops the zero entries
     return out
+
+
+def _fits(face: Any, solved: va.HeadSolve, points: np.ndarray, visible: np.ndarray,
+          head: va.FaceHead) -> float:
+    """How far to believe the solved place of a head seen from the side, 0 to 1. The few points left there slide over the
+    cheek, no turn of the head fits them all, and the best one looks too much to the front. The finder is right then.
+    shortcut: a hand over a profile, or a smeared one, goes to the finder too if the points do not fit."""
+    from roop.face_util import solve_pose_5pt
+    pose, score = solve_pose_5pt(_field(face, "kps")), _field(face, "det_score")
+    if (pose is None or abs(pose[0]) < SIDE or not (1.0 if score is None else score) >= hs.MIN_CONFIDENCE
+            or _field(face, "_interpolated") or _field(face, "_coasted")):
+        return 1.0
+    if not visible.any():
+        return 0.0
+    miss = np.linalg.norm(va.project_head(solved.params, head.points) - points, axis=1)[visible].mean()
+    eyes = np.linalg.norm(head.kps[1] - head.kps[0]) * np.exp(solved.params[3])
+    return float(np.interp(miss / eyes, (FITS, SLIPS), (1.0, 0.0)))
 
 
 def _turn(before: np.ndarray, after: np.ndarray) -> np.ndarray:
@@ -260,6 +286,61 @@ def _carry(solves: Dict[int, Tuple[va.HeadSolve, float]], lo: int, hi: int, head
     # strengths below 1 mark carried frames, so that no gap is carried on from a carried frame
 
 
+def _keep_places(solves: Dict[int, Tuple[va.HeadSolve, float]], head: va.FaceHead) -> None:
+    """A face is never quite the 3D head: a point that is seen sits a little beside its place on it. One that hides for
+    a moment keeps what it had before and after, else an eye corner that comes and goes tilts the whole face."""
+    frames = np.array(sorted(solves))
+    size = np.exp([solves[f][0].params[3] for f in frames])[:, None]
+    kps = np.array([solves[f][0].kps for f in frames])
+    beside = (kps - [va.project_head(solves[f][0].params, head.kps) for f in frames]) / size[..., None]
+    trust = np.array([[solves[f][0].trust[list(group)].mean() for group in va.KPS_POINTS] for f in frames])
+    for i in range(5):
+        seen = np.flatnonzero(trust[:, i] >= 0.5)
+        for at in np.flatnonzero(trust[:, i] < 1.0) if len(seen) else ():
+            near = [side[pick] for side, pick in ((seen[seen < at], -1), (seen[seen > at], 0)) if len(side)]
+            away = np.array([abs(frames[k] - frames[at]) for k in near], float)
+            if not near or away.min() > CARRY:
+                continue
+            had = np.array([beside[k, i] / trust[k, i] for k in near]) * np.clip(
+                (CARRY + 1 - away) / (CARRY_FADE + 1), 0.0, 1.0)[:, None]
+            kps[at, i] += (1.0 - trust[at, i]) * size[at] * ((1.0 / away) @ had / (1.0 / away).sum())
+    for f, five in zip(frames, kps):
+        s, strength = solves[f]
+        solves[f] = va.head_solve(s.params, five, s.trust) or s, strength
+
+
+def _hold_on(solves: Dict[int, Tuple[va.HeadSolve, float]], points: np.ndarray, vis: np.ndarray, first: int,
+             lo: int, hi: int, head: va.FaceHead) -> None:
+    """Behind somebody else's head often only the chin and the mouth still show: too few points for the turn of a head,
+    but its place and tilt move with them. So the last whole solve before and the first after that saw them too are
+    carried along."""
+    known = np.array(sorted(f for f, (_, strength) in solves.items() if strength == 1.0), int)
+    clear = (vis >= va.SEEN) & np.isfinite(points).all(2)
+    for f in sorted(set(range(lo, hi + 1)) - set(known.tolist())):
+        fit, ways = known[(clear[known - first] & clear[f - first]).sum(1) >= FEW], []
+        for edge in (*fit[fit < f][-1:].tolist(), *fit[fit > f][:1].tolist()):
+            solve, both = solves[edge][0], np.flatnonzero(clear[f - first] & clear[edge - first])
+            a, b = (points[k - first, both] @ (1, 1j) for k in (edge, f))
+            a0, b0 = a.mean(), b.mean()
+            turn = ((a - a0).conj() * (b - b0)).sum()
+            turn /= max(abs(turn), 1e-9)
+            eyes = np.linalg.norm(solve.kps[1] - solve.kps[0])
+            if np.ptp(a.real) + np.ptp(a.imag) < WIDE * eyes or np.abs(b0 + turn * (a - a0) - b).max() > AGREE * eyes:
+                continue
+            kps, middle = b0 + turn * (solve.kps @ (1, 1j) - a0), b0 + turn * (solve.params[4:6] @ (1, 1j) - a0)
+            params = np.r_[_turned_by(solve.params[:3], np.array([0, 0, np.angle(turn)])), solve.params[3],
+                           middle.real, middle.imag]
+            ways.append((params, np.column_stack([kps.real, kps.imag]), 1.0 / abs(f - edge)))
+        if ways:
+            (p, kps, near), (q, others, far) = ways[0], ways[-1]
+            t = far / (near + far)
+            params = np.r_[_turned_by(p[:3], t * _turn(p[:3], q[:3])), (1.0 - t) * p[3:] + t * q[3:]]
+            trust = va._ramp(vis[f - first], *va.TRUST_VISIBILITY)
+            solve = va.head_solve(params, (1.0 - t) * kps + t * others, trust)
+            if solve is not None:
+                solves[f] = solve, 1.0
+
+
 def _between(start: Mapping[int, Any], f: int, value: Callable[[int], np.ndarray]) -> np.ndarray:
     """`value` of the clear frames before and after `f`, mixed by how near they are."""
     before, after = [a for a in start if a <= f], [a for a in start if a >= f]
@@ -287,7 +368,7 @@ def _values(face: Any, solved: va.HeadSolve, share: float, points: np.ndarray, h
     """The new fields of one face record: today's values moved by `share` towards the solved ones."""
     old = np.asarray(_field(face, "kps"), np.float64)
     kps = (old + share * (solved.kps - old)).astype(np.float32)
-    out: Dict[str, Any] = {"kps": kps, "_points_tracked": True}
+    out: Dict[str, Any] = {"kps": kps, "_points_tracked": float(share)}
     if _field(face, "reuse_flow_warp"):
         out["reuse_flow_warp"] = False           # a covered face is swapped fresh, not copied from the frame before
 

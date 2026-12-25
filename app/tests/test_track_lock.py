@@ -352,3 +352,133 @@ def load_tests(loader, tests, pattern):
     except ImportError:  # discovery started from inside tests/
         from unittest_shim import load_tests_for
     return load_tests_for(globals())
+
+
+def turned_away(score=0.55, **more):
+    """A face goes away after frame 29 and is back from 60 on. On the hair the finder sees something for a few frames."""
+    faces = {f: v for f, v in still(100).items() if f < 30 or f >= 60}
+    hair = five_points([[420.0, 330.0]], 80.0)[0]
+    for f in (30, 31, 32, 33, 58, 59):
+        faces[f] = [record(hair, det_score=score, **more)]
+    return faces
+
+
+def test_something_on_the_hair_beside_a_disappearance_is_not_the_face():
+    """The four frames of the fade were spent on it, where the mask lets nothing through: a hard cut to look at."""
+    faces = turned_away()
+    head = {f: mask_of(f, 1.0) for f in range(100)}                 # the mask of the head is there all along
+    track_lock.apply(faces, BOUND, set(), 100, masks=head)
+    weight = {f: faces[f][0].get("swap_weight", 1.0) for f in faces}
+    assert all(weight[f] == 0.0 for f in (30, 31, 32, 33, 58, 59))
+    assert weight[25] == 1.0 > weight[26] > weight[27] > weight[28] > weight[29] > 0.0       # out on the last real frames
+    assert 0.0 < weight[60] < weight[61] < weight[62] < weight[63] < weight[64] == 1.0
+
+
+def test_a_clearly_seen_face_that_jumps_before_it_leaves_stays_swapped():
+    faces = turned_away(score=0.9)
+    track_lock.apply(faces, BOUND, set(), 100)
+    assert faces[30][0].get("swap_weight", 1.0) > 0.9 > faces[33][0]["swap_weight"] > 0.0      # and fades out there
+
+
+def test_a_weak_face_that_stays_or_does_not_jump_is_the_face():
+    faces = still(40)
+    for f in range(30, 40):
+        faces[f][0]["det_score"] = 0.55                             # weaker, but where it was
+    track_lock.apply(faces, BOUND, set(), 60)
+    assert faces[35][0].get("swap_weight", 1.0) == 1.0
+    faces = {f: v for f, v in still(100).items() if f < 30}
+    faces.update({f: [record(five_points([[420.0, 330.0]], 80.0)[0], det_score=0.55)] for f in range(30, 60)})
+    track_lock.apply(faces, BOUND, set(), 100)
+    assert faces[40][0].get("swap_weight", 1.0) == 1.0              # half a second there: it did move
+
+
+def test_a_blurred_face_that_rushes_in_is_swapped_at_once():
+    """Weak and jumping, but upright: only what lies on its side is taken for hair."""
+    faces = {f: v for f, v in still(100).items() if f >= 34}
+    for f in range(30, 34):
+        faces[f] = [record(five_points([[60.0 * (f - 30), 240.0]], 5.0)[0], det_score=0.55)]
+    track_lock.apply(faces, BOUND, set(), 100, stalls=(31, 32, 33, 34))
+    assert [f for f in range(30, 40) if faces[f][0].get("swap_weight", 1.0) == 1.0] == [34, 35, 36, 37, 38, 39]
+
+
+@pytest.mark.parametrize("hole", [2, 3, 4, 8])
+def test_a_short_hole_does_not_weaken_the_frames_beside_it(hole):
+    faces = {f: v for f, v in still(100).items() if not 40 <= f < 40 + hole}
+    track_lock.apply(faces, BOUND, set(), 100, masks={f: mask_of(f, 1.0) for f in range(100)})
+    assert all(faces[f][0].get("swap_weight", 1.0) == 1.0 for f in faces)
+
+
+def test_filled_frames_stay_on_without_a_mask_engine():
+    faces = still(100)
+    for f in range(40, 52):
+        faces[f][0]["_interpolated"] = True
+    track_lock.apply(faces, BOUND, set(), 100, mask_engine=False)
+    assert all(faces[f][0].get("swap_weight", 1.0) == 1.0 for f in faces)
+
+
+def test_guessed_frames_between_a_jump_and_a_lone_sighting_stay_where_they_were_guessed():
+    """Without a sighting on their other side the path was drawn on freely, up to outside the picture."""
+    faces = still(60)
+    away = [(700.0 + 6.0 * (f - 30), 500.0 - 9.0 * (f - 30)) for f in range(30, 60)]
+    for f in range(30, 60):
+        faces[f] = [record(five_points([away[f - 30]], 0.0)[0], **({"_interpolated": True} if f < 33 else {}))]
+    raw = {f: faces[f][0][track_lock.RAW][0] for f in faces}
+    track_lock.apply(faces, BOUND, set(), 60, stalls=(30, 34))
+    assert max(np.abs(faces[f][0]["kps"] - raw[f]).max() for f in (30, 31, 32)) < 3.0
+
+
+def turning(n, tid=1, yaw=88.0):
+    """A head that turns to its profile by frame 40; what the finder still reports after that is a cheek or an ear."""
+    from roop.face_util import _project_reference
+    faces = {}
+    for f in range(n):
+        k = _project_reference(min(f / 40.0, 1.0) * yaw, 0.0)
+        faces[f] = [record((k - k.mean(0)) * 150.0 / np.ptp(k) + 300.0, tid=tid, det_score=0.99)]
+    return faces
+
+
+def points_left(n, hidden, few=0.125):
+    return {1: {f: (few if f in hidden else 1.0, few if f in hidden else 0.6) for f in range(n)}}
+
+
+def test_a_head_turned_past_its_profile_fades_out_however_sure_the_finder_is():
+    """99 % sure of a face on an ear, with 3 of 24 points left: the swap was smeared over cheek, ear and neck."""
+    n = 100
+    faces, head = turning(n), {f: mask_of(f, 1.0) for f in range(n)}
+    track_lock.apply(faces, BOUND, set(), n, masks=head, points=points_left(n, range(45, 80)))
+    weight = [faces[f][0].get("swap_weight", 1.0) for f in range(n)]
+    assert max(weight[45:80]) == 0.0
+    assert weight[40] == 1.0 > weight[41] > weight[44] > 0.0 and 0.0 < weight[80] < weight[84] == 1.0
+
+
+@pytest.mark.parametrize("passes", [True, False])
+def test_the_swap_waits_until_enough_of_a_returning_face_is_back(passes):
+    """With 8 of 24 points the swap model still paints an eye on the cheek. A head that stays in profile keeps its swap:
+    it shows as few points, but never fewer than a quarter."""
+    n = 100
+    points = points_left(n, range(45, 60), few=0.125 if passes else 0.33)
+    points[1].update({f: (0.4, 0.33) for f in range(60, 72)})
+    faces = turning(n)
+    track_lock.apply(faces, BOUND, set(), n, masks={f: mask_of(f, 1.0) for f in range(n)}, points=points)
+    weight = [faces[f][0].get("swap_weight", 1.0) for f in range(n)]
+    assert max(weight[45:72]) == 0.0 and weight[76] == 1.0 if passes else min(weight) == 1.0
+
+
+@pytest.mark.parametrize("why", ["a cover from the front", "another person in front", "a short moment",
+                                 "a profile long ago"])
+def test_few_visible_points_alone_do_not_end_a_swap(why):
+    n = 100
+    faces = turning(n, yaw=50.0 if why == "a cover from the front" else 88.0)
+    if why == "another person in front":
+        for f in range(45, 80):
+            faces[f].append(record(faces[f][0][track_lock.RAW][0] + 20.0, tid=2))
+    if why == "a profile long ago":                  # nobody there, then a covered face seen from the front
+        for f in range(41, 80):
+            del faces[f]
+        front = turning(1)[0][0]
+        faces.update({f: [record(front[track_lock.RAW][0], det_score=0.99)] for f in range(65, n)})
+        track_lock.apply(faces, BOUND, set(), n, points=points_left(n, range(65, 80)))
+        assert all(faces[f][0].get("swap_weight", 1.0) == 1.0 for f in range(70, n))
+        return
+    track_lock.apply(faces, BOUND, set(), n, points=points_left(n, range(45, 50 if why == "a short moment" else 80)))
+    assert all(faces[f][0].get("swap_weight", 1.0) == 1.0 for f in range(n))

@@ -57,11 +57,11 @@ export default function PresetStudioModal({
     {
       id: 'cinematic_4k',
       title: 'Cinematic 4K Ultra',
-      desc: 'Maximum fidelity. GPEN 1024 face restore, Real-ESRGAN ×4 second pass, temporal anti-flicker, enhancer and mask stabilisation.',
+      desc: 'Maximum fidelity. GPEN Ultimate face restore, Real-ESRGAN ×4 second pass, temporal anti-flicker, enhancer and mask stabilisation.',
       badge: 'PRO QUALITY',
       color: 'from-amber-500/20 to-orange-500/20 border-amber-500/40 text-amber-300',
       params: {
-        selected_enhancer: 'GPEN 1024',
+        selected_enhancer: 'GPEN Ultimate',
         blend_ratio: 0.85,
         subsample_upscale: '512px',
         upscale_after_swap: true,

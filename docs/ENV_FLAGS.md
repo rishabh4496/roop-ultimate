@@ -1247,6 +1247,9 @@ choices remain independent and unchanged. The selector can choose no enhancer
 for a high-quality face, a light path for dark/low-quality input, a stronger
 path for moderate quality, or hold/omit during unstable, occluded, very-dark,
 or extreme-angle frames. It never sequentially runs the candidate set.
+The last 15 faces of a person decide together, so one odd frame does not switch
+the restorer. The head angle comes from the five face points; from about 75
+degrees on no restorer is used.
 
 | Setting | Default | Meaning |
 |---|---:|---|

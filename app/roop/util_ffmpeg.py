@@ -7,7 +7,7 @@ import re
 import subprocess
 import roop.globals
 import roop.utilities as util
-from roop.ffmpeg_path import (NVENC_PRESET_DEFAULT, NVENC_PRESETS,
+from roop.ffmpeg_path import (EXACT_COLOURS, NVENC_PRESET_DEFAULT, NVENC_PRESETS,
                               ffmpeg_binary, frame_rate_arg)
 from roop.env import env_bool, env_str
 
@@ -705,7 +705,7 @@ def apply_media_transforms_webp(input_path: str, output_path: str,
         '-vf', vf,
         '-c:v', 'libx264',
         *_rate_control('libx264', quality),
-        '-pix_fmt', 'yuv420p',
+        *EXACT_COLOURS, '-pix_fmt', 'yuv420p',
         '-movflags', '+faststart',
         output_path,
     ]

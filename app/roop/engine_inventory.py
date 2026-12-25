@@ -44,6 +44,8 @@ _REASONS = {"missing": "not installed", "blocked": "rights not approved", "corru
 
 
 # The files each choice in /api/meta loads, by the setting that selects it. No files = nothing to check.
+# A RETIRED one left the menu; it stays here so that a saved project with it is still told what is missing.
+RETIRED = {"GPEN 1024", "GPEN 2048"}
 _GPEN, _XSEG, _PARSER = "GPEN-BFR-512.onnx", "xseg.onnx", "resnet18.onnx"
 _SAM2 = "sam2.1_hiera_{}.pt"
 CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
@@ -92,7 +94,8 @@ def swap_engines(table: Mapping[str, Mapping[str, Any]] | None = None) -> list[d
 def families() -> dict[str, list[dict[str, Any]]]:
     """The same entries for every other model choice, keyed by its setting; "unknown" = this list cannot tell."""
     known: dict[str, dict[str, Any]] = {}
-    out = {setting: _entries(table, known) for setting, table in CHOICES.items()}
+    out = {setting: _entries({name: files for name, files in table.items() if name not in RETIRED}, known)
+           for setting, table in CHOICES.items()}
     for state, table in (("unavailable", UNLOADABLE), ("unknown", UNCHECKED)):
         for setting, reasons in table.items():
             out.setdefault(setting, []).extend(

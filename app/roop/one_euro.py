@@ -613,6 +613,7 @@ class EnhancerStabilizer:
         for k in ('frames', 'released', 'shifted', 'freq_split'):
             self.release_stats.setdefault(k, 0)
         self.tracks = []   # [{prev(float32 crop), centroid, last_t}]
+        self._last = None  # the track of the latest apply(), for hide()
 
     def summary_line(self):
         st = self.release_stats
@@ -695,6 +696,22 @@ class EnhancerStabilizer:
         m = cv2.resize(np.maximum(m, a), (w, h), interpolation=cv2.INTER_LINEAR)
         return m[:, :, None] if current.ndim == 3 else m
 
+    def hide(self, mask):
+        """`mask` (1 = something is in front of the face) for the crop that apply() just took. The mask is made after
+        that crop, so it counts for the next frame: what was hidden there and looks different now is not a history of
+        this skin. Hair that stays where it is keeps its smoothing."""
+        if self._last is None:
+            return
+        import cv2
+        m = np.asarray(mask, dtype=np.float32)
+        m = m[:, :, 0] if m.ndim == 3 else m
+        self._last['hidden'] = None
+        if m.max() > 0.0:
+            h, w = self._last['prev'].shape[:2]
+            side = max(3, min(h, w) // 32 | 1)               # the soft edge of the hand as well
+            self._last['hidden'] = cv2.dilate(cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR),
+                                              np.ones((side, side), np.uint8))
+
     def warmup_frames(self, eps=0.01):
         """Warm-up for parallel stabilization. `motion_beta` only ever RAISES the
         cutoff (faster convergence), so a still face — cutoff = base_cutoff — is
@@ -704,15 +721,27 @@ class EnhancerStabilizer:
 
     def reset(self):
         self.tracks = []
+        self._last = None
         if self._freq is not None:
             self._freq.reset()
 
+    def _forget(self, t):
+        """Drop the faces last seen too long before `t`, also when this frame's face is a new one."""
+        gone = [x for x in self.tracks if (t - x['last_t']) > self.max_missing]
+        if gone:
+            self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
+            for x in gone if self._freq is not None else ():
+                if 'fs_key' in x:
+                    self._freq.reset(x['fs_key'])        # its low-band state goes with it
+
     def apply(self, crop, kps, t, track_id=None):
+        self._last = None
         if crop is None:
             return crop
         kps = np.asarray(kps, dtype=np.float32)
         if kps.shape != (5, 2):
             return crop
+        self._forget(t)
         centroid = kps.mean(axis=0)
         size = max(float(np.ptp(kps[:, 0])), float(np.ptp(kps[:, 1])), 1.0)
 
@@ -758,6 +787,13 @@ class EnhancerStabilizer:
             self.release_stats['frames'] += 1
             previous = tr['prev']
             a_map = self._release(current, previous, a)
+            hidden = tr.pop('hidden', None)
+            if hidden is not None:
+                # 13 of 255 is more than an enhancer shimmers; a finger or the gap beside it is far above 26
+                other = np.abs(current - previous)
+                other = other.max(axis=2) if current.ndim == 3 else other
+                hidden = hidden * np.clip(other / 13.0 - 1.0, 0.0, 1.0)
+                a_map = np.maximum(a_map, hidden[:, :, None] if current.ndim == 3 else hidden)
             if self._freq is not None and 'fs_key' in tr:
                 out = self._freq_blend(current, tr, a, a_map)
             else:
@@ -765,16 +801,7 @@ class EnhancerStabilizer:
             tr['prev'] = out
             tr['centroid'] = centroid
             tr['last_t'] = t
-            if self._freq is None:
-                self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
-            else:
-                kept = []
-                for x in self.tracks:
-                    if (t - x['last_t']) <= self.max_missing:
-                        kept.append(x)
-                    elif 'fs_key' in x:
-                        self._freq.reset(x['fs_key'])    # its low-band state goes with it
-                self.tracks = kept
+            self._last = tr
             return np.clip(out, 0, 255).astype(np.uint8)
         # new / unmatched track — pass through and seed.
         seed = {'prev': crop.astype(np.float32), 'centroid': centroid, 'last_t': t,
@@ -789,6 +816,7 @@ class EnhancerStabilizer:
             self._freq.update_numpy(seed['prev'], seed['fs_key'],
                                     wobble_backoff=0.0, max_value=255.0)
         self.tracks.append(seed)
+        self._last = seed
         return crop
 
 
@@ -928,6 +956,7 @@ class MaskStabilizer(EnhancerStabilizer):
         if kps.shape != (5, 2):
             return mask
         self.expire(t)
+        self._forget(t)
         face_key = track_id[1] if isinstance(track_id, tuple) else track_id
         guide_key = (id(guide), face_key) if face_key is not None else None
         if self.confidence_flow and guide_key is not None:
@@ -1049,7 +1078,6 @@ class MaskStabilizer(EnhancerStabilizer):
             tr['gray'] = gray
             tr['centroid'] = centroid
             tr['last_t'] = t
-            self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
             return np.clip(keep_solid(out, current), 0.0, 1.0).astype(np.float32)
         self.tracks.append({'prev': mask.astype(np.float32), 'centroid': centroid,
                             'last_t': t, 'gray': gray,

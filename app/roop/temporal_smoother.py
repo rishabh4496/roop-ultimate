@@ -676,6 +676,12 @@ class BidirectionalRTSSmoother:
     NOISE = 0.002
     #: Frames to each side the path is looked at for that.
     REACH = 4
+    #: After LONG frames without any measurement the path no longer bends but goes straight to the other side (HELD: how
+    #: firmly). Bent on over 40 frames, the box of a face going behind somebody got a height below zero.
+    LONG, HELD = 12, 1e-3
+    #: Between two better frames a weight below this says nothing about how a head is turned (0.1 of the sharpness, 10 % of
+    #: the eye distance off). All frames of one smear are wrong the same way, so together they still pulled it.
+    LEAST = 0.008
 
     @staticmethod
     def solve(z, weight, q):
@@ -705,10 +711,11 @@ class BidirectionalRTSSmoother:
         return self.FOLLOW + self.BEND * np.interp(np.arange(len(use)), at, np.maximum(near - 1.0, 0.0))
 
     def smooth(self, frames, kps, quality=None, pose=None, cuts=(), template=None, sar=1.0,
-               dense=None):
+               dense=None, look=None):
         """`frames` ascending; `kps` (N, 5, 2) and `pose` (N, 3) in degrees with NaN where nothing was measured;
         `quality` 0..1 per frame (`frame_quality`); a frame in `cuts` starts a new run.
-        `dense` (N, K, 2): more points of the face, smoothed where they sit in the crop and so moved with it."""
+        `dense` (N, K, 2): more points of the face, smoothed where they sit in the crop and so moved with it.
+        `look`: a quality of its own for how the head is turned (`pose`, `dense` and the shape of the five points)."""
         from roop.trajectory_cache import similarity_matrices, template_points
         frames = np.asarray(frames, int)
         N = len(frames)
@@ -733,8 +740,12 @@ class BidirectionalRTSSmoother:
             told = np.isfinite(angles).all(1) & known
             angles[told] = np.unwrap(angles[told], axis=0, period=360.0)
             angles[~told] = 0.0
-        weight = np.where(known, 1.0 if quality is None else
-                          np.minimum(np.asarray(quality, np.float64) / self.TRUST_FULL, 1.0) ** self.TRUST_POWER, 0.0)
+
+        def trusted(quality):
+            return np.where(known, 1.0 if quality is None else
+                            np.minimum(np.asarray(quality, np.float64) / self.TRUST_FULL, 1.0) ** self.TRUST_POWER, 0.0)
+        weight = trusted(quality)
+        looked = weight if look is None else trusted(look)
 
         # one row per frame of the video, also for those not asked for; three more so that a short track has a system
         at = frames - frames[0]
@@ -753,9 +764,18 @@ class BidirectionalRTSSmoother:
         q = self.follow(grid(points.reshape(N, 10)), w, crossed, grid(size) / np.ptp(template))
         q[crossed] = np.inf
 
-        def solved(z, w):
+        def solved(z, w, least=self.LEAST):
             """(values, change per frame, was this run measured at all) at the frames asked for"""
-            x = self.solve(grid(z), w, q)
+            z, w = grid(z), w.copy()
+            seen = np.flatnonzero(w >= least)
+            gaps = [(a, b) for a, b in zip(seen[:-1], seen[1:]) if run[a] == run[b]]
+            for a, b in gaps:
+                w[a + 1:b] = 0.0
+            x, gaps = self.solve(z, w, q), [(a, b) for a, b in gaps if b - a > self.LONG]
+            for a, b in gaps:
+                z[a + 1:b], w[a + 1:b] = np.linspace(x[a], x[b], b - a + 1)[1:-1], self.HELD
+            if gaps:
+                x = self.solve(z, w, q)
             step = np.zeros_like(x)
             same = (run[1:] == run[:-1])[:, None]
             step[1:] += np.diff(x, axis=0) * same
@@ -763,11 +783,10 @@ class BidirectionalRTSSmoother:
             step /= np.maximum(np.r_[0, same[:, 0]] + np.r_[same[:, 0], 0], 1)[:, None]
             return x[at], step[at], (np.bincount(run, w)[run] > 0)[at]
 
-        x, v, measured = solved(np.column_stack([points.mean(1), -np.log(size), a / size, -b / size,
-                                                 shape.reshape(N, 10)]), w)
-        shape, x, v = x[:, 5:].reshape(N, 5, 2), x[:, :5], v[:, :5]
+        x, v, measured = solved(np.column_stack([points.mean(1), -np.log(size), a / size, -b / size]), w, self.HELD)
+        shape = solved(shape.reshape(N, 10), grid(looked))[0].reshape(N, 5, 2)
         x[:, 3:] /= np.maximum(np.hypot(x[:, 3], x[:, 4]), 1e-9)[:, None]
-        angles, turning, seen = solved(angles, grid(weight * told))
+        angles, turning, seen = solved(angles, grid(looked * told))
         angles = (angles + 180.0) % 360.0 - 180.0
         angles[~seen], turning[~seen] = np.nan, np.nan
 
@@ -784,10 +803,15 @@ class BidirectionalRTSSmoother:
             rest = np.array(dense, np.float64)
             rest[..., 0] *= sar
             rest = in_crop(rest)
-            whole = np.isfinite(rest).all((1, 2))
-            rest[~whole] = 0.0
-            rest, _, ever = solved(rest.reshape(N, -1), grid(weight * whole))
-            dense = in_frame(rest.reshape(N, -1, 2))
+            there = np.isfinite(rest).all(2)
+            rest[~there] = 0.0
+            ever = np.zeros_like(there)
+            for frames_of in np.unique(there, axis=1).T:             # points that were measured on the same frames
+                k = (there == frames_of[:, None]).all(0)
+                some, _, ever[:, k] = (x if i < 2 else x[:, None] for i, x in enumerate(
+                    solved(rest[:, k].reshape(N, -1), grid(looked * frames_of))))
+                rest[:, k] = some.reshape(N, -1, 2)
+            dense = in_frame(rest)
             dense[~ever] = np.nan
         matrices = similarity_matrices(out, template, sar)
         state = np.column_stack([x, angles, v, turning])

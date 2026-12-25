@@ -61,8 +61,6 @@ ENHANCERS = [
     "GPEN 256 Pro",
     "GPEN Realistic",
     "GPEN",
-    "GPEN 1024",
-    "GPEN 2048",
     "GPEN Ultimate",
     "UltraMax",
     "Restoreformer++",

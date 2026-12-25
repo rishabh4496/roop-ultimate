@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import roop.globals                                              # noqa: E402
 from roop.face_util import estimate_norm, _project_reference     # noqa: E402
-from roop.procmgr_masking import _edge_blur_kernel, OCCLUDER_EDGE_PX  # noqa: E402
+from roop.procmgr_masking import _edge_blur_kernel, _without_specks, OCCLUDER_EDGE_PX  # noqa: E402
 
 # Mask engines in this family run at a fixed 256, whatever the crop size.
 MASK_SHAPE = (256, 256)
@@ -140,6 +140,33 @@ class TestItCannotCrash(unittest.TestCase):
         M = estimate_norm(face_kps(900), 256)
         crop_per_frame = math.sqrt(abs(M[0, 0] * M[1, 1] - M[0, 1] * M[1, 0]))
         self.assertGreater(5.0 / crop_per_frame, 20.0)
+
+
+class SpecksTest(unittest.TestCase):
+    """A bright lip corner read as an object let 0.6 % of the original face show through the swap for 14 frames."""
+
+    def setUp(self):
+        self.mask = np.ones(MASK_SHAPE, np.float32)
+        self.mask[30:230, 40:216] = 0                   # the face: 35200 pixels
+
+    def closed(self, rows, cols):
+        self.mask[rows, cols] = 1
+        return not _without_specks(self.mask)[rows, cols].any()
+
+    def test_a_small_spot_inside_the_face_is_closed(self):
+        self.assertTrue(self.closed(slice(184, 200), slice(92, 113)))
+
+    def test_an_object_that_reaches_the_face_from_outside_stays(self):
+        self.assertFalse(self.closed(slice(184, 200), slice(35, 50)))
+
+    def test_a_thin_piece_of_a_strand_or_a_glasses_frame_stays(self):
+        self.assertFalse(self.closed(slice(80, 83), slice(100, 160)))
+
+    def test_a_spot_the_size_of_an_object_stays(self):
+        self.assertFalse(self.closed(slice(150, 171), slice(90, 111)))
+
+    def test_nothing_else_changes(self):
+        self.assertIs(_without_specks(self.mask), self.mask)
 
 
 if __name__ == '__main__':

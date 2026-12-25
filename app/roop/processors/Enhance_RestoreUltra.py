@@ -68,6 +68,7 @@ class Enhance_RestoreUltra(Enhance_RestoreFormerPPlus):
     # Mandatory, not opt-in: the eye stage is keyed to the FFHQ template's own
     # eye coordinates. See the module docstring.
     force_align = True
+    paints_own_colour = False                      # its identity guard keeps the swap's colours
     # FFHQ-trained — see Enhance_CodeFormer.model_template.
     model_template = 'ffhq_512'
     # A DISTINCT lock and session from Enhance_RestoreFormerPPlus's. Both are

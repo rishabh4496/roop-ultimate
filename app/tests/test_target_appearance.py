@@ -31,7 +31,7 @@ class _Merger(MergerMixin):
         self.seen.append(("sharpen", float(strength)))
         return image
 
-    def apply_clarity(self, image, strength):
+    def apply_clarity(self, image, strength, plate):
         self.seen.append(("clarity", float(strength)))
         return image
 

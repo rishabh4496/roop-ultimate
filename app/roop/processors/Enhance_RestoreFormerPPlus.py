@@ -40,6 +40,8 @@ class Enhance_RestoreFormerPPlus():
     # stage skip the lock, so this class's HOST work stops serialising
     # against every other worker thread. See enhance_common.exclusive.
     self_excluding = True
+    # Its network paints its own eye and lid colours: ProcessMgr puts the swap's back.
+    paints_own_colour = True
     type = 'enhance'
     # FFHQ-trained — see Enhance_CodeFormer.model_template.
     model_template = 'ffhq_512'
@@ -163,11 +165,16 @@ class Enhance_RestoreFormerPPlus():
             if session_pool.pooling_enabled():
                 n = session_pool.pool_size(
                     model_key='enhancer:restoreformer', input_shape=(1, 3, 512, 512))
-                extras = [_build(i) for i in range(n - 1)]
-                primary = (self.model_restoreformerpplus, self.io_binding)
-                self.pool = session_pool.SessionPool(
-                    lambda i, _e=([primary] + extras): _e[i], n,
-                    model_key='enhancer:restoreformer', input_shape=(1, 3, 512, 512))
+                try:
+                    extras = [_build(i) for i in range(n - 1)]
+                    primary = (self.model_restoreformerpplus, self.io_binding)
+                    self.pool = session_pool.SessionPool(
+                        lambda i, _e=([primary] + extras): _e[i], n,
+                        model_key='enhancer:restoreformer', input_shape=(1, 3, 512, 512))
+                except Exception as e:
+                    self.pool = None
+                    print(f"[RestoreFormer++] multi-context pool unavailable ({e}); "
+                          f"falling back to one session behind the lock")
 
             try:
                 from roop.model_lifecycle import register_model_lifecycle, format_shape_from_session
@@ -244,8 +251,8 @@ class Enhance_RestoreFormerPPlus():
                         out = slot.run(sess, iob, self.model_inputs[0].name, sess.get_outputs()[0].name,
                                        dev, output_is_static=True)
                 finite = torch.isfinite(out).all()
-                # postprocess_model_output: RGB CHW -> BGR HWC, (x + 1) * 127.5, clip, truncating cast.
-                res = ((out[0].flip(0).permute(1, 2, 0) + 1.0) * 127.5).clamp_(0.0, 255.0).to(torch.uint8)
+                # postprocess_model_output: RGB CHW -> BGR HWC, (x + 1) * 127.5, clip, round.
+                res = ((out[0].flip(0).permute(1, 2, 0) + 1.0) * 127.5).clamp_(0.0, 255.0).round_().to(torch.uint8)
                 collapsed = looks_collapsed_tensor(res, src_t)
                 flags = torch.stack([finite, collapsed]).cpu()
                 if not bool(flags[0]):

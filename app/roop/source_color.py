@@ -57,7 +57,11 @@ class ColorPlan:
         FFmpeg 8.1 drops ``-color_primaries`` / ``-color_trc`` given as output options (the file comes out ``unknown``;
         see hdr_pipeline.HdrVideoWriter.command): only frame properties reach the encoder, so ``setparams`` sets all four.
         """
-        return (f"scale=out_color_matrix={self.scale_matrix}:out_range={self.range},"
+        # Straight to 8 bits, ffmpeg cuts the decimals of a full-range picture's colours off: up to 0.85 levels. So 12 bits first,
+        # then 4095 -> 255 and rounded (dropping four bits alone would divide by 16, not by 16.06).
+        finer = ("format=yuv420p12le,lutyuv=y=val*4080/4095+0.5:u=(val-2048)*4080/4095+2048.5:v=(val-2048)*4080/4095+2048.5,"
+                 "scale=sws_dither=none," if self.range == "pc" and self.bit_depth == 8 else "")
+        return (f"scale=out_color_matrix={self.scale_matrix}:out_range={self.range},{finer}"
                 f"setparams=colorspace={self.matrix}:color_primaries={self.primaries}:color_trc={self.transfer}:range={self.range}")
 
     def tag_args(self) -> List[str]:

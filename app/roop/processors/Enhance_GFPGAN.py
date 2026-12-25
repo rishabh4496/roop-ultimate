@@ -32,6 +32,8 @@ class Enhance_GFPGAN():
     # stage skip the lock, so this class's HOST work stops serialising
     # against every other worker thread. See enhance_common.exclusive.
     self_excluding = True
+    # Its network paints its own eye and lid colours: ProcessMgr puts the swap's back.
+    paints_own_colour = True
     # Guards the single shared session when there is no pool.
     _session_lock = threading.Lock()
     type = 'enhance'

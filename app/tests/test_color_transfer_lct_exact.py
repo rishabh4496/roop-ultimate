@@ -8,11 +8,11 @@ worker threads), and a second float buffer. The fix keeps every number the same:
 
   * the target's LAB is computed on the strided subset only (BGR->LAB is per pixel);
   * the 3x3 statistics, eigen-decompositions and matrix are untouched;
-  * the float32 transform output is clamped in place and truncated into a reused per-thread buffer,
-    which is exactly `np.clip(x, 0, 255).astype(np.uint8)`.
+  * the float32 transform output is clamped in place and rounded into a reused per-thread buffer,
+    which is exactly `np.rint(np.clip(x, 0, 255)).astype(np.uint8)`.
 
-What is pinned: the output is `np.array_equal` to the reference below (the previous code, verbatim)
-on real-looking crops at every size the pipeline feeds it, on shapes whose flat stride wraps, on a
+What is pinned: the output is `np.array_equal` to the reference below (the previous code)
+but for the rounding at the end, on crops at every size the pipeline feeds it, on shapes whose flat stride wraps, on a
 non-contiguous target, on noise and flat images; results do not depend on buffer reuse across calls
 or threads; and the guard still returns the same decision.
 """
@@ -55,7 +55,7 @@ def reference_lct(source, target):
     offset = t_mean - s_mean @ A.T
     M = np.hstack([A, offset.reshape(3, 1)])
     out_lab = cv2.transform(s_f, M)
-    out_u8 = np.clip(out_lab, 0, 255).astype(np.uint8)
+    out_u8 = np.rint(np.clip(out_lab, 0, 255)).astype(np.uint8)       # rounded since Stage 6: see test_enhancer_audit
     return cv2.cvtColor(out_u8, cv2.COLOR_LAB2BGR)
 
 
