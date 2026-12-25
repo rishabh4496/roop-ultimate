@@ -435,9 +435,27 @@ _FLOW_COAST = os.environ.get('ROOP_FLOW_COAST', '1') != '0'
 # disagreement trigger was measured and rejected (fires on 23-81% of clean s5/s7
 # chains). Do not enable without a trigger that is quiet on clean frames.
 _FLOW_ALIGN = os.environ.get('ROOP_FLOW_ALIGN', '0') == '1'
-# A flow chain is abandoned after this many consecutive missed frames: LK drift
-# compounds, and the Kalman coast (15 frames) takes over beyond it.
-_FLOW_MAX_GAP = int(os.environ.get('ROOP_FLOW_MAX_GAP', '12'))
+# A flow chain is abandoned after this many consecutive missed frames. Explicit
+# ROOP_FLOW_MAX_GAP wins; otherwise the temporal gap setting supplies the cap.
+def _flow_gap_default():
+    try:
+        import roop.globals
+        return max(0, int(getattr(roop.globals, 'occlusion_gap_bridge_max', 45)))
+    except (TypeError, ValueError, OverflowError):
+        return 45
+
+
+def _configured_flow_gap():
+    raw = os.environ.get('ROOP_FLOW_MAX_GAP')
+    if raw is None:
+        raw = os.environ.get('ROOP_TEMPORAL_GAP')
+    try:
+        return max(0, int(raw)) if raw is not None else _flow_gap_default()
+    except (TypeError, ValueError, OverflowError):
+        return _flow_gap_default()
+
+
+_FLOW_MAX_GAP = _configured_flow_gap()
 
 
 # ── Track → source assignment gate ───────────────────────────────────────────

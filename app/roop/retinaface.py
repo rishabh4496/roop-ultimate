@@ -30,7 +30,7 @@ import numpy as np
 import onnxruntime
 import roop.globals
 from roop.utilities import resolve_relative_path, conditional_download
-from roop.nms import nms_keep, bind_instance_nms
+from roop.nms import nms_keep, bind_instance_nms, occlusion_soft_nms_enabled
 from roop.precision_policy import providers_for
 from roop.procmgr_tiling import gather_uint8_blob
 
@@ -289,7 +289,9 @@ class RetinaFace3Output:
         # Shared with SCRFD, yoloface and yunet so one face-vs-duplicate rule
         # governs every engine — see roop/nms.py. offset=1 keeps this lineage's
         # (x2 - x1 + 1) area convention, so the numbers are unchanged.
-        return nms_keep(dets, self.nms_thresh, offset=1.0)
+        soft = occlusion_soft_nms_enabled()
+        return nms_keep(dets, min(self.nms_thresh, 0.2) if soft else self.nms_thresh,
+                        offset=1.0, soft_nms=soft)
 
 
 _MODEL_10G_URL = "https://huggingface.co/facefusion/models-3.0.0/resolve/main/retinaface_10g.onnx"

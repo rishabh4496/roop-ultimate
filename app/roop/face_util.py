@@ -18,7 +18,7 @@ import numpy as np
 from skimage import transform as trans
 from roop.capturer import get_video_frame
 from roop.utilities import resolve_relative_path, conditional_download, get_onnx_session_options
-from roop.nms import bind_instance_nms
+from roop.nms import bind_instance_nms, nms_keep, occlusion_soft_nms_enabled
 from roop import face_contact
 from roop.face_sanity import sanitize_faces
 from roop.precision_policy import providers_for, bundle_member_providers
@@ -1036,6 +1036,19 @@ def _roi_window(frame, bbox, pad_ratio=1.0, min_crop=160):
     return frame[cy1:cy2, cx1:cx2], cx1, cy1
 
 
+def _soft_nms_faces(faces):
+    if not faces or not occlusion_soft_nms_enabled():
+        return faces
+    try:
+        dets = np.asarray([[*np.asarray(_face_value(face, 'bbox'), np.float32).reshape(4),
+                            float(_face_value(face, 'det_score', 0.0) or 0.0)]
+                           for face in faces], dtype=np.float32)
+        keep = nms_keep(dets, 0.2, soft_nms=True)
+        return [faces[index] for index in keep]
+    except (TypeError, ValueError, OverflowError):
+        return faces
+
+
 def get_all_faces_in_roi(frame, bbox, pad_ratio=1.0, min_crop=160, rescue=True,
                          rotation_action=None):
     """Detect faces within a padded crop around `bbox` (a tracked face's
@@ -1049,6 +1062,7 @@ def get_all_faces_in_roi(frame, bbox, pad_ratio=1.0, min_crop=160, rescue=True,
     if not faces:
         faces = (get_all_faces(crop, expected_count=1) if rescue
                  else get_all_faces(crop, rescue=False)) or []
+    faces = _soft_nms_faces(faces)
     for face in faces:
         _offset_face_coords(face, cx1, cy1)
     return faces
@@ -1514,7 +1528,70 @@ def _enrich_detected_faces(frame, faces):
             _refine_kps_from_68(f)
     # Last: everything above can write kps / landmarks / embeddings, and this is the one
     # exit every analyser path shares. See roop/face_sanity.py.
-    return sanitize_faces(faces) if faces else []
+    if not faces:
+        return []
+    faces = sanitize_faces(faces)
+    annotate_landmark_visibility(faces)
+    return faces
+
+
+def annotate_landmark_visibility(faces, predicted_kps=None):
+    """Attach five-point visibility and a bounded occlusion ratio to each face.
+
+    `predicted_kps` is an optional face-aligned kinematic prior. Bbox and yaw
+    checks only reduce confidence; they never alter detector geometry.
+    """
+    faces = list(faces or ())
+    if not faces:
+        return faces
+    predicted_kps = predicted_kps or {}
+    contamination = face_contact.crop_contamination(faces) if len(faces) > 1 else [0.0] * len(faces)
+    boxes = []
+    for face in faces:
+        try:
+            boxes.append(np.asarray(_face_value(face, 'bbox'), dtype=np.float32).reshape(4))
+        except (TypeError, ValueError):
+            boxes.append(None)
+    for index, face in enumerate(faces):
+        try:
+            kps = np.asarray(_face_value(face, 'kps'), dtype=np.float32).reshape(5, 2)
+        except (TypeError, ValueError):
+            continue
+        visibility = np.ones(5, dtype=np.float32)
+        own = boxes[index]
+        if own is not None and np.isfinite(own).all():
+            own_area = max(float((own[2] - own[0]) * (own[3] - own[1])), 1e-6)
+            for other_index, other_box in enumerate(boxes):
+                if other_index == index or other_box is None or not np.isfinite(other_box).all():
+                    continue
+                ix0, iy0 = max(own[0], other_box[0]), max(own[1], other_box[1])
+                ix1, iy1 = min(own[2], other_box[2]), min(own[3], other_box[3])
+                overlap = max(0.0, float(ix1 - ix0)) * max(0.0, float(iy1 - iy0))
+                if overlap / own_area <= 0.01:
+                    continue
+                inside = ((kps[:, 0] >= other_box[0]) & (kps[:, 0] <= other_box[2])
+                          & (kps[:, 1] >= other_box[1]) & (kps[:, 1] <= other_box[3]))
+                visibility[inside] = np.minimum(visibility[inside], 0.15)
+
+        pose = solve_pose_5pt(kps)
+        if pose is not None and abs(float(pose[0])) > 45.0:
+            # The eye and mouth on the turned-away side are the least reliable.
+            far = (0, 3) if float(pose[0]) > 0.0 else (1, 4)
+            visibility[list(far)] = np.minimum(visibility[list(far)], 0.2)
+
+        prior = predicted_kps.get(index) if isinstance(predicted_kps, dict) else None
+        if prior is not None:
+            try:
+                prior = np.asarray(prior, dtype=np.float32).reshape(5, 2)
+                iod = max(float(np.linalg.norm(kps[0] - kps[1])), 1e-6)
+                spikes = np.linalg.norm(kps - prior, axis=1) > 0.5 * iod
+                visibility[spikes] = np.minimum(visibility[spikes], 0.1)
+            except (TypeError, ValueError):
+                pass
+        ratio = max(float(contamination[index]), float(1.0 - visibility.mean()))
+        _set_face_value(face, 'landmark_visibility', np.clip(visibility, 0.0, 1.0).astype(np.float32))
+        _set_face_value(face, 'occlusion_ratio', float(np.clip(ratio, 0.0, 1.0)))
+    return faces
 
 
 def _bbox_iou_simple(a, b):

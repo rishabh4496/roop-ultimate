@@ -73,6 +73,96 @@ def giou(a: Sequence[float], b: Sequence[float]) -> float:
     return inter / union - (hull - union) / hull
 
 
+def mahalanobis_bbox(detection: Sequence[float], prior: Sequence[float], covariance=None) -> Optional[float]:
+    """Finite Mahalanobis distance in centre/log-size space, with a box-scale fallback."""
+    try:
+        det = np.asarray(detection, dtype=np.float64).reshape(4)
+        pred = np.asarray(prior, dtype=np.float64).reshape(4)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (not np.isfinite(det).all() or not np.isfinite(pred).all()
+            or det[2] <= det[0] or det[3] <= det[1]
+            or pred[2] <= pred[0] or pred[3] <= pred[1]):
+        return None
+    def measurement(box):
+        return np.array(((box[0] + box[2]) * 0.5, (box[1] + box[3]) * 0.5,
+                         np.log(max(box[2] - box[0], 1e-6)),
+                         np.log(max(box[3] - box[1], 1e-6))), dtype=np.float64)
+    residual = measurement(det) - measurement(pred)
+    try:
+        cov = None if covariance is None else np.asarray(covariance, dtype=np.float64)
+        if cov is None or cov.shape != (4, 4) or not np.isfinite(cov).all():
+            width, height = pred[2] - pred[0], pred[3] - pred[1]
+            cov = np.diag((max(width * 0.15, 1.0) ** 2,
+                           max(height * 0.15, 1.0) ** 2, 0.15 ** 2, 0.15 ** 2))
+        cov = (cov + cov.T) * 0.5
+        cov += np.eye(4, dtype=np.float64) * 1e-9
+        solved = np.linalg.solve(cov, residual)
+        squared = float(residual @ solved)
+    except (TypeError, ValueError, np.linalg.LinAlgError, OverflowError):
+        return None
+    return float(np.sqrt(max(0.0, squared))) if np.isfinite(squared) else None
+
+
+def multicue_cost(det_bbox: Sequence[float], prior_bbox: Sequence[float],
+                  cos_dist: Optional[float], mahalanobis: Optional[float],
+                  weights=(0.4, 0.3, 0.3)) -> Optional[float]:
+    """Normalized appearance, motion and GIoU cost; unavailable cues are omitted."""
+    try:
+        values = tuple(float(value) for value in weights)
+        a = np.asarray(det_bbox, dtype=np.float64).reshape(4)
+        b = np.asarray(prior_bbox, dtype=np.float64).reshape(4)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (len(values) != 3 or not all(np.isfinite(x) and x >= 0.0 for x in values)
+            or not np.isfinite(a).all() or not np.isfinite(b).all()
+            or a[2] <= a[0] or a[3] <= a[1] or b[2] <= b[0] or b[3] <= b[1]):
+        return None
+    terms = [(values[2], float(np.clip((1.0 - giou(a, b)) * 0.5, 0.0, 1.0)))]
+    if cos_dist is not None:
+        try:
+            app = float(cos_dist)
+        except (TypeError, ValueError, OverflowError):
+            app = np.nan
+        if np.isfinite(app) and 0.0 <= app <= 2.0 and values[0] > 0.0:
+            terms.append((values[0], app * 0.5))
+    if mahalanobis is not None:
+        try:
+            motion = float(mahalanobis)
+        except (TypeError, ValueError, OverflowError):
+            motion = np.nan
+        if np.isfinite(motion) and motion >= 0.0 and values[1] > 0.0:
+            terms.append((values[1], min(1.0, motion / 3.644)))
+    total = sum(weight for weight, _ in terms if weight > 0.0)
+    if not np.isfinite(total) or total <= 0.0:
+        return None
+    cost = sum(weight * value for weight, value in terms if weight > 0.0) / total
+    return float(cost) if np.isfinite(cost) else None
+
+
+def prototype_update_allowed(face: Any, other_faces=()) -> bool:
+    """Freeze a track's appearance EMA on crop occlusion or any pair IoU > 0.10."""
+    try:
+        if float(face.get('occlusion_ratio', face.get('_emb_contam', 0.0)) or 0.0) > 0.15:
+            return False
+        box = np.asarray(face.get('bbox'), dtype=np.float64).reshape(4)
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return True
+    if not np.isfinite(box).all() or box[2] <= box[0] or box[3] <= box[1]:
+        return True
+    for other in other_faces:
+        if other is face:
+            continue
+        try:
+            other_box = np.asarray(other.get('bbox'), dtype=np.float64).reshape(4)
+            overlap = iou(box, other_box)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            continue
+        if np.isfinite(overlap) and overlap > 0.10:
+            return False
+    return True
+
+
 def cosine_distance(a: Any, b: Any) -> float:
     a = np.asarray(a, np.float32).reshape(-1)
     b = np.asarray(b, np.float32).reshape(-1)

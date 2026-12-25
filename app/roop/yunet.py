@@ -8,7 +8,7 @@ from queue import Queue
 
 import roop.globals
 from roop.utilities import resolve_relative_path, conditional_download
-from roop.nms import nms_keep, CENTER_FRAC
+from roop.nms import nms_keep, CENTER_FRAC, occlusion_soft_nms_enabled
 
 # What OpenCV's internal NMS is set to when the shared rule is doing the real
 # suppression: high enough that it cannot pre-delete a pair the rule would have
@@ -142,11 +142,14 @@ def detect(frame, det_size=640, det_thresh=0.5):
     bboxes = np.array(bboxes, dtype=np.float32)
     kpss = np.array(kpss, dtype=np.float32)
 
-    if CENTER_FRAC > 0 and len(bboxes) > 1:
+    _soft_nms = occlusion_soft_nms_enabled()
+    if (CENTER_FRAC > 0 or _soft_nms) and len(bboxes) > 1:
+        if _soft_nms:
+            nms_thresh = min(nms_thresh, 0.2)
         # The suppression OpenCV was told to skip, at the configured threshold —
         # same greedy-by-score algorithm, plus the concentricity requirement, so
         # with the rule disabled this reduces to what OpenCV was doing.
-        keep = nms_keep(bboxes, nms_thresh, offset=0.0)
+        keep = nms_keep(bboxes, nms_thresh, offset=0.0, soft_nms=_soft_nms)
         bboxes, kpss = bboxes[keep], kpss[keep]
 
     return bboxes, kpss
