@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -91,9 +90,10 @@ def test_cuda_normalization_and_morphology():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for ZeroCopyEngine")
 def test_zero_copy_engine_and_hybrid_masker():
-    xseg_path = Path("app/models/xseg_3.onnx")
+    # The FaceEngine zoo's own file: the app's copy in app/models is another route and is refused here.
+    xseg_path = build_default_registry().local_path("xseg_3")
     if not xseg_path.is_file():
-        pytest.skip("xseg_3.onnx not found locally")
+        pytest.skip("xseg_3.onnx not found in the FaceEngine zoo folder")
 
     masker = HybridVideoMasker(xseg3_path=xseg_path)
     masker.initialize()
