@@ -321,6 +321,10 @@ export interface SwapPipelineConfig {
   velocity_matched_motion_blur: boolean;
   continuous_enhancer_attenuation: boolean;
   source_angle_hysteresis_deg: number;
+  geometry_mode: string;
+  geometry_smoothing: number;
+  geometry_occlusion: number;
+  geometry_jaw_feather: number;
   enhance_min_face_px: number;
   auto_bypass_restorer_native_swap: boolean;
   temporal_smart_skip: boolean;

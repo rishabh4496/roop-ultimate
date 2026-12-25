@@ -86,6 +86,10 @@ export const SETTINGS_CATALOG = [
   { key: 'velocity_matched_motion_blur', label: 'Match motion blur', section: 'Identity & tracking' },
   { key: 'continuous_enhancer_attenuation', label: 'Fade the enhancer smoothly', section: 'Identity & tracking' },
   { key: 'source_angle_hysteresis_deg', label: 'Source angle steadiness (degrees)', section: 'Identity & tracking' },
+  { key: 'geometry_mode', label: 'Geometry mode', section: 'Identity & tracking' },
+  { key: 'geometry_smoothing', label: '3D: temporal smoothing', section: 'Identity & tracking' },
+  { key: 'geometry_occlusion', label: '3D: occlusion strictness', section: 'Identity & tracking' },
+  { key: 'geometry_jaw_feather', label: '3D: jaw and neck feather (pixels)', section: 'Identity & tracking' },
   { key: 'process_priority', label: 'Process priority', section: 'Identity & tracking' },
 
   // Output

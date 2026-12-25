@@ -68,6 +68,10 @@
     "velocity_matched_motion_blur",
     "continuous_enhancer_attenuation",
     "source_angle_hysteresis_deg",
+    "geometry_mode",
+    "geometry_smoothing",
+    "geometry_occlusion",
+    "geometry_jaw_feather",
     "process_priority",
     "output_image_format",
     "output_video_format",
@@ -1961,6 +1965,63 @@
       },
       "env": {
         "var": "ROOP_SOURCE_ANGLE_HYSTERESIS",
+        "kind": "value"
+      }
+    },
+    "geometry_mode": {
+      "default": "2d_classic",
+      "type": "str",
+      "ui": {
+        "label": "Geometry mode",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_GEOMETRY_MODE",
+        "kind": "value"
+      }
+    },
+    "geometry_smoothing": {
+      "default": 0.65,
+      "type": "float",
+      "minimum": 0,
+      "maximum": 1,
+      "step": 0.05,
+      "ui": {
+        "label": "3D: temporal smoothing",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_GEOMETRY_SMOOTHING",
+        "kind": "value"
+      }
+    },
+    "geometry_occlusion": {
+      "default": 0.5,
+      "type": "float",
+      "minimum": 0,
+      "maximum": 1,
+      "step": 0.05,
+      "ui": {
+        "label": "3D: occlusion strictness",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_GEOMETRY_OCCLUSION",
+        "kind": "value"
+      }
+    },
+    "geometry_jaw_feather": {
+      "default": 14.0,
+      "type": "float",
+      "minimum": 0,
+      "maximum": 60,
+      "step": 1,
+      "ui": {
+        "label": "3D: jaw and neck feather (pixels)",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_GEOMETRY_JAW_FEATHER",
         "kind": "value"
       }
     },

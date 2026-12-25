@@ -179,6 +179,7 @@ ADDED_AFTER_REGISTRY = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine'
                         'flow_backend',
                         'contact_zorder_solver', 'occlusion_safe_color_lock', 'velocity_matched_motion_blur',
                         'continuous_enhancer_attenuation', 'source_angle_hysteresis_deg',
+                        'geometry_mode', 'geometry_smoothing', 'geometry_occlusion', 'geometry_jaw_feather',
                         'auto_bypass_restorer_native_swap',
                         'temporal_smart_skip', 'specular_highlight_recovery', 'ambient_shadow_match', 'subdermal_warmth_match',
                         # Stage 6: the Stage 1 hold / occlusion grace and the far-cheek feather, as settings.
@@ -244,16 +245,18 @@ class EnvMappingMatchesTheOldRunPy(unittest.TestCase):
                                "ROOP_ADAFACE": "0"})
 
 
-class SourceAngleRangeIsInTheSchema(unittest.TestCase):
+class TrackingRangesAreInTheSchema(unittest.TestCase):
     """The schema's range is hand-kept (the generator does not write it yet): it must match the clamp in tracking_config."""
 
     def test_minimum_maximum_and_default_agree_with_tracking_config(self):
         import json
         from roop import tracking_config
         with open(os.path.join(APP, "settings.schema.json"), encoding="utf-8") as fh:
-            entry = json.load(fh)["settings"]["source_angle_hysteresis_deg"]
-        self.assertEqual((entry["minimum"], entry["maximum"], entry["default"]),
-                         (0, tracking_config.MOST_HYSTERESIS, tracking_config.DEFAULTS["source_angle_hysteresis_deg"]))
+            settings = json.load(fh)["settings"]
+        for key, most in tracking_config.MOST.items():
+            entry = settings[key]
+            self.assertEqual((entry["minimum"], entry["maximum"], entry["default"]),
+                             (0, most, tracking_config.DEFAULTS[key]), key)
 
 
 class RunPyAndBenchesUseTheSharedMapping(unittest.TestCase):

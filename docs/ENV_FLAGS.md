@@ -857,6 +857,10 @@ not by tightening these absolute cutoffs.
 | `ROOP_VELOCITY_MOTION_BLUR` | 1 (on) | Blurs the swapped face along the way the head moves when the video itself is blurred there. |
 | `ROOP_ENHANCER_ATTENUATION` | 1 (on) | Fades the face enhancer in and out instead of switching it on or off, on fast motion and at its size limits. |
 | `ROOP_SOURCE_ANGLE_HYSTERESIS` | 6 | How far the head must turn before another source photo is used. Held while the face is covered or blurred. `0` turns it off. Kept between 0 and 20. |
+| `ROOP_GEOMETRY_MODE` | 2d_classic | `3d_ict_scaffold` also fits an invisible 3D head to every swapped face (`docs/ICT_SCAFFOLD.md`), for the edge of the swap and for who is in front. Without `app/models/ict_facekit_shell_v1.npz` the 2D way is used and the log says so. A project solved with one is solved again for the other. |
+| `ROOP_GEOMETRY_SMOOTHING` | 0.65 | Only with the 3D head: how much of its shake is taken out, 0 to 1. |
+| `ROOP_GEOMETRY_OCCLUSION` | 0.5 | Only with the 3D head: how readily the nearer of two heads is painted in front. `0` turns it off, `1` already acts on 4 cm. Pixels that SAM 2 saw always win. |
+| `ROOP_GEOMETRY_JAW_FEATHER` | 14 | Only with the 3D head: width of the soft edge in pixels, on a face 256 pixels wide. Kept between 0 and 60. |
 | `ROOP_DISTRIBUTED_TRACKS` | unset | Internal, set by `roop/distributed_render.py`: `write:0:<folder>` tracks a clip and stops before the swap, `read:<first frame>:<folder>` renders a chunk from that. |
 | `ROOP_TRACK_VETO` | 0.85 | Distance beyond which a tracked source is refused for a face (guards ID switches, crossings, bystanders). `0` disables the veto — a tracked source then applies wherever spatial association points. |
 | `ROOP_TRACK_VETO_MARGIN` | 0.15 | Also veto when a *different* selected person explains the face this much better. |

@@ -36,7 +36,10 @@ DERIVED = {"hardware", "hardware_signature", "max_threads",
            "provider", "provider_requested", "provider_admitted", "provider_active"}
 SCHEMA_VERSION = 1
 # Limits the settings page enforces; the reader (roop/tracking_config.py) clamps to the same.
-RANGES = {"source_angle_hysteresis_deg": {"minimum": 0, "maximum": 20, "step": 0.5}}
+RANGES = {"source_angle_hysteresis_deg": {"minimum": 0, "maximum": 20, "step": 0.5},
+          "geometry_smoothing": {"minimum": 0, "maximum": 1, "step": 0.05},
+          "geometry_occlusion": {"minimum": 0, "maximum": 1, "step": 0.05},
+          "geometry_jaw_feather": {"minimum": 0, "maximum": 60, "step": 1}}
 
 
 def _defaults():

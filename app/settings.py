@@ -108,6 +108,10 @@ UI_SETTINGS = (
     ('velocity_matched_motion_blur', 'Match motion blur', 'Identity & tracking'),
     ('continuous_enhancer_attenuation', 'Fade the enhancer smoothly', 'Identity & tracking'),
     ('source_angle_hysteresis_deg', 'Source angle steadiness (degrees)', 'Identity & tracking'),
+    ('geometry_mode', 'Geometry mode', 'Identity & tracking'),
+    ('geometry_smoothing', '3D: temporal smoothing', 'Identity & tracking'),
+    ('geometry_occlusion', '3D: occlusion strictness', 'Identity & tracking'),
+    ('geometry_jaw_feather', '3D: jaw and neck feather (pixels)', 'Identity & tracking'),
     ('process_priority', 'Process priority', 'Identity & tracking'),
     # Output
     ('output_image_format', 'Image format', 'Output'),

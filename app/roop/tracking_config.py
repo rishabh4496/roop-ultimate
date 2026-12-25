@@ -1,6 +1,7 @@
 """What the tracking settings say, read fresh for every render. `tracking_engine: classic` turns the whole engine off."""
 from __future__ import annotations
 
+import hashlib
 import os
 from typing import NamedTuple, Optional
 
@@ -18,6 +19,11 @@ DEFAULTS = {
     "velocity_matched_motion_blur": True,
     "continuous_enhancer_attenuation": True,
     "source_angle_hysteresis_deg": 6.0,
+    # an invisible 3D head behind every swapped face (docs/ICT_SCAFFOLD.md)
+    "geometry_mode": "2d_classic",
+    "geometry_smoothing": 0.65,
+    "geometry_occlusion": 0.5,
+    "geometry_jaw_feather": 14.0,
 }
 ENV = {
     "tracking_engine": "ROOP_TRACKING_ENGINE",
@@ -32,11 +38,20 @@ ENV = {
     "velocity_matched_motion_blur": "ROOP_VELOCITY_MOTION_BLUR",
     "continuous_enhancer_attenuation": "ROOP_ENHANCER_ATTENUATION",
     "source_angle_hysteresis_deg": "ROOP_SOURCE_ANGLE_HYSTERESIS",
+    "geometry_mode": "ROOP_GEOMETRY_MODE",
+    "geometry_smoothing": "ROOP_GEOMETRY_SMOOTHING",
+    "geometry_occlusion": "ROOP_GEOMETRY_OCCLUSION",
+    "geometry_jaw_feather": "ROOP_GEOMETRY_JAW_FEATHER",
 }
 ENGINES = (DEFAULTS["tracking_engine"], "classic")
 SPEEDS = ("off", "adaptive_fast", "full_shot", "ultra")
 SMOOTHERS = (DEFAULTS["temporal_smoother_mode"], "causal")
 MOST_HYSTERESIS = 20.0         # degrees; more would keep a frontal source on a clear profile
+MOST = {"source_angle_hysteresis_deg": MOST_HYSTERESIS, "geometry_smoothing": 1.0, "geometry_occlusion": 1.0,
+        "geometry_jaw_feather": 60.0}
+SCAFFOLD = "3d_ict_scaffold"
+HEAD_ASSET = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models",
+                          "ict_facekit_shell_v1.npz")
 SAM2 = {"sam2.1_hiera_tiny": "tiny", "sam2.1_hiera_small": "small", "off": None}
 
 
@@ -54,6 +69,12 @@ class Tracking(NamedTuple):
     source_hold: float           # degrees a head must turn on before another source face is taken, 0 = off
 
 
+class Geometry(NamedTuple):
+    smoothing: float             # 0 = each frame alone, 1 = the whole of the five frame average
+    occlusion: float             # how readily the nearer of two heads is painted in front, 0 = never
+    feather: float               # picture pixels of soft edge at the jaw and neck, on a face 256 pixels wide
+
+
 def _value(key: str) -> str:
     return os.environ.get(ENV[key], str(DEFAULTS[key])).strip().lower()
 
@@ -61,26 +82,38 @@ def _value(key: str) -> str:
 def values() -> dict:
     """The settings as this process would use them."""
     return {key: _on(key) if isinstance(DEFAULTS[key], bool) else
-            _hysteresis() if isinstance(DEFAULTS[key], float) else _value(key) for key in DEFAULTS}
+            _number(key) if isinstance(DEFAULTS[key], float) else _value(key) for key in DEFAULTS}
 
 
 def _on(key: str) -> bool:
     return _value(key) in ("1", "true", "yes", "on")
 
 
-def _hysteresis() -> float:
-    key = "source_angle_hysteresis_deg"
+def _number(key: str) -> float:
     try:
         value = float(_value(key))
     except ValueError:
         value = DEFAULTS[key]
-    return min(max(value, 0.0), MOST_HYSTERESIS) if value == value else DEFAULTS[key]
+    return min(max(value, 0.0), MOST[key]) if value == value else DEFAULTS[key]
 
 
 def solved_with() -> list:
     """What a saved Stage 2 must have been solved with to be used again; the point and people trackers are apart."""
-    now = current()
-    return [now.engine, now.two_way, now.gated, now.cutout, now.zorder, now.source_hold]
+    now, solid = current(), geometry()
+    return [now.engine, now.two_way, now.gated, now.cutout, now.zorder, now.source_hold] + (
+        [SCAFFOLD, solid.smoothing, _asset_digest()] if solid else [])
+
+
+def geometry() -> Optional[Geometry]:
+    """What the 3D head is to do, None for the plain 2D way: the default, and what happens when its file is missing."""
+    if _value("geometry_mode") != SCAFFOLD or not os.path.isfile(HEAD_ASSET):
+        return None
+    return Geometry(*(_number(key) for key in ("geometry_smoothing", "geometry_occlusion", "geometry_jaw_feather")))
+
+
+def _asset_digest() -> str:
+    with open(HEAD_ASSET, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
 
 
 def current() -> Tracking:
@@ -91,4 +124,4 @@ def current() -> Tracking:
                     _on("occlusion_gated_identity"), _on("bystander_foreground_cutout"),
                     SAM2.get(_value("sam2_tracker_model"), "tiny"), _on("contact_zorder_solver"),
                     _on("occlusion_safe_color_lock"), _on("velocity_matched_motion_blur"),
-                    _on("continuous_enhancer_attenuation"), _hysteresis())
+                    _on("continuous_enhancer_attenuation"), _number("source_angle_hysteresis_deg"))
