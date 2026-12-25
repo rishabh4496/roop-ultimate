@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "comment": "SHA256 + size for every model the startup integrity check verifies. Each hash was checked against the host's own published digest (Hugging Face X-Linked-ETag, GitHub release asset digest) on 2026-09-25, so the manifest and the download cannot disagree. Paths are relative to app/models. urls are tried in order.",
+  "comment": "SHA256 + size for every model the startup integrity check verifies. Each hash was checked against the host's own published digest (Hugging Face X-Linked-ETag, GitHub release asset digest) on 2026-09-25, so the manifest and the download cannot disagree. Paths are relative to app/models. urls are tried in order. on_demand entries (added 2026-12-24) are hashed when their feature loads them, not at startup. The neuflow_mixed.onnx host publishes no digest: its SHA256 was measured from the release asset, whose output matches the official PyTorch weights.",
   "models": [
     {
       "file": "inswapper_128.onnx",
@@ -77,6 +77,86 @@
       "required": false,
       "urls": [
         "https://huggingface.co/countfloyd/deepfake/resolve/main/xseg.onnx"
+      ]
+    },
+    {
+      "file": "sam2/sam2.1_hiera_tiny.pt",
+      "family": "sam2",
+      "description": "SAM 2.1 Hiera tiny video segmenter (tracked mask engine, default size)",
+      "size": 156008466,
+      "sha256": "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69",
+      "required": false,
+      "on_demand": true,
+      "license": "Apache-2.0",
+      "urls": [
+        "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"
+      ]
+    },
+    {
+      "file": "tapnextpp_512.ckpt",
+      "family": "tapnext",
+      "description": "TAPNext++ point tracker, fine-tuned at 512x512 (PyTorch)",
+      "size": 2532283010,
+      "sha256": "6cd0e793fdcface3063d63f8ed3819bcf74c2c0468fe1fef85acee4de2f3609f",
+      "required": false,
+      "on_demand": true,
+      "license": "Apache-2.0",
+      "urls": [
+        "https://storage.googleapis.com/gresearch/tapnextpp/tapnextpp_512.ckpt"
+      ]
+    },
+    {
+      "file": "bootstapnext.pth",
+      "family": "tapnext",
+      "description": "BootsTAPNext point tracker, native 256x256 (PyTorch); the lighter alternative to tapnextpp_512.ckpt",
+      "size": 978292409,
+      "sha256": "425eeff19437554a74742e1a9e1077dd1059248ecdd77a84c689ea2847fa80a4",
+      "required": false,
+      "on_demand": true,
+      "license": "Apache-2.0",
+      "urls": [
+        "https://huggingface.co/google/tapnet/resolve/5d3fb48e76c5422841e38501514121e251beabb7/bootstapnext.pth"
+      ]
+    },
+    {
+      "file": "neuflow_mixed.onnx",
+      "family": "neuflow",
+      "description": "NeuFlow v2 optical flow, 'mixed' weights, 1 coarse + 8 fine iterations (ONNX, FP32)",
+      "size": 42202229,
+      "sha256": "7a07929423133f9267e33aec322873ef1dfcb17224020f30c794e569d353624d",
+      "required": false,
+      "on_demand": true,
+      "license": "Apache-2.0",
+      "input": {
+        "names": [
+          "input1",
+          "input2"
+        ],
+        "shape": [
+          1,
+          3,
+          432,
+          768
+        ],
+        "dtype": "float32",
+        "range": [
+          0,
+          1
+        ],
+        "order": "BGR"
+      },
+      "output": {
+        "name": "output",
+        "shape": [
+          1,
+          2,
+          432,
+          768
+        ],
+        "unit": "pixels"
+      },
+      "urls": [
+        "https://github.com/ibaiGorordo/ONNX-NeuFlowV2-Optical-Flow/releases/download/0.1.0/neuflow_mixed.onnx"
       ]
     }
   ]

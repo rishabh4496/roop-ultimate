@@ -228,118 +228,81 @@ def _readahead_depth(cap, budget_mb=256.0, lo=4, hi=16):
 
 class TrackingMixin:
     def _run_sam2_prepass(self, sam2_p, source_video, frame_start, frame_end, frame_count):
-        """SAM 2 over only the frames the earlier stages kept (roop/sam2_runs.py), or the whole clip when
-        they kept no information. Never raises: a SAM 2 failure leaves the swap unmasked, as it always did."""
-        from roop import sam2_runs
+        """Follow the people of every shot with SAM 2 (roop/samurai_sentry.py) over only the frames the earlier
+        stages kept (roop/sam2_runs.py). Never raises: a SAM 2 failure leaves the swap unmasked, as it always did."""
+        from roop import sam2_runs, vram_governor
+        from roop.samurai_sentry import SamuraiSentryTracker
+        from roop.shot_feed import VideoFeed
+        sam2_p.precomputed = {}
+        frame_count = int(frame_count or 0)
+
+        def going():
+            wait_while_paused()
+            return bool(roop.globals.processing)
+
+        tracker = feed = None
         try:
-            runs, source = sam2_runs.choose(getattr(self, 'stage2_frame_plan', None),
-                                            getattr(self, '_active_ranges', None), int(frame_count or 0))
-            n, pct = sam2_runs.coverage(runs, int(frame_count or 0))
-            if source != 'clip':
-                print(f'[SAM2] gated to the {source}: {len(runs)} run(s) covering {n} of {frame_count} frame(s) '
-                      f'({pct:.1f}%); the memory bank is reset at each of the {max(len(runs) - 1, 0)} gap(s) and '
-                      f'the other {int(frame_count or 0) - n} frame(s) are neither decoded nor tracked.', flush=True)
-            self._precompute_sam2(sam2_p, source_video, frame_start, frame_end, frame_count,
-                                  runs=None if source == 'clip' else runs)
+            shots = sam2_runs.shots_from_tracks(
+                getattr(self, '_temporal_faces', None) or {}, getattr(self, '_track_source_map', None) or {},
+                getattr(self, '_shot_boundaries', None), frame_count)
+            if not shots:
+                shots = self._detect_sam2_shots(source_video, frame_start, frame_count)
+            if not shots or not going():
+                return
+            n, pct = sam2_runs.coverage(shots, frame_count)
+            if not vram_governor.admit_transient('sam2_tracker', 1800):
+                raise RuntimeError('not enough free video memory')
+            tracker = SamuraiSentryTracker(sam2_p.size)
+            feed = VideoFeed(source_video, frame_start or 0, frame_count, size=tracker.size,
+                             device=tracker.device.type, keep_going=going)
+            print(f'[SAM2] following {max(len(s[2]) for s in shots)} person(s) at most in {len(shots)} shot(s), '
+                  f'{n} of {frame_count} frame(s) ({pct:.1f}%)', flush=True)
+            sam2_p._orig_hw = feed.shape
+            for frame_idx, people in tracker.track_shots(feed, shots):
+                sam2_p.precomputed[frame_idx] = people
+                if len(sam2_p.precomputed) % 500 == 0:
+                    print(f'[SAM2] {len(sam2_p.precomputed)}/{n} frames', flush=True)
+            s = tracker.stats
+            print(f'[SAM2] {s["frames"]} frames at {s["frames"] / max(s["seconds"], 1e-6):.0f} fps; learned from '
+                  f'{s["admitted"]}, refused {sum(s["refused"].values())} {s["refused"]}, '
+                  f'{s["rejected_jumps"]} jump(s) onto another person rejected', flush=True)
         except Exception as e:
             print(f'[SAM2] pre-pass failed ({e}); falling back to unmasked swap')
             sam2_p.precomputed = {}
+        finally:
+            for part in (feed, tracker):
+                if part is not None:
+                    part.close()
+            vram_governor.release_transient('sam2_tracker')
 
-    def _precompute_sam2_runs(self, sam2_p, source_video, frame_start, runs):
-        """The gated SAM 2 pass: seek to each run, buffer ONLY its frames, propagate on a fresh memory bank."""
+    def _detect_sam2_shots(self, source_video, frame_start, frame_count):
+        """Without tracks: whom a detector finds on a few frames of each Stage 1 range, else of the clip."""
+        from roop import hdr_pipeline, sam2_runs
         from roop.face_util import get_all_faces
-        from roop import hdr_pipeline as _hdr_pipeline
-        cap = _hdr_pipeline.video_capture(source_video)
+        spans = sam2_runs.spans_without_tracks(getattr(self, '_active_ranges', None), frame_count)
+        cap = hdr_pipeline.video_capture(source_video)
+        shots = []
         try:
-            seeker = seeker_for(cap, source_video, n_ranges=len(runs), first_start=frame_start + runs[0][0])
-            resolved = []
-            for first, last, boxes in runs:
-                if boxes is None:                          # Stage 1 ranges: detect on the range's first frame
-                    if not seeker.goto(frame_start + first):
+            seeker = seeker_for(cap, source_video, n_ranges=5 * len(spans), first_start=(frame_start or 0) + spans[0][0])
+            for first, last in spans:
+                seen = {}
+                for f in sam2_runs.frames_to_look_at(first, last):
+                    if not seeker.goto((frame_start or 0) + f):
                         break
                     ok, frame = seeker.read()
                     if not ok or frame is None:
-                        continue
+                        break
                     with pause_scope(lambda: bool(roop.globals.processing)) as allowed:
                         if not allowed:
-                            return
+                            return []
                         with _gpu_guard(pooled=analysis_pooled(), owner='analysis'):
-                            faces = get_all_faces(frame) or []
-                    boxes = [f.bbox.astype(np.float32) for f in faces if getattr(f, 'bbox', None) is not None]
-                if boxes:
-                    resolved.append((first, last, boxes))
-            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-            if not (h and w) and resolved:
-                if seeker.goto(frame_start + resolved[0][0]):
-                    ok, frame = seeker.read()
-                    if ok and frame is not None:
-                        h, w = frame.shape[:2]
-
-            def read_run(first, last):
-                if not seeker.goto(frame_start + first):
-                    return
-                for _ in range(last - first + 1):
-                    wait_while_paused()
-                    if not roop.globals.processing:
-                        return
-                    ok, frame = seeker.read()
-                    if not ok or frame is None:
-                        return
-                    yield frame
-
-            print(f'[SAM2] seeding the tracker on {len(resolved)} run(s)', flush=True)
-            sam2_p.precompute_runs(resolved, read_run, (h, w))
+                            seen[f] = [x for x in get_all_faces(frame) or [] if getattr(x, 'bbox', None) is not None]
+                shot = sam2_runs.shot_from_detections(first, last, seen)
+                if shot is not None:
+                    shots.append(shot)
         finally:
             cap.release()
-
-    def _precompute_sam2(self, sam2_p, source_video, frame_start, frame_end, frame_count, runs=None):
-        """SAM2 pre-pass: decode the trimmed frames straight into an in-RAM SAM2
-        input buffer (0-based, matching the swap reader's frame_idx; nothing is
-        written to disk), detect the faces on frame 0 to seed the tracker, and let
-        SAM2 propagate full-frame masks across the clip. With `runs` (Phase 7) only those
-        frame runs are decoded and tracked, each on a fresh memory bank."""
-        if runs:
-            return self._precompute_sam2_runs(sam2_p, source_video, frame_start, runs)
-        from roop.face_util import get_all_faces
-
-        from roop import hdr_pipeline as _hdr_pipeline
-        buffer = sam2_p.new_frame_buffer(frame_count or 0)
-        from roop.range_seek import exact_capture
-        cap = exact_capture(_hdr_pipeline.video_capture(source_video), source_video)
-        try:
-            if frame_start and frame_start > 0:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
-            first = None
-            while roop.globals.processing:
-                wait_while_paused()
-                if not roop.globals.processing:
-                    break
-                ret, fr = cap.read()
-                if not ret or fr is None:
-                    break
-                if first is None:
-                    first = fr
-                buffer.add(fr)
-                if frame_count and buffer.count >= frame_count:
-                    break
-        finally:
-            cap.release()
-        idx = buffer.count
-
-        if first is None or idx == 0:
-            sam2_p.precomputed = {}
-            return
-
-        with pause_scope(lambda: bool(roop.globals.processing)) as allowed:
-            if not allowed:
-                return
-            with _gpu_guard(pooled=analysis_pooled(), owner='analysis'):
-                faces = get_all_faces(first) or []
-        boxes = [f.bbox.astype(np.float32) for f in faces if getattr(f, 'bbox', None) is not None]
-        print(f'[SAM2] seeding tracker with {len(boxes)} face(s) over {idx} frames')
-        h, w = first.shape[:2]
-        sam2_p.precompute(buffer, boxes, (h, w))
+        return shots
 
     @staticmethod
     def _bbox_iou(a, b):
@@ -478,14 +441,18 @@ class TrackingMixin:
                       'aligned': 0, 'occ_steps': 0, 'occ_failed': 0}
         align_on = bool(flow_on and _FLOW_ALIGN)
         self._flow_stats = flow_stats
-        # Which tracker moves the flow chain's points between crops (roop/flow_backend.py: nvof when it is really
-        # there, else the CPU Lucas-Kanade call this chain always used). One per scan, used from this thread only.
-        flow_tracker = None
+        # Which tracker moves the flow chain's points between crops (roop/flow_backend.py: NeuFlow v2 when it may run,
+        # else CPU Lucas-Kanade). One per scan, used from this thread only, and made at the first lost face: it can be
+        # a loaded model, which most clips never need. `_precompute_temporal` frees it.
         self._flow_backend_name = None
-        if flow_on:
-            from roop import flow_backend as _flow_backend
-            flow_tracker = _flow_backend.select(log=lambda m: print(m, flush=True))
-            self._flow_backend_name = flow_tracker.name
+        flow_trackers = []
+
+        def flow_tracker():
+            if not flow_trackers:
+                from roop import flow_backend as _flow_backend
+                flow_trackers.append(_flow_backend.select(log=lambda m: print(m, flush=True)))
+                self._flow_backend_name = flow_trackers[0].name
+            return flow_trackers[0]
         # Opt-in (ROOP_PREPASS_LANDMARK_REFRESH): re-measure the landmarks of every face a flow step places, with the
         # landmark net on the box flow produced (roop/landmark_refresh.py). Needs the COLOUR frame of the step, so the
         # scan keeps references (not copies) to the last few decoded frames beside the grey ones.
@@ -802,7 +769,7 @@ class TrackingMixin:
             t['oc_sub'] = 0
             if action in (REFRESH, REANCHOR):
                 if oc is None:
-                    oc = t['oc'] = FlowCoaster(tracker=flow_tracker)
+                    oc = t['oc'] = FlowCoaster(tracker_factory=flow_tracker)
                 if oc.anchor(g, face.bbox, getattr(face, 'landmark_2d_106', None),
                              getattr(face, 'kps', None)):
                     t['oc_age'] = 0
@@ -836,7 +803,7 @@ class TrackingMixin:
             lm = getattr(face, 'landmark_2d_106', None)
             kp = getattr(face, 'kps', None)
             if fc is None:
-                fc = t['fc'] = FlowCoaster(tracker=flow_tracker)
+                fc = t['fc'] = FlowCoaster(tracker_factory=flow_tracker)
             if fc.anchor(g, face.bbox, lm, kp):
                 flow_stats['anchored'] += 1
             t['flow_gap'] = 0
@@ -3188,9 +3155,13 @@ class TrackingMixin:
                 _swallowed("procmgr_tracking.py:keyframes", _exc, "keyframe prescan unavailable")
                 _kf_set = set()
         self._keyframe_indices = _kf_set
-        tracks = self._precompute_tracks(source_video, frame_start, frame_end, frame_count,
-                                         awebp_frames=awebp_frames, step=scan_step, collect_obs=True,
-                                         desc='Analyzing faces')
+        try:
+            tracks = self._precompute_tracks(source_video, frame_start, frame_end, frame_count,
+                                             awebp_frames=awebp_frames, step=scan_step, collect_obs=True,
+                                             desc='Analyzing faces')
+        finally:
+            from roop.model_lifecycle import end_stage
+            end_stage('stage2')                 # the flow network must not share the card with the swap models
         self._temporal_faces = self._build_temporal_faces(tracks or [], gap_max)
         n_frames = len(self._temporal_faces)
         n_faces = sum(len(v) for v in self._temporal_faces.values())
@@ -3230,7 +3201,7 @@ class TrackingMixin:
                   f' frame(s), never past a cut).', flush=True)
         if _FLOW_COAST and (_fs.get('steps') or n_flow or n_flow_refused):
             print(f'[Flow] {_fs.get("steps", 0)} dropout frame(s) followed by optical flow '
-                  f'({getattr(self, "_flow_backend_name", None) or "cv"} points; '
+                  f'({getattr(self, "_flow_backend_name", None) or "cv"} flow; '
                   f'{_fs.get("refused", 0)} chain(s) ended inconsistent); '
                   f'{n_flow} gap-filled face(s) placed by flow'
                   + (f', {n_flow_refused} refused because flow missed the closing detection'

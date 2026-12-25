@@ -84,6 +84,10 @@ _FFMPEG_PINNED_SHA256 = {url: digest for pins in FFMPEG_PINS.values() for url, d
 # / OpenCV already in the env are never touched.
 SAM2_PACKAGES = ["sam2", "hydra-core", "omegaconf==2.3.0", "iopath", "portalocker",
                  "antlr4-python3-runtime==4.9.3"]
+# TAPNext++, the commit install.js pins. An archive, because a portable machine may have no git; an offline
+# install takes the wheel by name, since a URL would go to the network even with --no-index.
+TAPNET_URL = "tapnet @ https://github.com/google-deepmind/tapnet/archive/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b.zip"
+TAPNET_WHEEL = "tapnet==0.1.0"
 ONNXCONVERTER_PIN = "onnxconverter-common==1.16.0"
 NUMPY_PIN = "numpy==1.26.4"
 
@@ -326,6 +330,7 @@ def install_dependencies(*, offline: bool, force: bool) -> None:
     run([sys.executable, os.path.join(APP, "provision_runtime.py")], cwd=APP, env=env)
     run(uv_pip + [NUMPY_PIN] + source, env=env)
     run(uv_pip + ["--no-deps"] + SAM2_PACKAGES + source, env=env)
+    run(uv_pip + ["--no-deps", TAPNET_WHEEL if offline else TAPNET_URL] + source, env=env)
     run(uv_pip + ["--no-deps", ONNXCONVERTER_PIN] + source, env=env)
     # The manifest goes under runtime/, not app/.runtime-verification.json:
     # that one belongs to the Pinokio install (install.js / update.js).
@@ -675,6 +680,7 @@ def build_bundle() -> None:
     run(pip_wheel + ["--find-links", WHEELS, "-c", constraints,
                      "-r", os.path.join(APP, "requirements.txt"), NUMPY_PIN], env=env)
     run(pip_wheel + ["--no-deps"] + SAM2_PACKAGES, env=env)
+    run(pip_wheel + ["--no-deps", TAPNET_URL], env=env)
     run(pip_wheel + ["--no-deps", ONNXCONVERTER_PIN], env=env)
 
     ensure_ui()

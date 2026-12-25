@@ -5,6 +5,41 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-24
+
+- **The timeline no longer jumps back to the start (Studio).** Clicking the clip that was already open and then moving on
+  the timeline before the engine had answered put the playhead back on the first frame. This also failed CI now and then.
+- **The "Segment Anything 2 (tracked)" mask follows each person through a shot, also through a kiss or a hug (stage 2 of
+  6).** It used to follow whoever was on the first frame and to learn from every frame, so a hand or the other face could
+  take the mask over. Now every person starts from up to three frames where they are clearly visible and is followed forward
+  and backward from there; people who are not swapped are followed too when they come near, only to keep them apart; a frame
+  is learned from only when the face is sharp, whole and not mixed with a neighbour; and a jump onto another person is
+  refused. Nothing carries over a cut. The other mask engines do not change.
+- **The swap mask holds the swapped people only.** It used to hold everybody who was tracked.
+- **Memory no longer grows with the length of a tracked shot.** The old pass held a whole run of frames in RAM (12.6 MB
+  each at 1080p). The new one works in windows of 300 frames and is freed before swapping starts.
+- **Measured on an RTX 4070, SAM 2.1 tiny, two people:** 75 frames per second at 1080p, 1.6 GB of video memory. On 900
+  frames of three real two-person clips no mask lay on the wrong person, and it held on all 300 frames of a kiss where the
+  detector found the second face on 101. Each further person costs about 5 ms a frame; at most four bystanders per shot are
+  followed. Not measured on an RTX 3060. SAM 2.1 tiny stays blocked until its rights record allows it.
+- **NeuFlow v2 did not change a finished video yet.** With its weights approved, a 120-frame blur scene had 41 lost-face
+  frames followed instead of 9, but the rendered video was the same, frame for frame (104 of 120 swapped both times).
+- **A lost face can be followed through faster motion (stage 1 of 6). Off until its weights are approved.** When the detector
+  loses a face, its box is carried by optical flow. NeuFlow v2 (Apache-2.0) now does this when a GPU is active, on TensorRT
+  FP16 or CUDA; otherwise, or when its rights record blocks the weights, the CPU method used so far does it, with one
+  `[Flow]` line saying why. `ROOP_FLOW_BACKEND=cv` forces the old method. On a face moving 75 px per frame it holds on for
+  8 of 8 frames where the old method holds none, and points that a hand has covered are left out. The scores of the
+  tracking benchmark do not change yet: the wrong tracks there come from linking faces, not from carrying them.
+- **It costs** 2.7 ms per picture pair on an RTX 4070 (about 7 ms per lost face and frame, both directions and the frame
+  copy), 104 MB of video memory, and about 0.4 s of face tracking on a 600-frame clip that loses many faces (5%), most of it
+  loading the network. It is loaded at the first lost face and freed before swapping starts. The first TensorRT build takes 1 to 2 minutes, once per GPU and driver.
+- **Groundwork for better face tracking (stage 0 of 6). Renders do not change.** The point tracker TAPNext++ (PyTorch code
+  only, no JAX) is installed with the app, and the weights of TAPNext++, BootsTAPNext, NeuFlow v2 and SAM 2.1 tiny are
+  listed with their exact size and SHA-256. They are checked when a feature loads them, not at every start, and load
+  only from `app/models/`. Like every model here they stay blocked until their rights record allows them.
+- **Today's tracking is measured** by `app/tests/bench_tracking_baseline.py`, so the next stages can be compared with
+  it. What tracks and smooths faces today, and what is unused: `docs/audits/TRACKING_STAGE0_CALL_SITES.md`.
+
 ## 2026-12-23
 
 - **The download is smaller and tidier.** 195 internal working notes (`V5_AGENT_HANDOFF`, 13 MB) and a stray file

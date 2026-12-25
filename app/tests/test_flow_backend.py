@@ -256,7 +256,10 @@ class TestNvof:
 
 # ── selection ────────────────────────────────────────────────────────────────────────────────────
 class TestSelect:
-    def test_auto_is_the_cpu_call_unless_the_engine_is_really_there(self):
+    def test_auto_is_the_cpu_call_unless_the_engine_is_really_there(self, monkeypatch):
+        def blocked():
+            raise fb._NotAvailable('not on this machine')
+        monkeypatch.setattr(fb, '_open_neuflow', blocked)      # test_neuflow_v2.py covers it when it is there
         t = fb.select('auto')
         assert t.name == ('nvof' if fb.nvof_unavailable_reason() is None else 'cv')
 
@@ -283,4 +286,4 @@ class TestSelect:
     def test_the_prepass_selects_through_this_module_and_builds_coasters_with_it(self):
         text = open(os.path.join(APP, 'roop', 'procmgr_tracking.py'), encoding='utf-8').read()
         assert 'flow_backend.select(' in text
-        assert text.count('FlowCoaster(tracker=flow_tracker)') == 2 and 'FlowCoaster()' not in text
+        assert text.count('FlowCoaster(tracker_factory=flow_tracker)') == 2 and 'FlowCoaster()' not in text

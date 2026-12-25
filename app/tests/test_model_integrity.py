@@ -789,6 +789,8 @@ class ManifestTests(unittest.TestCase):
             APP / "roop" / "processors" / "Enhance_GPEN.py",
             APP / "roop" / "processors" / "Enhance_CodeFormer.py",
             APP / "roop" / "processors" / "Mask_XSeg.py",
+            APP / "roop" / "processors" / "Mask_SAM2.py",
+            APP / "roop" / "tracking_models.py",
         ])
         for e in mi.load_manifest():
             self.assertIn(os.path.basename(e.file), sources)

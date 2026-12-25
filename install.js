@@ -154,6 +154,19 @@ module.exports = {
         ]
       }
     },
+    // TAPNext++ point tracker (PyTorch code only), pinned to a reviewed commit.
+    // --no-deps is required: tapnet's own dependency list is JAX, haiku, optax
+    // and opencv-python. einops, all its torch path needs, is in requirements.txt.
+    {
+      method: "shell.run",
+      params: {
+        venv: "env",
+        path: "app",
+        message: [
+          "uv pip install --no-deps git+https://github.com/google-deepmind/tapnet.git@ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b"
+        ]
+      }
+    },
     // onnxconverter-common (FP16 model conversion, roop/processors/frame/
     // inference_engine.convert_onnx_fp16). --no-deps: its releases pin an old
     // protobuf, which would downgrade the env's; numpy/onnx/packaging are
@@ -193,7 +206,7 @@ module.exports = {
         message: [
           // --require-extras: the manifest below is the install-complete
           // marker, so it must also depend on the --no-deps installs above
-          // (SAM 2, onnxconverter-common), whose failures Pinokio ignores.
+          // (SAM 2, tapnet, onnxconverter-common), whose failures Pinokio ignores.
           "python verify_ort.py --manifest-out .runtime-verification.json --require-extras"
         ]
       }

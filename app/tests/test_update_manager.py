@@ -1140,6 +1140,7 @@ class SyncBranchTests(unittest.TestCase):
             "python provision_runtime.py",
             "uv pip install numpy==1.26.4",
             "uv pip install --no-deps sam2",
+            "uv pip install --no-deps git+https://github.com/google-deepmind/tapnet.git@",
             "uv pip install --no-deps onnxconverter-common",
             "npm ci --no-audit --no-fund",
             "npm run build",

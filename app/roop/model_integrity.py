@@ -75,6 +75,8 @@ class ModelEntry:
     required: bool = True
     family: str = ""
     description: str = ""
+    license: str = ""
+    on_demand: bool = False     # verified when its feature loads it, not at every start
 
 
 def load_manifest(path: Optional[str] = None) -> List[ModelEntry]:
@@ -92,6 +94,8 @@ def load_manifest(path: Optional[str] = None) -> List[ModelEntry]:
             required=bool(item.get("required", True)),
             family=str(item.get("family", "")),
             description=str(item.get("description", "")),
+            license=str(item.get("license", "")),
+            on_demand=bool(item.get("on_demand", False)),
         ))
     return entries
 
@@ -931,6 +935,9 @@ def verify_and_repair(models_dir: Optional[str] = None,
                       **download_kwargs) -> dict:
     """Hash every manifest model; fetch missing or corrupt entries only when requested.
 
+    `on_demand` entries are left out unless the caller passes them: they are gigabytes no
+    default render opens, and their loader hashes them itself (roop/tracking_models.py).
+
     Never raises for a model problem: startup policy for a missing model is
     "warn and continue" (utilities._handle_missing_model), and a model the
     user's configuration does not use must not keep the app from opening.
@@ -939,7 +946,7 @@ def verify_and_repair(models_dir: Optional[str] = None,
     models_dir = models_dir or DEFAULT_MODELS_DIR
     from roop import artifact_registry
     status = status or STATUS
-    entries = manifest if manifest is not None else load_manifest()
+    entries = manifest if manifest is not None else [e for e in load_manifest() if not e.on_demand]
     if download:
         os.makedirs(models_dir, exist_ok=True)
     status.begin(entries)

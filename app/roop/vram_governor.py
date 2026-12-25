@@ -165,6 +165,27 @@ def query_vram_mb(device_id: int = 0) -> Optional[Tuple[float, float, float]]:
     return None
 
 
+# ── models that come and go inside a stage ─────────────────────────────────
+
+_transient: Dict[str, float] = {}
+
+
+def admit_transient(name: str, mb: float, device_id: int = 0) -> bool:
+    """May a model of about `mb` load now, on top of what is loaded, and stay under CRITICAL_FRACTION of the card?
+
+    The render plan covers the models of the swap stage. This is for one that is loaded and freed before it."""
+    reading = query_vram_mb(device_id)
+    if reading is not None and reading[1] + mb > CRITICAL_FRACTION * reading[2]:
+        _say("[VramGovernor] %s needs about %.0f MB and only %.0f MB is free; not loaded." % (name, mb, reading[0]))
+        return False
+    _transient[name] = float(mb)
+    return True
+
+
+def release_transient(name: str) -> None:
+    _transient.pop(name, None)
+
+
 # ── the job and its budget ─────────────────────────────────────────────────
 
 @dataclass
@@ -732,6 +753,9 @@ def finish() -> Optional[Dict[str, float]]:
     """Stop sampling, fold the measured peak into calibration, clear the plan."""
     global _active
     clear_batchers()
+    if _transient:
+        _say("[VramGovernor] WARNING: still loaded at the end of the render: %s" % ", ".join(sorted(_transient)))
+        _transient.clear()
     with _active_lock:
         active, _active = _active, None
     try:

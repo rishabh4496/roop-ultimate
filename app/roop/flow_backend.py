@@ -7,8 +7,11 @@ crops". That call is what a back end supplies, with `cv2.calcOpticalFlowPyrLK`'s
 
     track(prev, nxt, pts) -> (new_pts, status, err)       pts / new_pts (N, 1, 2) float32, status (N, 1) uint8
 
-THE LADDER (`select`, ``ROOP_FLOW_BACKEND`` = auto | cv | torch | nvof; auto = nvof when it is really there, else cv):
+THE LADDER (`select`, ``ROOP_FLOW_BACKEND`` = auto | neuflow_v2 | cv | torch | nvof; auto = neuflow_v2 when its weights
+are allowed and a GPU provider runs it, else nvof when it is really there, else cv):
 
+    neuflow_v2  `NeuFlowV2Backend`: a small dense-flow network (Apache-2.0) on TensorRT FP16 or CUDA. It follows a face
+            that jumps further than Lucas-Kanade's search window, and marks the pixels something in front has covered.
     nvof    `NvofPointTracker`: dense flow on the NVIDIA optical-flow ASIC (`cv2.cuda_NvidiaOpticalFlow_2_0`),
             sampled at the points. Needs a CUDA-enabled OpenCV build AND an NVIDIA GPU with the engine. The
             opencv-python wheels do not ship CUDA, so it is `None` on a stock install (this repo's venv:
@@ -258,13 +261,205 @@ class NvofPointTracker(PointTracker):
         return new, ok, np.zeros((len(p), 1), np.float32)
 
 
+# ── neuflow_v2: a dense-flow network with a forward-backward check ───────────────────────────────────
+NEUFLOW_VRAM_MB = 400.0             # what the backend may take; asked of the VRAM governor before it is built
+NEUFLOW_FB_TAU = 1.5                # round-trip tolerance of `track_checked`, in network pixels
+
+
+def _neuflow_weights() -> str:
+    """The verified weight file. Raises model_integrity.DownloadError while its rights record does not allow it."""
+    from roop import tracking_models
+    return tracking_models.weight_path(tracking_models.NEUFLOW)
+
+
+class _Fit:
+    """Where a frame sits inside the network input: scaled to fit, centred, edges repeated around it."""
+
+    def __init__(self, shape, net_w, net_h):
+        self.h, self.w = int(shape[0]), int(shape[1])
+        s = min(net_w / self.w, net_h / self.h)
+        self.nw, self.nh = max(1, min(net_w, round(self.w * s))), max(1, min(net_h, round(self.h * s)))
+        self.x, self.y = (net_w - self.nw) // 2, (net_h - self.nh) // 2
+        self.scale = np.array([self.nw / self.w, self.nh / self.h], np.float32)      # whole pixels, so per axis
+
+    def to_net(self, pts):
+        return (pts + 0.5) * self.scale - 0.5 + (self.x, self.y)
+
+    def crop(self, field):                                   # (..., net_h, net_w) -> the part that is picture
+        return field[..., self.y:self.y + self.nh, self.x:self.x + self.nw]
+
+
+class NeuFlowV2Backend(PointTracker):
+    """NeuFlow v2 between two pictures of the same size (BGR or grey uint8). One owner thread; `close()` frees it.
+
+    On CUDA / TensorRT the pictures go up as bytes and are resized there, both directions read the same device buffers,
+    and only what the caller asks for comes back, so `track_checked` moves a few points instead of two flow fields. The
+    network's inputs and outputs are made once. Other providers (DirectML, CoreML, OpenVINO) use host arrays.
+    """
+
+    name = "neuflow_v2"
+
+    def __init__(self, size: Tuple[int, int] = (512, 384), iters: int = 3, providers=None):
+        import torch
+        import roop.globals
+        from roop import neuflow_graph
+        from roop.model_lifecycle import TrackModelLifecycle
+        from roop.precision_policy import providers_for
+        from roop.strict_session import create_strictly_accelerated_session, has_gpu_provider
+
+        self._t, self._session = torch, None
+        path = neuflow_graph.ensure(_neuflow_weights(), int(size[0]), int(size[1]), int(iters))
+        precision = "as given"
+        if providers is None:
+            providers, decision = providers_for("flow:neuflow_v2", roop.globals.execution_providers, path)
+            precision = decision.effective
+        gpu = has_gpu_provider(providers) and torch.cuda.is_available()
+        device = "cuda:%d" % int(getattr(roop.globals, "cuda_device_id", 0) or 0) if gpu else "cpu"
+        with TrackModelLifecycle(self.name, device=device, precision=precision) as life:
+            session = life.session = create_strictly_accelerated_session(path, providers=providers, tag="flow:neuflow_v2")
+        self.provider = session.get_providers()[0]
+        self._inputs = [i.name for i in session.get_inputs()]
+        self._output = session.get_outputs()[0].name
+        net_h, net_w = (int(v) for v in session.get_inputs()[0].shape[2:])     # the file decides, not the request
+        self.size, self._device = (net_w, net_h), torch.device(device)
+
+        self._in = [torch.empty((1, 3, net_h, net_w), device=device) for _ in range(2)]
+        self._out = [torch.empty((1, 2, net_h, net_w), device=device) for _ in range(2)]
+        yy, xx = torch.meshgrid(torch.arange(net_h, device=device), torch.arange(net_w, device=device), indexing="ij")
+        self._grid = torch.stack([xx, yy], dim=-1).float()[None]                                  # (1, H, W, 2) px
+        self._span = torch.tensor([net_w - 1.0, net_h - 1.0], device=device)
+        self._bind = []
+        if gpu:
+            for k in range(2):                               # k = 0 forward, 1 backward: the same pictures, swapped
+                iob = session.io_binding()
+                for name, tensor in zip(self._inputs, (self._in[k], self._in[1 - k])):
+                    iob.bind_input(name, "cuda", self._device.index, np.float32, tuple(tensor.shape), tensor.data_ptr())
+                iob.bind_output(self._output, "cuda", self._device.index, np.float32, tuple(self._out[k].shape),
+                                self._out[k].data_ptr())
+                self._bind.append(iob)
+        self._session = session
+
+    # -- the network ----------------------------------------------------------
+    def _put(self, k, image, fit):
+        torch, grow = self._t, self._t.nn.functional
+        t = torch.from_numpy(np.ascontiguousarray(image)).to(self._device)
+        t = (t[None, None] if t.ndim == 2 else t.permute(2, 0, 1)[None]).float()
+        if (fit.nw, fit.nh) != (fit.w, fit.h):
+            t = grow.interpolate(t, (fit.nh, fit.nw), mode="bilinear", antialias=True, align_corners=False)
+        net_w, net_h = self.size
+        edges = (fit.x, net_w - fit.nw - fit.x, fit.y, net_h - fit.nh - fit.y)
+        self._in[k].copy_(grow.pad(t, edges, mode="replicate") if any(edges) else t).div_(255.0)       # grey: 3 x alike
+
+    def _run(self, k):
+        if self._bind:
+            self._t.cuda.current_stream(self._device).synchronize()            # ORT runs on a stream of its own
+            self._session.run_with_iobinding(self._bind[k])
+            self._bind[k].synchronize_outputs()
+        else:
+            feed = dict(zip(self._inputs, (self._in[k].numpy(), self._in[1 - k].numpy())))
+            self._out[k].copy_(self._t.from_numpy(self._session.run([self._output], feed)[0]))
+        return self._out[k]
+
+    def infer(self, prev, curr):
+        """Forward flow in network pixels, left on the device: (1, 2, net_h, net_w). Overwritten by the next call."""
+        if self._session is None:
+            raise RuntimeError("NeuFlowV2Backend is closed")
+        if prev.shape != curr.shape or prev.dtype != np.uint8 or curr.dtype != np.uint8:
+            raise ValueError("NeuFlow needs two uint8 pictures of one size")
+        self._fit = _Fit(prev.shape, *self.size)
+        self._put(0, prev, self._fit)
+        self._put(1, curr, self._fit)
+        return self._run(0)
+
+    def _sample(self, field, at):                            # field (1, C, H, W) read at (1, h, w, 2) network px
+        return self._t.nn.functional.grid_sample(field, at / self._span * 2.0 - 1.0, align_corners=True,
+                                                 padding_mode="border")
+
+    def _checked(self, prev, curr, tau):
+        """(forward flow, backward flow, valid (net_h, net_w)); `tau` in network pixels."""
+        fwd = self.infer(prev, curr)
+        bwd, fit = self._run(1), self._fit
+        to = self._grid + fwd.permute(0, 2, 3, 1)
+        trip = (fwd + self._sample(bwd, self._t.nan_to_num(to))).norm(dim=1)[0]
+        x, y = to[0, ..., 0], to[0, ..., 1]
+        inside = (x >= fit.x) & (x <= fit.x + fit.nw - 1) & (y >= fit.y) & (y <= fit.y + fit.nh - 1)
+        return fwd, bwd, (trip < tau) & inside               # a NaN round trip compares False
+
+    # -- what callers use -----------------------------------------------------
+    def _to_frame(self, flow):
+        fit, torch = self._fit, self._t
+        part = torch.nan_to_num(fit.crop(flow), posinf=0.0, neginf=0.0)
+        part = torch.nn.functional.interpolate(part, (fit.h, fit.w), mode="bilinear", align_corners=False)
+        return (part[0].permute(1, 2, 0) / torch.from_numpy(fit.scale).to(self._device)).cpu().numpy()
+
+    def compute_flow(self, prev_bgr, curr_bgr) -> np.ndarray:
+        """(H, W, 2) float32: where each pixel of `prev_bgr` went, in frame pixels."""
+        return self._to_frame(self.infer(prev_bgr, curr_bgr))
+
+    def compute_bidirectional_flow(self, prev_bgr, curr_bgr, tau: float = 1.5):
+        """(fwd, bwd, valid). `valid` is False where |fwd(p) + bwd(p + fwd(p))| >= `tau` frame pixels: covered by
+        something, uncovered, or out of the picture. A large frame is checked no finer than half a network pixel."""
+        fit = _Fit(prev_bgr.shape, *self.size)
+        fwd, bwd, ok = self._checked(prev_bgr, curr_bgr, max(0.5, float(tau) * float(fit.scale.min())))
+        part = fit.crop(ok).cpu().numpy().astype(np.uint8)
+        valid = cv2.resize(part, (fit.w, fit.h), interpolation=cv2.INTER_NEAREST).astype(bool)
+        return self._to_frame(fwd), self._to_frame(bwd), valid
+
+    def track_checked(self, prev, nxt, pts):
+        """`track`, with status 0 for every point that fails the forward-backward check."""
+        fwd, _bwd, ok = self._checked(prev, nxt, NEUFLOW_FB_TAU)
+        fit, p = self._fit, np.asarray(pts, np.float32).reshape(-1, 2)
+        at = self._t.from_numpy(fit.to_net(p).astype(np.float32)).to(self._device)[None, None]
+        got = self._t.cat([self._sample(fwd, at), self._sample(ok[None, None].float(), at)], dim=1)[0, :, 0].cpu().numpy()
+        inside = (p >= 0).all(1) & (p[:, 0] <= fit.w - 1) & (p[:, 1] <= fit.h - 1)
+        good = inside & np.isfinite(got).all(0) & (got[2] > 0.99)              # all four neighbours are valid
+        new = p + np.where(good[:, None], got[:2].T / fit.scale, 0.0)
+        return (new.astype(np.float32).reshape(-1, 1, 2), good.astype(np.uint8).reshape(-1, 1),
+                np.zeros((len(p), 1), np.float32))
+
+    track = track_checked
+
+    def close(self) -> None:
+        if self._session is None:
+            return
+        self._bind, self._session = [], None
+        self._in = self._out = self._grid = self._span = None
+        if self._device.type == "cuda":
+            self._t.cuda.empty_cache()
+
+
 # ── selection ────────────────────────────────────────────────────────────────────────────────────────
-_CHOICES = ("auto", "cv", "torch", "nvof")
+_CHOICES = ("auto", "neuflow_v2", "cv", "torch", "nvof")
 
 
 def requested() -> str:
     raw = str(os.environ.get("ROOP_FLOW_BACKEND", "auto") or "auto").strip().lower()
     return raw if raw in _CHOICES else "auto"
+
+
+class _NotAvailable(RuntimeError):
+    """An ordinary reason not to use a back end on this machine, not a fault."""
+
+
+def _open_neuflow() -> NeuFlowV2Backend:
+    """Build it for the running stage: asks the VRAM governor first, and `model_lifecycle.end_stage` closes it."""
+    import roop.globals
+    from roop import model_lifecycle, vram_governor
+    if all("CPU" in str(p) for p in (roop.globals.execution_providers or ())):
+        raise _NotAvailable("no GPU provider is active")
+    if not vram_governor.admit_transient("neuflow_v2", NEUFLOW_VRAM_MB):
+        raise _NotAvailable("not enough free video memory")
+    try:
+        backend = NeuFlowV2Backend()
+    except BaseException:
+        vram_governor.release_transient("neuflow_v2")
+        raise
+
+    def release():
+        backend.close()
+        vram_governor.release_transient("neuflow_v2")
+    model_lifecycle.hold_for_stage("stage2", "neuflow_v2", release)
+    return backend
 
 
 def select(choice: Optional[str] = None, *, win: int = 15, levels: int = 3, log=None) -> PointTracker:
@@ -275,6 +470,17 @@ def select(choice: Optional[str] = None, *, win: int = 15, levels: int = 3, log=
     def cv_tracker():
         return CvLK(win=win, levels=levels)
 
+    if choice in ("neuflow_v2", "auto"):
+        try:
+            return _open_neuflow()
+        except Exception as exc:
+            from roop.model_integrity import DownloadError
+            if not isinstance(exc, (_NotAvailable, DownloadError)):          # DownloadError: blocked or missing weights
+                _swallowed("roop/flow_backend.py:neuflow_v2", exc, "falling back to another flow back end")
+            if choice == "neuflow_v2":
+                say("[Flow] ROOP_FLOW_BACKEND=neuflow_v2 is not available (%s); using CPU Lucas-Kanade." % exc)
+                return cv_tracker()
+            say("[Flow] NeuFlow v2 is not available (%s)." % exc)
     if choice in ("nvof", "auto"):
         reason = nvof_unavailable_reason()
         if reason is None:

@@ -580,6 +580,8 @@ class BatchProcessingMixin:
             _scheduler_enabled = str(os.environ.get(
                 'ROOP_UNIFIED_SCHEDULER', '1')).strip().lower() not in (
                     '0', 'false', 'no', 'off')
+            from roop.model_lifecycle import end_stage
+            end_stage('stage2')                 # a backstop: the pre-pass frees its own, also when it fails
             if _scheduler_enabled:
                 self._runtime_scheduler = UnifiedRuntimeScheduler(
                     self.runtime_profile.hardware,

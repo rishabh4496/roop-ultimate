@@ -753,7 +753,6 @@ class InstallerSignoff(unittest.TestCase):
         'torchvision': 'torch.js, with torch',
         'onnxruntime': 'provision_runtime.py / ort_package_detector.py choose onnxruntime-gpu vs -directml vs cpu',
         'starlette': 'a hard dependency of fastapi',
-        'scipy': 'a hard dependency of insightface and librosa',
         'sklearn': 'a hard dependency of insightface and librosa (scikit-learn)',
         'yaml': 'a hard dependency of gradio (PyYAML)',
         'cv2': 'opencv-python-headless',
