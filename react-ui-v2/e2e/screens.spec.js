@@ -139,9 +139,9 @@ test('face manager: builder, radar and morph lab; two picks blend two identities
   expect(v2.errors).toEqual([]);
 });
 
-test('editor: transform, enhance and video-to-faceset panels', async ({ page, v2 }) => {
+test('editor: transform, enhance and faceset builder link', async ({ page, v2 }) => {
   await openScreen(page, 'editor');
-  await expect(page.locator('[data-testid="editor-transform"], [data-testid="editor-enhance"], [data-testid="editor-faceset"]')).toHaveCount(3);
+  await expect(page.locator('[data-testid="editor-transform"], [data-testid="editor-enhance"], [data-testid="editor-faceset-link"]')).toHaveCount(3);
   expect(v2.errors).toEqual([]);
 });
 

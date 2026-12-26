@@ -43,11 +43,9 @@ test('A-tier presets, accordions, diagnostic overlays and scene keyframe markers
     await expect(page.getByTestId('pv-diag-mask')).toHaveCount(0);
   });
 
-  await test.step('Final and Wipe turn the diagnostics off', async () => {
-    await page.getByTestId('inspect-wipe').click();
-    await expect(page.getByTestId('pv-diag-hud')).toHaveCount(0);
-    await page.getByTestId('inspect-final').click();
-    await expect(page.getByTestId('inspect-final')).toHaveAttribute('aria-checked', 'true');
+  await test.step('toggling active overlay off returns to clean viewport', async () => {
+    await page.getByTestId('inspect-hud').click();
+    await expect(page.getByTestId('inspect-hud')).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByTestId('pv-diag-hud')).toHaveCount(0);
   });
 

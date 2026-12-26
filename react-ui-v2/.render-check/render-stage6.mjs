@@ -125,10 +125,10 @@ console.log('── scene keyframe markers ────────────�
 
 console.log('── inspector modes ─────────────────────────────────────────');
 {
-  ok('four inspector modes', D.INSPECT.map((m) => m.id).join() === 'final,wipe,mask,hud');
-  ok('compare lights wipe', D.inspectOf('compare', 'none') === 'wipe');
+  ok('two inspector overlay toggles', D.INSPECT.map((m) => m.id).join() === 'mask,hud');
+  ok('compare lights no overlay toggle', D.inspectOf('compare', 'none') === null);
   ok('swap + mask lights mask, swap + hud lights the HUD', D.inspectOf('swap', 'mask') === 'mask' && D.inspectOf('swap', 'hud') === 'hud');
-  ok('swap with no overlay is the final output', D.inspectOf('swap', 'none') === 'final');
+  ok('swap with no overlay lights no toggle', D.inspectOf('swap', 'none') === null);
   ok('other preview modes light nothing', D.inspectOf('original', 'none') === null);
 }
 

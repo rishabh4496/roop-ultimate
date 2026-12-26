@@ -340,9 +340,9 @@ for (const [name, wrong] of [['late', null], ['{}', '{}'], ['null', 'null'], ['[
     page.on('pageerror', (e) => crashes.push(e.message));
     if (wrong === null) await page.route((u) => u.pathname.startsWith('/api/'), async (r) => { await new Promise((ok) => { setTimeout(ok, 1500); }); await r.fallback(); });
     else await page.route((u) => ['/api/models/engines', '/api/quality/exceptions', '/api/history', '/api/projects', '/api/provenance/receipt'].includes(u.pathname), (r) => r.fulfill({ contentType: 'application/json', body: wrong }));
-    for (const id of ['model-center', 'models', 'outputs', 'history']) {
+    for (const [id, root] of [['model-center', 'models'], ['models', 'models'], ['outputs', 'outputs'], ['history', 'history']]) {
       await page.goto(`#/${id}`);
-      await expect(page.getByTestId(id), `${id} opens`).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId(root), `${id} opens`).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('main')).not.toContainText(/something went wrong|crashed/i);
     }
     expect(crashes).toEqual([]);

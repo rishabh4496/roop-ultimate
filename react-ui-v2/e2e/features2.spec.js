@@ -200,9 +200,9 @@ test('people tools: add an angle, find angles, merge two people, scan the clip a
   expect(v2.errors).toEqual([]);
 });
 
-test('settings → tuning: TRT cache clear, recognition apply, benchmark run + apply, auto-tune start', async ({ page, v2 }) => {
-  await page.goto('#/settings?tab=tuning', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('tuning').waitFor({ timeout: 20_000 });
+test('models + settings → tuning: TRT cache clear & recognition apply in Models, benchmark run + apply & auto-tune start in Tuning', async ({ page, v2 }) => {
+  await page.goto('#/models', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('models').waitFor({ timeout: 20_000 });
 
   await expect(page.getByTestId('trt-status')).toBeVisible();
   await expect(page.getByTestId('trt-ns').first()).toBeVisible();
@@ -218,6 +218,9 @@ test('settings → tuning: TRT cache clear, recognition apply, benchmark run + a
   await model.selectOption(options.find((v) => v !== 'default') || options[0]);
   await page.getByTestId('recog-apply').click();
   await expect.poll(() => v2.posted('/api/recognition/set')).toBe(true);
+
+  await page.goto('#/settings?tab=tuning', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('tuning').waitFor({ timeout: 20_000 });
 
   await page.getByTestId('bench-start').click();
   await expect.poll(() => v2.posted('/api/benchmark/start')).toBe(true);

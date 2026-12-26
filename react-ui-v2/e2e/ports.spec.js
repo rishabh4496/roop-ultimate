@@ -160,19 +160,16 @@ test('blend keyframes: shares, a bezier easing and the engine\'s track readout',
   expect(v2.errors).toEqual([]);
 });
 
-test('video to faceset: the frame under the slider is shown (Editor and Face Manager)', async ({ page, v2 }) => {
+test('video to faceset: Editor links to Face Manager Builder, where the frame under the slider is shown', async ({ page, v2 }) => {
   await openScreen(page, 'editor');
-  const panel = page.getByTestId('editor-faceset');
-  await panel.locator('input[type=file]').setInputFiles({ name: 'clip.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not really a video') });
-  const img = panel.getByTestId('clip-frame').locator('img');
-  await expect(img).toHaveAttribute('src', /\/api\/facemgr\/frame\?frame=1&/);
-  await panel.getByRole('slider', { name: 'Frame' }).fill('40');
-  await expect(img).toHaveAttribute('src', /frame=40&/);
-  await expect.poll(() => img.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
-
+  await expect(page.getByTestId('editor-faceset-link')).toBeVisible();
   await openScreen(page, 'faces');
   await page.locator('input[type=file][accept="image/*,video/*"]').setInputFiles({ name: 'clip2.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
-  await expect(page.getByTestId('clip-frame').locator('img')).toHaveAttribute('src', /frame=1&/);
+  const img = page.getByTestId('clip-frame').locator('img');
+  await expect(img).toHaveAttribute('src', /\/api\/facemgr\/frame\?frame=1&/);
+  await page.getByRole('slider', { name: 'Frame' }).fill('40');
+  await expect(img).toHaveAttribute('src', /frame=40&/);
+  await expect.poll(() => img.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
   expect(v2.errors).toEqual([]);
 });
 
