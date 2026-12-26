@@ -1,0 +1,2 @@
+.roto-canvas { position: absolute; inset: 0; z-index: 4; display: block; max-width: 100%; max-height: 100%; background: transparent; touch-action: none; outline: 0; }
+.roto-canvas:focus-visible { outline: 2px solid var(--engrave); outline-offset: -3px; }
