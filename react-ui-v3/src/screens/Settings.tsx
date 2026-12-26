@@ -5,16 +5,17 @@ import { useStore } from 'zustand';
 import schema from '@schema';
 import { askFirst } from '@state/ask';
 import { notify } from '@state/notices';
-import { machineWrites, refreshHardware, refreshUpdateCheck, tuningWrites, useAutotune, useBenchmarkProgress, useBenchmarkPrompt, useBenchmarkResult, useHardware, useSettingsDefaults, useStorageReview, useTerms, useUpdateCheck, useMeta } from '@state/queries';
+import { machineWrites, refreshHardware, refreshUpdateCheck, tuningWrites, useAutotune, useBenchmarkProgress, useBenchmarkPrompt, useBenchmarkResult, useHardware, useSettingsDefaults, useStorageReview, useTerms, useUpdateCheck, useMeta, useRuntimeReport } from '@state/queries';
 import type { EngineMeta } from '../engine';
 import { messageOf } from '../engine';
 import { useStudio } from '../engine/studio';
+import { copyText } from '../engine/models/outputActions';
 import { differsFromDefault, exportDoc, matches, parseImport, type SettingItem } from '../engine/models/settingsModel';
 import { motionStore, setMotionTier, type MotionTier } from '../motion3d/motionGovernor';
 import { setChassis, useShell, type Chassis } from '../shell/shellStore';
 import { useCommands, useShortcuts, type Command, type ShortcutGroup } from '../shell/commands';
 import { go, useRoute } from '../shell/router';
-import { Button, Empty, ErrorState, Meter, SearchBox, Segmented, Select, Skeleton, Switch, TextInput, NumberInput, Tabs, Tally } from '../ui';
+import { Button, Empty, ErrorState, Meter, SearchBox, Segmented, Select, Skeleton, Switch, TextInput, NumberInput, Section, Tabs, Tally } from '../ui';
 import { Facts } from './desk';
 import './settings.css';
 
@@ -166,6 +167,22 @@ function StoragePanel() {
   );
 }
 
+const plain = (v: unknown) => (v === null || v === undefined || v === '' ? 'not reported' : typeof v === 'object' ? JSON.stringify(v, null, 1) : String(v));
+
+/** Every section of the engine's report as it was sent, for a bug report or a closer look. */
+function RuntimeReport() {
+  const report = useRuntimeReport();
+  const sections = Object.entries(report.data?.sections ?? {});
+  return (
+    <section className="settings-block" aria-labelledby="report-title"><header className="settings-subhead"><div><h2 id="report-title">Engine report</h2><p>What the engine says about itself and its last run.</p></div>
+      <div className="flex gap-2"><Button disabled={!sections.length} why="Nothing was reported" onClick={() => { void copyText(JSON.stringify(report.data, null, 2), 'Copied the engine report'); }}>Copy the report</Button><Button busy={report.isFetching} onClick={() => { void report.refetch(); }}>Read again</Button></div></header>
+      {report.isPending ? <Skeleton lines={3} label="Reading the engine report" /> : report.isError ? <ErrorState title="The engine report is unavailable" error={report.error} onRetry={() => { void report.refetch(); }} /> : !sections.length ? <Empty title="The engine reported no sections" />
+        : sections.map(([name, s]) => <Section key={name} title={name.charAt(0) + name.slice(1).toLowerCase().replaceAll('_', ' ')} defaultOpen={false} aside={s.status ? <span className="count">{s.status.toLowerCase()}</span> : undefined}>
+          <Facts rows={Object.entries(s.values ?? {}).map(([k, v]) => [k.replaceAll('_', ' '), <span key={k} className="report-value">{plain(v)}</span>])} /></Section>)}
+    </section>
+  );
+}
+
 function MachinePanel() {
   const client = useQueryClient();
   const hardware = useHardware();
@@ -202,6 +219,7 @@ function MachinePanel() {
           ['RAM available', showValue(h.ram_available_gb ?? h.ram_free_gb) && `${showValue(h.ram_available_gb ?? h.ram_free_gb)} GB`], ['CUDA', h.cuda_version], ['TensorRT', h.tensorrt_version], ['ONNX Runtime', h.onnxruntime_version], ['Platform', h.platform],
         ]} /> : <Empty title="Hardware facts are not available">{h?.message ?? 'The engine did not return this machine’s hardware profile.'}</Empty>}
       </section>
+      <RuntimeReport />
       <section className="settings-block" aria-labelledby="benchmark-title"><header className="settings-subhead"><div><h2 id="benchmark-title">Benchmark</h2><p>Run the engine’s selected workload and keep its measured result.</p></div></header>
         {prompt.isPending ? <Skeleton lines={2} label="Loading benchmark choices" /> : prompt.isError ? <ErrorState title="Benchmark choices are unavailable" error={prompt.error} onRetry={() => { void prompt.refetch(); }} /> : <>
           <div className="settings-actions"><Select label="Faces" value={faceValue} options={prompt.data?.face_choices?.map((x) => ({ value: x.value, label: x.label })) ?? []} onChange={setFaces} /><Select label="Workload" value={modeValue} options={prompt.data?.mode_choices?.map((x) => ({ value: x.value, label: x.label })) ?? []} onChange={setMode} /><Button variant="key" busy={benchmark.isPending || !!progress.data?.running} disabled={!prompt.data?.can_run || !prompt.data?.face_choices?.length || !prompt.data?.mode_choices?.length || !!progress.data?.running} why={prompt.data?.warnings?.join(' ') || 'The engine did not list benchmark choices'} onClick={startBenchmark}>Start benchmark</Button>{progress.data?.running && <Button variant="danger" busy={cancelBench.isPending} onClick={() => cancelBench.mutate()}>Cancel benchmark</Button>}</div>

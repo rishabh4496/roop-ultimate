@@ -46,6 +46,11 @@ export const keys = {
   liveSources: ['live', 'sources'],
   liveAudio: ['live', 'audio'],
   tracking: ['tracking'],
+  headPose: ['head-pose'],
+  frameOps: ['frame-ops'],
+  runtimeReport: ['runtime-report'],
+  faceRadar: ['face-radar'],
+  morph: ['morph'],
 } as const;
 
 export type QueryKey = readonly unknown[];
@@ -58,6 +63,8 @@ const RULES: ReadonlyArray<readonly [RegExp, readonly QueryKey[]]> = [
   [/^\/api\/faceset\/library\/(save|delete|rename|import|rebuild_thumbs)$/, [keys.facesets]],
   [/^\/api\/(facemgr\/morph\/save|identity\/export_fsz)$/, [keys.facesets]],
   [/^\/api\/facemgr\/build$/, [keys.outputs]],
+  [/^\/api\/facemgr\/(add|faceset|cut|remove|prune|auto_prune|clear)$/, [keys.faceRadar, keys.morph]],
+  [/^\/api\/(source|faceset\/library)\//, [keys.morph]],
   [/^\/api\/settings$/, [keys.meta, keys.benchmarkPrompt]],
   [/^\/api\/(benchmark\/(apply|revert|profiles\/apply)|autotune\/revert)$/, [keys.meta, keys.benchmarkPrompt]],
   [/^\/api\/trt_cache\/clear$/, [keys.trtCache]],

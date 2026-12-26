@@ -11,9 +11,10 @@ import { downloadText, cutListDocument } from '../engine/interchange';
 import { CompareStage } from '../editor/CompareStage';
 import { ReviewDesk } from '../editor/ReviewDesk';
 import { RecoveryDesk } from '../editor/RecoveryDesk';
+import { ToolsDesk } from '../editor/ToolsDesk';
 import './Editor.css';
 
-type Desk = 'compare' | 'review' | 'recovery' | 'nle';
+type Desk = 'compare' | 'review' | 'recovery' | 'nle' | 'tools';
 
 const SHORTCUTS: ShortcutGroup[] = [{ title: 'Editor', items: [{ keys: ['←', '→'], label: 'Step one frame in the comparison' }, { keys: ['Shift', '←', '→'], label: 'Step ten frames' }] }];
 
@@ -90,6 +91,7 @@ export default function Editor() {
   const commands = useMemo<Command[]>(() => [
     { id: 'editor.compare', label: 'Compare an output', group: 'Editor', run: () => { setDesk('compare'); requestAnimationFrame(() => document.getElementById('editor-compare')?.focus()); }, keywords: ['wipe', 'pixel diff', 'loupe'] },
     { id: 'editor.review', label: 'Review flagged frames', group: 'Editor', run: () => { setDesk('review'); requestAnimationFrame(() => document.getElementById('editor-review')?.focus()); }, keywords: ['faults', 'quality'] },
+    { id: 'editor.tools', label: 'Resize, crop, turn or enhance a file', group: 'Editor', run: () => { setDesk('tools'); requestAnimationFrame(() => document.getElementById('editor-tools')?.focus()); }, keywords: ['transform', 'upscale', 'colorize', 'audio', 'fps', 'filter'] },
   ], []);
   useCommands(commands);
   useShortcuts(SHORTCUTS);
@@ -98,6 +100,7 @@ export default function Editor() {
   const tabs = [
     { id: 'compare' as const, label: 'Compare' }, { id: 'review' as const, label: 'Review' },
     { id: 'recovery' as const, label: 'Recovery' }, { id: 'nle' as const, label: 'NLE' },
+    { id: 'tools' as const, label: 'File tools' },
   ];
   const body = desk === 'compare'
     ? <Pane title="Output comparison" className="ed-pane" padded={false}>
@@ -110,11 +113,12 @@ export default function Editor() {
       </Pane>
     : desk === 'review' ? <Pane title="Review desk" className="ed-pane" padded={false}><ReviewDesk /></Pane>
       : desk === 'recovery' ? <Pane title="Recovery desk" className="ed-pane" padded={false}><RecoveryDesk /></Pane>
+        : desk === 'tools' ? <Pane title="File tools" className="ed-pane" padded={false}><ToolsDesk /></Pane>
         : <Pane title="Timeline interchange" className="ed-pane"><Interchange output={output} /></Pane>;
 
   return (
     <div className="screen-editor" data-testid="editor">
-      <div className="ed-head"><div><h1>Editor</h1><p>Check an output against its source, review flagged frames, and move a cut list between tools.</p></div>
+      <div className="ed-head"><div><h1>Editor</h1><p>Check an output against its source, review flagged frames, move a cut list between tools, and resize or enhance a file.</p></div>
         <Button size="sm" icon={RotateCcw} onClick={() => { void refetch(); }}>Refresh outputs</Button>
       </div>
       <Tabs label="Editor workspaces" tabs={tabs} value={desk} onChange={setDesk}>{body}</Tabs>

@@ -68,6 +68,16 @@
 .ed-recovery-row > div { flex: 1; min-width: 220px; }
 .ed-recovery-row h3, .ed-recovery-row p { margin: 0; }
 .ed-recovery-row p { color: var(--text-2); }
+.ed-tools { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); outline: none; }
+.ed-tool-form { display: grid; align-content: start; gap: 12px; padding: 12px; border-right: 1px solid var(--line); }
+.ed-tool-stage { min-width: 0; padding: 12px; }
+.ed-file { min-width: 0; overflow-wrap: anywhere; }
+.ed-saved { margin-top: 8px; }
+.ed-saved > .figures { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .ed-tools { grid-template-columns: minmax(0, 1fr); }
+  .ed-tool-form { border-right: 0; border-bottom: 1px solid var(--line); }
+}
 @media (max-width: 700px) {
   .screen-editor { padding: 10px; }
   .ed-head { align-items: center; }

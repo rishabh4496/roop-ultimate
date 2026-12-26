@@ -38,6 +38,18 @@ V3_EXTRA_ROUTES = {
     "/api/timeline/import_otio": "import an OpenTimelineIO timeline",
     "/api/provenance/verify": "verify an output's provenance receipt",
     "/api/provenance/receipt": "read the provenance signing receipt status",
+    # UI 2.0 workflows the first V3 gate did not name, so V3 shipped without them.
+    "/api/extras/apply": "resize, crop, turn and re-sound a file",
+    "/api/extras/frame_ops": "list the engine's picture tools",
+    "/api/extras/enhance": "run a picture tool over a file",
+    "/api/facemgr/radar": "show which directions a faceset covers",
+    "/api/facemgr/auto_prune": "remove blurry and repeated faces",
+    "/api/facemgr/morph/candidates": "list the identities a blend can use",
+    "/api/facemgr/morph/blend": "measure a blend",
+    "/api/facemgr/morph/preview": "try a blend in the Studio",
+    "/api/facemgr/morph/save": "save a blend to the library",
+    "/api/trajectory/pose": "show the head angles of the running render",
+    "/api/runtime/state": "show the engine's own report",
 }
 
 ALL_REQUIRED_ROUTES = {**REQUIRED_ROUTES, **V2_MUST_HAVE, **V3_EXTRA_ROUTES}

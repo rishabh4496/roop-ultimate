@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanFace } from 'lucide-react';
+import { create } from 'zustand';
 import { useStudio } from '../engine/studio';
 import { usePeople } from '../studio/usePeople';
 import { mappedSource } from '../engine/models/people';
@@ -9,6 +10,8 @@ import { messageOf, postFile, postFiles, postJSON } from '../engine/api';
 import { askFirst, confirmFirst } from '../state/ask';
 import { setTransient, transientStore } from '../state/transientStore';
 import { useCommands, useShortcuts, type Command, type ShortcutGroup } from '../shell/commands';
+import { Coverage } from '../faces/Coverage';
+import { Blend } from '../faces/Blend';
 import { Button, Empty, NumberInput, Pane, Select, TextInput } from '../ui';
 import './FaceManager.css';
 
@@ -16,7 +19,10 @@ interface BuilderReply { faces?: string[]; scores?: number[]; meta?: Array<Recor
 interface BuilderState { faces: string[]; scores: number[]; meta: Array<Record<string, unknown>>; video: string; frames: number }
 const FACE_SHORTCUTS: ShortcutGroup[] = [{ title: 'Face Manager', items: [{ keys: ['A'], label: 'Auto-capture people from the selected clip' }, { keys: ['B'], label: 'Open the faceset builder' }] }];
 const EMPTY: BuilderState = { faces: [], scores: [], meta: [], video: '', frames: 0 };
-const takeBuilder = (r: BuilderReply): BuilderState => ({ faces: Array.isArray(r.faces) ? r.faces : [], scores: Array.isArray(r.scores) ? r.scores : [], meta: Array.isArray(r.meta) ? r.meta : [], video: r.video || '', frames: Number(r.frames) || 0 });
+// Only the reply that adds a clip names it, so the clip stays until the builder is cleared.
+const takeBuilder = (r: BuilderReply, held: BuilderState): BuilderState => ({ faces: Array.isArray(r.faces) ? r.faces : [], scores: Array.isArray(r.scores) ? r.scores : [], meta: Array.isArray(r.meta) ? r.meta : [], video: r.video || held.video, frames: Number(r.frames) || held.frames });
+/** The engine keeps the faces while other tabs and pages are open, so this does too. */
+const useBuilder = create<BuilderState>()(() => EMPTY);
 
 function scopeLine(): string {
   const s = useStudio.getState();
@@ -107,7 +113,9 @@ function FacePairs() {
 }
 
 function Builder() {
-  const [state, setState] = useState<BuilderState>(EMPTY);
+  const state = useBuilder();
+  const take = (reply: BuilderReply) => useBuilder.setState(takeBuilder(reply, useBuilder.getState()));
+  const faceList = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState('');
   const [threshold, setThreshold] = useState(0.35);
   const frameRange = useRef<HTMLInputElement>(null);
@@ -138,13 +146,13 @@ function Builder() {
       if (!allowed) return undefined;
       started = true;
       setBusy('add'); setError(''); setResult('');
-      return postFiles<BuilderReply>('/api/facemgr/add', files, { detector: 'scrfd', restore: 'false' }, { timeout: 0 }).then((reply) => setState(takeBuilder(reply)));
+      return postFiles<BuilderReply>('/api/facemgr/add', files, { detector: 'scrfd', restore: 'false' }, { timeout: 0 }).then(take);
     }).catch((e: unknown) => setError(messageOf(e))).finally(() => { if (started) setBusy(''); });
   };
   const update = (route: string, body: Record<string, unknown>, label: string): Promise<void> => {
     setBusy(label); setError(''); setResult('');
     return postJSON<BuilderReply>(route, body, { timeout: 0 })
-      .then((reply) => setState(takeBuilder(reply)))
+      .then((reply) => { if (route === '/api/facemgr/clear') useBuilder.setState(EMPTY); take(reply); })
       .catch((e: unknown) => { setError(messageOf(e)); throw e; })
       .finally(() => setBusy((current) => (current === label ? '' : current)));
   };
@@ -186,7 +194,7 @@ function Builder() {
   const openFaceset = (file: File | undefined) => {
     if (!file || busy) return;
     setBusy('faceset'); setError('');
-    void postFile<BuilderReply>('/api/facemgr/faceset', file).then((reply) => { setState(takeBuilder(reply)); setResult(''); }).catch((e: unknown) => setError(messageOf(e))).finally(() => setBusy((current) => (current === 'faceset' ? '' : current)));
+    void postFile<BuilderReply>('/api/facemgr/faceset', file).then((reply) => { take(reply); setResult(''); }).catch((e: unknown) => setError(messageOf(e))).finally(() => setBusy((current) => (current === 'faceset' ? '' : current)));
   };
   return <div className="fm-builder">
     <div className="fm-builder-actions"><input ref={photos} className="sr-only" type="file" multiple accept="image/*,video/*" aria-label="Add face images or a clip" onChange={(e) => { void add(Array.from(e.target.files || [])); e.target.value = ''; }} /><input ref={fsz} className="sr-only" type="file" accept=".fsz,.fsz3d" aria-label="Open faceset file" onChange={(e) => { void openFaceset(e.target.files?.[0]); e.target.value = ''; }} />
@@ -197,7 +205,7 @@ function Builder() {
     {busy && <p role="status">{busy === 'add' ? 'Reading faces…' : `${busy} in progress…`}</p>}
     {error && <p className="fm-error" role="alert">Face set operation failed: {error}</p>}
     {result && <p className="fm-success" role="status">Built {result}</p>}
-    {!state.faces.length && !busy ? <Empty title="Face set builder is empty" icon={ScanFace}>Add photos of one person or a clip, review the detected faces, then build an .fsz file.</Empty> : <div className="fm-builder-grid">{state.faces.map((face, index) => <article className="fm-builder-face" key={`${face.slice(0, 40)}-${index}`}><img src={face} alt={`Builder face ${index + 1}`} /><div><strong>Face {index + 1}</strong><span>{typeof state.scores[index] === 'number' ? `Quality ${(state.scores[index]! * 100).toFixed(0)}%` : 'Quality not reported'}</span><Button size="sm" variant="danger" onClick={() => { void remove(index); }}>Remove face</Button></div></article>)}</div>}
+    {!state.faces.length && !busy ? <Empty title="Face set builder is empty" icon={ScanFace}>Add photos of one person or a clip, review the detected faces, then build an .fsz file.</Empty> : <><Coverage<BuilderReply> count={state.faces.length} onReply={take} onPick={(i) => { const card = faceList.current?.children[i]; if (card instanceof HTMLElement) { card.scrollIntoView({ block: 'nearest' }); card.focus(); } }} /><div ref={faceList} className="fm-builder-grid">{state.faces.map((face, index) => <article tabIndex={-1} className="fm-builder-face" key={`${face.slice(0, 40)}-${index}`}><img src={face} alt={`Builder face ${index + 1}`} /><div><strong>Face {index + 1}</strong><span>{typeof state.scores[index] === 'number' ? `Quality ${(state.scores[index]! * 100).toFixed(0)}%` : 'Quality not reported'}</span><Button size="sm" variant="danger" onClick={() => { void remove(index); }}>Remove face</Button></div></article>)}</div></>}
     {faces > 0 && <p className="fm-muted">The cast currently contains {faces} saved source entr{faces === 1 ? 'y' : 'ies'}.</p>}
   </div>;
 }
@@ -206,7 +214,7 @@ export default function FaceManager() {
   const sources = useStudio((s) => s.sources);
   const busy = useStudio((s) => s.busy === 'sources');
   const photoInput = useRef<HTMLInputElement>(null);
-  const [tab, setTab] = useState<'people' | 'pairs' | 'builder'>('people');
+  const [tab, setTab] = useState<'people' | 'pairs' | 'builder' | 'blend'>('people');
   const addPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     if (!await confirmAuthorization('adding these source face photos to the cast', Array.from(files, (f) => f.name))) return;
@@ -220,6 +228,7 @@ export default function FaceManager() {
   const commands = useMemo<Command[]>(() => [
     { id: 'faces.capture', label: 'Capture every face in the clip', group: 'Face Manager', run: () => { void captureAll(); } },
     { id: 'faces.builder', label: 'Open the faceset builder', group: 'Face Manager', run: () => setTab('builder') },
+    { id: 'faces.blend', label: 'Blend identities into a new faceset', group: 'Face Manager', run: () => setTab('blend'), keywords: ['morph', 'mix'] },
   ], [captureAll]);
   useCommands(commands); useShortcuts(FACE_SHORTCUTS);
   useEffect(() => {
@@ -235,10 +244,11 @@ export default function FaceManager() {
   }, [captureAll]);
   return <div className="screen-faces" data-testid="face-manager">
     <header className="fm-head"><div><h1>Face Manager</h1><p>Build the cast, group people in a clip, and pair each person with a source.</p></div><div className="fm-head-actions"><input ref={photoInput} className="sr-only" type="file" multiple accept="image/*,.fsz,.fsz3d" aria-label="Add source face photos" onChange={(e) => { void addPhotos(e.target.files); e.target.value = ''; }} /><Button icon={ScanFace} busy={busy} onClick={() => photoInput.current?.click()}>Add source photos</Button><Button onClick={() => { window.location.hash = '#/studio'; }}>Open Studio</Button></div></header>
-    <div className="fm-tabs"><Button pressed={tab === 'people'} onClick={() => setTab('people')}>People and angles</Button><Button pressed={tab === 'pairs'} onClick={() => setTab('pairs')}>Face pairs</Button><Button pressed={tab === 'builder'} onClick={() => setTab('builder')}>Faceset builder</Button></div>
+    <div className="fm-tabs"><Button pressed={tab === 'people'} onClick={() => setTab('people')}>People and angles</Button><Button pressed={tab === 'pairs'} onClick={() => setTab('pairs')}>Face pairs</Button><Button pressed={tab === 'builder'} onClick={() => setTab('builder')}>Faceset builder</Button><Button pressed={tab === 'blend'} onClick={() => setTab('blend')}>Blend identities</Button></div>
     {tab === 'people' && <Pane title="People in the clip" className="fm-pane" padded={false}><PeopleDesk /></Pane>}
     {tab === 'pairs' && <Pane title="Face pairs" className="fm-pane"><FacePairs /></Pane>}
     {tab === 'builder' && <Pane title="Faceset builder" className="fm-pane"><Builder /></Pane>}
+    {tab === 'blend' && <Pane title="Blend identities" className="fm-pane"><Blend /></Pane>}
     {!sources.length && <p className="fm-next">Add one or more source photos to the Studio cast, then capture people in a clip to make face pairs.</p>}
   </div>;
 }

@@ -10,6 +10,7 @@
 .settings-table > div > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .settings-table small { display: block; color: var(--text-3); font-size: 11px; }
 .settings-table-head { position: sticky; top: 0; background: var(--panel); color: var(--text-3); font-size: 11px !important; }
+.report-value { display: block; max-height: 240px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; font: 400 12px/16px var(--font-mono); }
 .terms-copy { max-height: 240px; overflow: auto; margin: 0; border: 1px solid var(--line); background: var(--well); padding: 10px; white-space: pre-wrap; color: var(--text-2); font: 12px/1.6 var(--font-ui); }
 @media (max-width: 820px) {
   .settings-values { grid-template-columns: minmax(0, 1fr); }

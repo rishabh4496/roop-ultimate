@@ -4,7 +4,7 @@ import { getJSON, postFile, postJSON } from '../../engine/api';
 import { useStudio } from '../../engine/studio';
 import type { EngineMeta, Settings } from '../../engine/types';
 import type {
-  DfmEntry, DfmLibrary, EngineInventory, HardwareProfile, HelperModel, ModelCatalog, ModelIntegrity, ProvenanceCheck, ProvenanceReceipt, StageProfile,
+  DfmEntry, DfmLibrary, EngineInventory, FaceRadar, HardwareProfile, HelperModel, ModelCatalog, ModelIntegrity, MorphCandidate, MorphRequest, MorphSummary, ProvenanceCheck, ProvenanceReceipt, RuntimeReport, StageProfile,
   StorageDeleted, StorageReview, Terms, TrtCache, TrtCleared, UpdateCheck,
 } from '../../engine/server';
 import { keys } from './keys';
@@ -37,6 +37,17 @@ export const machineQueries = {
   stageProfile: () => queryOptions({ queryKey: keys.stageProfile, queryFn: () => getJSON<StageProfile>('/api/system/profile', { timeout: 6000 }) }),
   /** The record of the last check; refreshUpdateCheck asks the network. */
   updateCheck: () => queryOptions({ queryKey: keys.update, queryFn: () => getJSON<UpdateCheck>('/api/update/check', { timeout: 60000 }), staleTime: Infinity }),
+  /** The engine's own account of itself, section by section. */
+  runtimeReport: () => queryOptions({ queryKey: keys.runtimeReport, queryFn: () => getJSON<RuntimeReport>('/api/runtime/state', { timeout: 15000 }) }),
+  /** Tool → its models. A list this client cannot read is left out. */
+  frameOps: () => queryOptions({
+    queryKey: keys.frameOps, staleTime: Infinity,
+    queryFn: async () => Object.fromEntries(Object.entries(await getJSON<Record<string, unknown>>('/api/extras/frame_ops')).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].length > 0 && e[1].every((m) => typeof m === 'string'))),
+  }),
+  /** `faces`: how many the builder holds, so another set is another answer. */
+  faceRadar: (faces: number) => queryOptions({ queryKey: [...keys.faceRadar, faces], queryFn: () => getJSON<FaceRadar>('/api/facemgr/radar') }),
+  morphCandidates: () => queryOptions({ queryKey: [...keys.morph, 'candidates'], queryFn: async () => (await getJSON<{ candidates?: MorphCandidate[] }>('/api/facemgr/morph/candidates', { timeout: 30000 })).candidates || [] }),
+  morphBlend: (body: MorphRequest) => queryOptions({ queryKey: [...keys.morph, 'blend', body], queryFn: () => postJSON<MorphSummary>('/api/facemgr/morph/blend', body, { timeout: 60000 }), retry: false }),
   terms: () => queryOptions({ queryKey: keys.terms, queryFn: () => getJSON<Terms>('/api/terms', { timeout: 8000 }), staleTime: Infinity }),
 };
 
@@ -54,6 +65,7 @@ export const useStorageReview = (enabled = true) => useQuery({ ...machineQueries
 export const useHardware = () => useQuery(machineQueries.hardware());
 /** `live`: a render is running and the breakdown is on screen. */
 export const useStageProfile = (live = false) => useQuery({ ...machineQueries.stageProfile(), refetchInterval: live ? 2000 : false });
+export const useRuntimeReport = () => useQuery(machineQueries.runtimeReport());
 export const useUpdateCheck = () => useQuery(machineQueries.updateCheck());
 export const useTerms = () => useQuery(machineQueries.terms());
 

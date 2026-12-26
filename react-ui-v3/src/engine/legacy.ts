@@ -6,6 +6,7 @@ import * as mouth from '@engine/components/faceswap/mouthCustody.js';
 import * as roto from '@engine/components/faceswap/rotoModel.js';
 import * as lock from '@engine/components/faceswap/identityLock.js';
 import * as blend from '@engine/components/faceswap/identityBlend.js';
+import * as pose from '@engine/components/faceswap/headPoseModel.js';
 import * as overrides from '@engine/components/faceswap/timeline/overrides.js';
 import * as curves from '@engine/components/faceswap/curves/curveModel.js';
 import * as pieces from '@engine/components/faceswap/curves/curvePieces.js';
@@ -22,7 +23,7 @@ import type { RotoPoint, RotoZone } from '@state/contracts';
 import type {
   CurveKey, CurveTracks, FaceMapping, IdentityBlend, IdentityPin, PersonId, ProcessingSelection, SceneOverride, Settings, SettingsPatch, SwapPayload,
 } from './types';
-import type { Segment, SegmentGroup } from './server';
+import type { Segment, SegmentGroup, TrajectoryPose } from './server';
 
 // ── selections and mappings ──
 /** What every selection builder takes (payload.ts selectionInputs). */
@@ -54,6 +55,13 @@ export const buildProcessingSelection = selection.buildProcessingSelection as un
 }) => ProcessingSelection;
 export const nextSelectionVersion = selection.nextSelectionVersion as (previous: number | null | undefined) => number;
 export const newRequestId = selection.newRequestId as () => string;
+
+// ── head angles of the running render ──
+export interface HeadPoseView {
+  caption: string;
+  faces: Array<{ track: number; label: string; note: string; dials: Array<{ name: 'yaw' | 'pitch' | 'roll'; text: string }> }>;
+}
+export const headPoseModel = pose.hudModel as unknown as (payload: TrajectoryPose | undefined) => HeadPoseView;
 
 // ── mouth and dub ──
 export type MouthMode = 'off' | 'source_mouth_restore' | 'audio_driven_sync';
