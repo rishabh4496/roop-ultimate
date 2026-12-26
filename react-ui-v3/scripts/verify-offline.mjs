@@ -319,18 +319,18 @@ function checkLocalFonts(dist, cssFiles, errors) {
 function extractStaticImports(jsCode) {
   const specs = [];
   const cleaned = stripJsComments(jsCode);
-  // Static import/export-from forms and side-effect import '...'.
-  // Dynamic import('...') is intentionally excluded.
-  const re = /(?:^|[;{}()\s])(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gm;
+  // Handle both formatted and Rolldown-minified static ES imports/exports:
+  //   import{a as b}from"./x.js"
+  //   import*as a from"./x.js"
+  //   import"./x.js"
+  //   export{a}from"./x.js"
+  //   export*from"./x.js"
+  // Dynamic import("./x.js") is intentionally excluded.
+  const re = /(?:^|[;{}(),\s])(?:import(?:\s*\{[^}]*\}|\s*\*\s*as\s+[\w$]+|\s+[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s*as\s+[\w$]+))?)\s*from\s*|import\s*|export(?:\s*\{[^}]*\}|\s*\*(?:\s+as\s+[\w$]+)?)\s*from\s*)["'`]([^"'`]+)["'`]/gm;
   for (const m of cleaned.matchAll(re)) {
     const stmt = m[0];
     if (/\bimport\s*\(/.test(stmt)) continue;
-    // Exclude bare `import "x"` only when preceded by something inside a word; regex guarantees boundary.
-    const spec = m[1];
-    // For `export { a } from './b'`, match gives './b'. For `import './a'`, match gives './a'.
-    // Make sure statements like `export default "foo"` don't masquerade as imports:
-    if (/export\s+(?!\{|\*|type\s)/.test(stmt.trimStart())) continue;
-    specs.push(spec);
+    specs.push(m[1]);
   }
   return specs;
 }

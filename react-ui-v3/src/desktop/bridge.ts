@@ -223,8 +223,21 @@ export function createDesktopBridge(win: DesktopWindowLike | undefined = default
             return;
           }
         } catch {
-          // Fall back to standard Notification API below.
+          // Fall back to plugin IPC / standard Notification API below.
         }
+      }
+      try {
+        // withGlobalTauri does not populate __TAURI__.notification unless the plugin JS package is bundled.
+        let granted = await invoke<boolean | null>('plugin:notification|is_permission_granted');
+        if (granted === null) {
+          granted = (await invoke<string>('plugin:notification|request_permission')) === 'granted';
+        }
+        if (granted) {
+          await invoke('plugin:notification|notify', { options: body ? { title, body } : { title } });
+          return;
+        }
+      } catch {
+        // Plugin unavailable or denied; fall back to standard Notification API below.
       }
       const Notif = win?.Notification;
       if (Notif && Notif.permission === 'granted') {

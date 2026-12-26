@@ -148,6 +148,7 @@ class MeshPreviewContractTests(unittest.TestCase):
             self.assertIn(axis, d1["poseEuler"])
         self.assertIsInstance(d1["shCoeffs"], list)
         self.assertIsInstance(d1["landmarks3d"], list)
+        self.assertEqual(len(d1["landmarks3d"]), 68)
         self.assertIsInstance(d1["sourceHash"], str)
 
 
@@ -246,6 +247,94 @@ class DesktopBridgeContractTests(unittest.TestCase):
             self.assertEqual(taken, [("good.png", PNG_1X1)])
             # Must not copy bytes into temp/sibling files.
             self.assertEqual(before_files, set(os.listdir(tmp)))
+
+    def test_refuses_device_null_relative_reserved_and_handles_source_add_errors(self):
+        client, bridge = self._make_client()
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_png = os.path.join(tmp, "ok.png")
+            fail_png = os.path.join(tmp, "fail.png")
+            with open(ok_png, "wb") as fh:
+                fh.write(PNG_1X1)
+            with open(fail_png, "wb") as fh:
+                fh.write(PNG_1X1)
+
+            bad_inputs = [
+                r"\\.\COM1",
+                r"\\?\C:\Windows\win.ini",
+                r"\\?\UNC\server\share\evil.png",
+                "relative/path.png",
+                f"{ok_png}\x00.txt",
+                os.path.join(tmp, "CON.png"),
+            ]
+
+            # Unbound _source_add returns 503 cleanly instead of raising TypeError.
+            with patch.object(bridge, "_source_add", None), patch.dict(
+                os.environ, {"ROOP_DESKTOP_TOKEN": self.TOKEN}
+            ):
+                r503 = client.post(
+                    self.ENDPOINT,
+                    json={"paths": [ok_png], "kind": "source"},
+                    headers={"X-Roop-Desktop-Token": self.TOKEN},
+                )
+            self.assertEqual(r503.status_code, 503)
+
+            # A source rejected by _source_add moves from accepted to rejected (never in both).
+            def partial_source_add(files):
+                return {"errors": [{"file": "fail.png", "message": "invalid image"}]}
+
+            with patch.object(bridge, "_source_add", partial_source_add), patch.dict(
+                os.environ, {"ROOP_DESKTOP_TOKEN": self.TOKEN}
+            ):
+                r = client.post(
+                    self.ENDPOINT,
+                    json={"paths": [ok_png, fail_png, *bad_inputs], "kind": "source"},
+                    headers={"X-Roop-Desktop-Token": self.TOKEN},
+                )
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertEqual(len(body["accepted"]), 1)
+            self.assertTrue(body["accepted"][0].lower().endswith("ok.png"))
+            self.assertEqual(len(body["rejected"]), len(bad_inputs) + 1)
+            self.assertTrue(any(item["reason"] == "invalid image" for item in body["rejected"]))
+            self.assertFalse(any(p.lower().endswith("fail.png") for p in body["accepted"]))
+
+            # Over MAX_PATHS_PER_REQUEST -> 400.
+            with patch.dict(os.environ, {"ROOP_DESKTOP_TOKEN": self.TOKEN}):
+                too_many = client.post(
+                    self.ENDPOINT,
+                    json={"paths": [ok_png] * (bridge.MAX_PATHS_PER_REQUEST + 1), "kind": "target"},
+                    headers={"X-Roop-Desktop-Token": self.TOKEN},
+                )
+            self.assertEqual(too_many.status_code, 400)
+
+    def test_windows_short_path_accepted_when_same_real_file(self):
+        if os.name != "nt":
+            self.skipTest("Windows-only 8.3 short-path check")
+        import ctypes
+        import safe_paths
+
+        client, _ = self._make_client()
+        with tempfile.TemporaryDirectory(prefix="roop_long_dir_name_") as tmp:
+            img = os.path.join(tmp, "long_media_filename.png")
+            with open(img, "wb") as fh:
+                fh.write(PNG_1X1)
+            buf = ctypes.create_unicode_buffer(1024)
+            n = ctypes.windll.kernel32.GetShortPathNameW(img, buf, len(buf))
+            if n == 0 or n >= len(buf) or "~" not in buf.value:
+                self.skipTest("8.3 short names are disabled on this volume")
+            short_img = buf.value
+            with patch.object(safe_paths, "_extra_roots", []), patch.dict(
+                os.environ, {"ROOP_DESKTOP_TOKEN": self.TOKEN}
+            ):
+                r = client.post(
+                    self.ENDPOINT,
+                    json={"paths": [short_img], "kind": "target"},
+                    headers={"X-Roop-Desktop-Token": self.TOKEN},
+                )
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertEqual(len(body["accepted"]), 1, f"expected 8.3 short path accepted, got: {body}")
+            self.assertEqual(body["rejected"], [])
 
 
 class V3ServingTests(unittest.TestCase):

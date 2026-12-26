@@ -99,11 +99,11 @@ impl BackendManager {
             let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(info) = guard.info.clone() {
                 let alive = if let Some(owned) = guard.owned.as_mut() {
-                    owned.is_alive()
+                    owned.is_alive() && probe_health(info.port, HEALTH_IO_TIMEOUT)
                 } else {
                     probe_health(info.port, HEALTH_IO_TIMEOUT)
                 };
-                if alive && probe_health(info.port, HEALTH_IO_TIMEOUT) {
+                if alive {
                     let mut out = info;
                     out.running = true;
                     guard.info = Some(out.clone());
