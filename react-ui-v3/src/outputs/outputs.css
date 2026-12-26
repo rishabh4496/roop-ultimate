@@ -1,0 +1,58 @@
+@layer components {
+  .thumb { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .thumb-none { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-3); font-size: 12px; }
+  .slab-face:has(> .thumb-none) { display: grid; }
+  .output-list { --cols: 24px 64px minmax(160px, 1fr) minmax(0, 260px) 72px 80px 96px 56px; }
+  .output-thumb { display: block; overflow: hidden; width: 64px; height: 36px; border-radius: 3px; background: var(--well); }
+  .detail-picture { display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 0; border-bottom: 1px solid var(--line); background: var(--well); }
+  .detail-picture :is(.thumb, .frame) { object-fit: contain !important; }
+  .grade { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); font-size: 18px; font-weight: 500; }
+
+  .viewer { display: grid; gap: 12px; }
+  .viewer > .stage { height: min(64vh, 720px); }
+  .viewer-against { width: min(340px, 100%); }
+  .stage { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); }
+  .stage-view { position: relative; display: grid; flex: 1; min-height: 0; overflow: hidden; background: var(--well); touch-action: none; }
+  .stage-view[data-mode='side'] { grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line-strong); }
+  .stage-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--well); }
+  .stage-view[data-mode='wipe'] > .stage-pane { position: absolute; inset: 0; }
+  .stage-view[data-mode='wipe'] > .stage-pane[data-top] { z-index: 1; }
+  .stage-view[data-zoomed] > .stage-pane { cursor: grab; }
+  .stage-pane > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .stage-over { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
+  .stage-over > div { width: 100%; height: 100%; }
+  .stage-tag { position: absolute; z-index: 3; top: 8px; max-width: calc(50% - 16px); padding: 2px 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--panel) 88%, transparent); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+  .stage-tag[data-side='left'] { left: 8px; }
+  .stage-tag[data-side='right'] { right: 8px; }
+  .stage-wipe { position: absolute; z-index: 2; top: 0; bottom: 0; width: 24px; margin-left: -12px; cursor: ew-resize; touch-action: none; }
+  .stage-wipe::before { content: ''; position: absolute; inset: 0 11px; background: var(--engrave); }
+  .stage-wipe::after { content: ''; position: absolute; left: 6px; bottom: 0; border: 6px solid transparent; border-bottom-color: var(--engrave); }
+  .stage-wipe:focus-visible { outline-offset: -2px; }
+  .stage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 40px; padding: 4px 8px; border-top: 1px solid var(--line); background: var(--panel); }
+  .stage-seek { flex: 1; min-width: 160px; margin: 0 8px; }
+
+  .review-desk { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); min-height: 100%; }
+  .review-desk > div + div { border-left: 1px solid var(--line); }
+  .review-bench { display: grid; flex: 1; grid-template: auto minmax(0, 1fr) / 304px minmax(0, 1fr); min-height: 0; }
+  .review-bench > .toolbar { grid-column: 1 / -1; }
+  .review-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .review-items { --cols: minmax(0, 1fr) auto; }
+  .review-frame { min-height: 0; overflow: auto; }
+  .review-picture { width: 100%; max-height: 62vh; margin: 0 auto; background: var(--well); }
+  .review-picture > .stage { height: 100%; border-width: 0 0 1px; }
+  .boxes { display: block; width: 100%; height: 100%; }
+  .boxes rect { fill: none; stroke: var(--text-3); stroke-width: 1.5px; stroke-dasharray: 5 4; }
+  .boxes rect[data-tone='ok'] { stroke: var(--tally-ready); }
+  .boxes rect[data-tone='warn'] { stroke: var(--caution); }
+  .boxes rect[data-on] { stroke-width: 3px; stroke-dasharray: none; }
+
+  @container (max-width: 860px) {
+    .output-list { --cols: 24px 64px minmax(0, 1fr) 56px; }
+    .output-list .wide { display: none; }
+    .review-desk { grid-template-columns: minmax(0, 1fr); }
+    .review-desk > div + div { border-left: 0; }
+    .review-bench { grid-template: auto 240px auto / minmax(0, 1fr); }
+    .review-list { border-right: 0; border-bottom: 1px solid var(--line-strong); }
+    .review-frame { overflow: visible; }
+  }
+}

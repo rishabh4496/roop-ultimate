@@ -7997,6 +7997,8 @@ import routes_recognition as _routes_recognition
 import routes_autotune as _routes_autotune
 import routes_telemetry as _routes_telemetry
 import routes_pipeline_status as _routes_pipeline_status
+import routes_desktop_bridge as _routes_desktop_bridge
+import routes_engine3d_preview as _routes_engine3d_preview
 import routes_frames as _routes_frames
 import routes_models as _routes_models
 import routes_model_catalog as _routes_model_catalog
@@ -8021,6 +8023,8 @@ app.include_router(_routes_autotune.router)
 app.include_router(_routes_telemetry.router)
 app.include_router(_routes_pipeline_status.router)
 app.include_router(_routes_frames.router)
+app.include_router(_routes_desktop_bridge.router)
+app.include_router(_routes_engine3d_preview.router)
 app.include_router(_routes_models.router)
 app.include_router(_routes_model_catalog.router)
 app.include_router(_enhancer_routes.router)
@@ -8192,6 +8196,7 @@ _routes_benchmark.bind_progress(_progress)
 _routes_trt_cache.bind_progress(_progress)
 _routes_recognition.bind_progress(_progress)
 _routes_autotune.bind(_progress, _run_swap)
+_routes_desktop_bridge.bind(source_add)
 _routes_diagnostics.list_files_process = list_files_process
 _routes_livecam._progress = _progress
 _routes_quality._last_output = _last_output
@@ -8478,6 +8483,13 @@ _UI2_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
                          "react-ui-v2", "dist")
 _UI2_INDEX = os.path.join(_UI2_DIST, "index.html")
 
+# React UI 3.0: optional, additive, at /v3/ (Vite `base: '/v3/'`). It only takes over "/" when
+# ROOP_UI_DEFAULT=v3 is set and it is built; 2.0 stays the default.
+_UI3_PREFIX = "/v3"
+_UI3_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "react-ui-v3", "dist")
+_UI3_INDEX = os.path.join(_UI3_DIST, "index.html")
+
 
 def ui_dist_ready():
     """Whether a usable production build of the React UI is on disk."""
@@ -8489,12 +8501,22 @@ def ui2_dist_ready():
     return os.path.isfile(_UI2_INDEX)
 
 
+def ui3_dist_ready():
+    """Whether React UI 3.0 has a production build on disk."""
+    return os.path.isfile(_UI3_INDEX)
+
+
+def _ui3_is_default():
+    return os.environ.get("ROOP_UI_DEFAULT", "").strip().lower() == "v3" and ui3_dist_ready()
+
+
 @app.get("/api/ui/status")
 def ui_status():
     """Lets the launcher and support tooling tell 'not built' from 'not running'."""
     return {"dist": _UI_DIST, "built": ui_dist_ready(),
-            "default": "v2" if ui2_dist_ready() else "v1",
-            "v2": {"dist": _UI2_DIST, "built": ui2_dist_ready(), "path": _UI2_PREFIX + "/"}}
+            "default": "v3" if _ui3_is_default() else "v2" if ui2_dist_ready() else "v1",
+            "v2": {"dist": _UI2_DIST, "built": ui2_dist_ready(), "path": _UI2_PREFIX + "/"},
+            "v3": {"dist": _UI3_DIST, "built": ui3_dist_ready(), "path": _UI3_PREFIX + "/"}}
 
 
 import mimetypes as _mimetypes
@@ -8554,7 +8576,6 @@ def _serve_index(index=None):
 def _serve_ui2(request, path):
     """React UI 2.0 under /v2/: a real file in react-ui-v2/dist, else (for an in-app path) its
     index.html behind the same share-mode gate as 1.0. A missing asset is a 404, never HTML."""
-    from fastapi.responses import RedirectResponse as _RedirectResponse
     if not ui2_dist_ready():
         return _HTMLResponse(
             status_code=503,
@@ -8564,17 +8585,37 @@ def _serve_ui2(request, path):
                      " Build it with <code>cd react-ui-v2 &amp;&amp; npm run build</code>, or restart through"
                      " Pinokio. React UI 1.0 is unaffected at <a style='color:#f84fcc' href='/'>/</a>.</p>"
                      "</body></html>"))
-    if path == _UI2_PREFIX:
+    return _serve_under_prefix(request, path, _UI2_PREFIX, _UI2_DIST)
+
+
+def _serve_ui3(request, path):
+    """React UI 3.0 under /v3/, by the same rules as 2.0."""
+    if not ui3_dist_ready():
+        return _HTMLResponse(
+            status_code=503,
+            content=("<!DOCTYPE html><html><head><title>React UI 3.0 Not Built</title></head>"
+                     "<body style='font-family:sans-serif;background:#0e0e0f;color:#ecece8;padding:40px'>"
+                     "<h1>React UI 3.0 is not built</h1><p>Build it with <code>cd react-ui-v3 &amp;&amp; npm ci"
+                     " &amp;&amp; npm run build</code>, then reload. React UI 2.0 is at"
+                     " <a style='color:#e8c33c' href='/v2/'>/v2/</a>.</p></body></html>"))
+    return _serve_under_prefix(request, path, _UI3_PREFIX, _UI3_DIST)
+
+
+def _serve_under_prefix(request, path, prefix, dist):
+    """A real file in `dist`, else (for an in-app path) its index.html. A missing asset is a 404, never HTML."""
+    from fastapi.responses import RedirectResponse as _RedirectResponse
+    if path == prefix:
         query = f"?{request.url.query}" if request.url.query else ""
-        return _RedirectResponse(url=_UI2_PREFIX + "/" + query, status_code=307)
-    rel = path[len(_UI2_PREFIX) + 1:]
-    found = _dist_file(_UI2_DIST, rel) if rel else None
-    if found is not None:
+        return _RedirectResponse(url=prefix + "/" + query, status_code=307)
+    rel = path[len(prefix) + 1:]
+    found = _dist_file(dist, rel) if rel else None
+    index = os.path.join(dist, "index.html")
+    if found is not None and found != os.path.realpath(index):
         return _FileResponse(found)
     _, ext = os.path.splitext(rel)
-    if rel.startswith("assets/") or ext.lower() in _STATIC_EXTENSIONS:
+    if found is None and (rel.startswith("assets/") or ext.lower() in _STATIC_EXTENSIONS):
         return JSONResponse(status_code=404, content={"detail": "Asset not found"})
-    return _serve_index(_UI2_INDEX)
+    return _serve_index(index)
 
 
 
@@ -8723,8 +8764,12 @@ async def _spa_fallback(request, exc):
         return JSONResponse(status_code=404, content={"detail": getattr(exc, "detail", "Not Found")})
     if path == _UI2_PREFIX or path.startswith(_UI2_PREFIX + "/"):
         return _serve_ui2(request, path)
+    if path == _UI3_PREFIX or path.startswith(_UI3_PREFIX + "/"):
+        return _serve_ui3(request, path)
     if path in ("/v1", "/v1/") and ui_dist_ready():
         return _serve_index()
+    if path in ("/", "/index.html") and _ui3_is_default():
+        return _serve_index(_UI3_INDEX)
     if path in ("/", "/index.html") and ui2_dist_ready():
         return _serve_index(_UI2_INDEX)
     if ui_dist_ready():

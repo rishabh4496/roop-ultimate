@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": false,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "types": ["vite/client", "@webgpu/types"],
+    "paths": {
+      "@engine/*": ["../react-ui/src/*"],
+      "@schema": ["../app/settings.schema.json"],
+      "@state/*": ["./src/state/*"],
+      "@viewport/*": ["./src/viewport/*"],
+      "@motion3d/*": ["./src/motion3d/*"],
+      "@desktop/*": ["./src/desktop/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
+      "zustand": ["./node_modules/zustand"],
+      "zustand/*": ["./node_modules/zustand/*"]
+    }
+  },
+  "include": ["src"]
+}

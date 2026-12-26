@@ -1,0 +1,93 @@
+.kinetic-stage {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 180px;
+  overflow: hidden;
+  place-items: center;
+  background: var(--well);
+  color: var(--text-2);
+  font: 12px/1.5 var(--font-ui);
+}
+
+.kinetic-stage__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kinetic-stage__fallback,
+.kinetic-stage__still {
+  position: absolute;
+  z-index: 2;
+  right: 10px;
+  bottom: 10px;
+  max-width: min(75%, 420px);
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text-2);
+}
+
+.mesh-inspector {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 240px;
+  grid-template-rows: 32px minmax(0, 1fr) 34px;
+  overflow: hidden;
+  background: var(--well);
+  color: var(--text);
+  font: 12px/1.4 var(--font-ui);
+}
+
+.mesh-inspector__header,
+.mesh-inspector__footer {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.mesh-inspector__footer { justify-content: space-between; border-top: 1px solid var(--line); border-bottom: 0; color: var(--text-2); }
+.mesh-inspector__title { color: var(--text); font: 600 13px/1 var(--font-panel); }
+.mesh-inspector__body { position: relative; min-width: 0; min-height: 0; }
+.mesh-inspector__canvas { display: block; width: 100%; height: 100%; outline: 0; touch-action: none; }
+.mesh-inspector__canvas:focus-visible { outline: 2px solid var(--engrave); outline-offset: -3px; }
+.mesh-inspector__controls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.mesh-inspector button {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.mesh-inspector button:hover,
+.mesh-inspector button[aria-pressed='true'] { background: var(--lifted); color: var(--text); }
+.mesh-inspector button:focus-visible { outline: 2px solid var(--engrave); outline-offset: 2px; }
+.mesh-inspector__axes,
+.mesh-inspector__message {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text-2);
+  pointer-events: none;
+}
+.mesh-inspector__axes { top: 10px; font: 11px var(--font-mono); }
+.mesh-inspector__message { right: 10px; bottom: 10px; left: auto; max-width: 360px; }
+.mesh-inspector__loading { display: grid; height: 100%; place-items: center; color: var(--text-2); }
