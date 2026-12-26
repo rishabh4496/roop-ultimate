@@ -51,7 +51,6 @@ UNMANAGED = {
     # -- measurement tools --------------------------------------------------
     "benchmark_speed.py": (1, "benchmark harness: builds the session it measures with the providers under test"),
     "roop/bench.py": (1, "stage benchmark: builds with the providers under test"),
-    "roop/inference_optimizer.py": (1, "mode comparison that includes a CPU mode on purpose"),
 }
 
 # Modules whose GPU sessions were moved onto the factory. Each must still use it.

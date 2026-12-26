@@ -17,13 +17,6 @@ from app.roop.nle_interchange import (
     export_otio_json,
     parse_otio_json,
 )
-from app.roop.vfx_multipass import (
-    affine_2x3_to_3x3,
-    invert_affine_matrix,
-    compute_corner_pin,
-    create_combined_matte,
-    VfxMultiPassSession,
-)
 from face_engine.pipeline.provenance import (
     create_provenance_manifest,
     get_stage14_hardware_receipt_hash,
@@ -162,84 +155,6 @@ class TestStage22NleInterchange(unittest.TestCase):
             self.assertEqual(v2_cuts[1]["frame_in"], 300)
             self.assertEqual(v2_cuts[1]["frame_out"], 450)
             self.assertEqual(v2_cuts[1]["speaker_cluster_id"], "person_2")
-
-
-class TestStage22VfxMultiPass(unittest.TestCase):
-    """Test VFX Multi-Pass outputs, inverse affine matrices, corner pins, and combined mattes."""
-
-    def test_affine_inversion_and_corner_pin(self):
-        # Create a standard 2x3 affine matrix (scale 1.5, translation 10, 20)
-        M_2x3 = np.array([
-            [1.5, 0.0, 10.0],
-            [0.0, 1.5, 20.0],
-        ], dtype=np.float64)
-
-        M_3x3_list = affine_2x3_to_3x3(M_2x3)
-        self.assertEqual(len(M_3x3_list), 3)
-        self.assertEqual(len(M_3x3_list[0]), 3)
-        self.assertEqual(M_3x3_list[2][2], 1.0)
-
-        # Invert matrix
-        M_inv = invert_affine_matrix(M_2x3)
-        self.assertEqual(M_inv.shape, (2, 3))
-
-        # Corner pins computation
-        pin = compute_corner_pin(M_2x3, crop_w=512, crop_h=512)
-        self.assertEqual(len(pin["to1"]), 2)
-        self.assertEqual(len(pin["to2"]), 2)
-        self.assertEqual(len(pin["to3"]), 2)
-        self.assertEqual(len(pin["to4"]), 2)
-        self.assertEqual(pin["from1"], [0.0, 0.0])
-        self.assertEqual(pin["from2"], [512.0, 0.0])
-        self.assertEqual(pin["from3"], [512.0, 512.0])
-        self.assertEqual(pin["from4"], [0.0, 512.0])
-
-    def test_combined_matte_generation(self):
-        # 100x100 frame
-        base_matte = np.full((100, 100), 255, dtype=np.uint8)
-        xseg_mask = np.full((100, 100), 200, dtype=np.uint8)
-        roto_mask = np.zeros((100, 100), dtype=np.uint8)
-        roto_mask[20:50, 20:50] = 255
-
-        combined = create_combined_matte(
-            base_matte,
-            xseg_mask=xseg_mask,
-            roto_polygons_mask=roto_mask,
-            feather_radius=1.5,
-        )
-        self.assertEqual(combined.shape, (100, 100))
-        self.assertTrue(np.all(combined >= 0.0) and np.all(combined <= 1.0))
-        # Inside roto region should have significant intensity
-        self.assertGreater(combined[30, 30], 0.5)
-        # Outside roto region should be near zero
-        self.assertLess(combined[10, 10], 0.05)
-
-    def test_vfx_multi_pass_session(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            session = VfxMultiPassSession(output_dir=tmpdir, fps=30.0)
-            crop_img = np.full((64, 64, 3), 128, dtype=np.uint8)
-            M_2x3 = np.array([[1.0, 0.0, 5.0], [0.0, 1.0, 5.0]])
-
-            rec1 = session.record_frame(
-                frame_index=0,
-                faces_data=[{"crop": crop_img, "matrix": M_2x3}],
-            )
-            self.assertEqual(rec1["frame_index"], 0)
-            self.assertEqual(len(rec1["faces"]), 1)
-
-            rec2 = session.record_frame(
-                frame_index=1,
-                faces_data=[{"crop": crop_img, "matrix": M_2x3}],
-            )
-            self.assertEqual(rec2["frame_index"], 1)
-
-            manifest_path = session.finalize()
-            self.assertTrue(os.path.exists(manifest_path))
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            self.assertEqual(data["version"], "1.0")
-            self.assertEqual(len(data["frames"]), 2)
-            self.assertTrue(os.path.exists(os.path.join(tmpdir, "vfx_crops", "crop_000000_0.png")))
 
 
 class TestStage22CryptographicProvenance(unittest.TestCase):

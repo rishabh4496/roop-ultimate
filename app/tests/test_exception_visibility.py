@@ -114,7 +114,7 @@ ACCEPTED_SILENT = {
     'roop/runtime_optimizer.py': 1, 'roop/startup_state_machine.py': 10,
     'roop/segment_output.py': 1,
     'roop/trt_engine.py': 2,
-    'roop/util_ffmpeg.py': 1, 'roop/utilities.py': 1, 'roop/vfx_multipass.py': 1, 'roop/video_io_hw.py': 1, 'roop/video_stream.py': 19,
+    'roop/util_ffmpeg.py': 1, 'roop/utilities.py': 1, 'roop/video_io_hw.py': 1, 'roop/video_stream.py': 19,
     'roop/watchdog.py': 8,
     'run.py': 3, 'settings.py': 1, 'source_gallery.py': 1, 'verify_ort.py': 7,
     'windows_runtime_compat.py': 3,

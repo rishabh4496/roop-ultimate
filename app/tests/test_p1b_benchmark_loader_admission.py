@@ -1,10 +1,9 @@
 """P1B tests for direct benchmark and diagnostic ONNX session builders."""
 
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from roop import bench, inference_optimizer, model_integrity, optimized_processor
+from roop import bench, model_integrity, optimized_processor
 
 
 def _deny(path):
@@ -44,68 +43,6 @@ def test_diagnostic_session_builder_rejects_unadmitted_model_before_ort(monkeypa
     else:
         raise AssertionError("unadmitted diagnostic model was accepted")
 
-    session.assert_not_called()
-
-
-def test_inference_optimizer_rejects_unadmitted_model_before_ort(tmp_path, monkeypatch):
-    model_path = tmp_path / "model.onnx"
-    model_path.write_bytes(b"synthetic model")
-    session = mock.Mock()
-    fake_ort = SimpleNamespace(
-        SessionOptions=lambda: SimpleNamespace(graph_optimization_level=None),
-        GraphOptimizationLevel=SimpleNamespace(ORT_ENABLE_ALL=1),
-        InferenceSession=session,
-    )
-    monkeypatch.setattr(inference_optimizer, "ort", fake_ort)
-    monkeypatch.setattr(model_integrity, "require_admitted_model_file", _deny)
-    metadata = inference_optimizer.ModelAuditMetadata(
-        name="model.onnx",
-        category=inference_optimizer.ModelCategory.SWAPPER,
-        path=Path(model_path),
-        file_size_bytes=model_path.stat().st_size,
-        sha256="0" * 64,
-        input_names=["input"],
-        output_names=["output"],
-        input_shapes={"input": (1, 1)},
-        is_static=True,
-        has_dynamic_batch=False,
-        has_dynamic_spatial=False,
-        is_small_model=True,
-    )
-    benchmarker = object.__new__(inference_optimizer.InferenceRuntimeBenchmarker)
-    benchmarker.device_id = 0
-    benchmarker.warmup_runs = 1
-    benchmarker.measured_runs = 1
-
-    result = benchmarker.benchmark_mode(metadata, inference_optimizer.ExecutionMode.CPU)
-
-    assert not result.success
-    assert "not uniquely admitted" in result.error
-    session.assert_not_called()
-
-
-def test_inference_optimizer_rejects_unadmitted_model_before_audit_or_ort(tmp_path, monkeypatch):
-    model_path = tmp_path / "model.onnx"
-    model_path.write_bytes(b"synthetic model")
-    audit = mock.Mock()
-    session = mock.Mock()
-    monkeypatch.setattr(inference_optimizer, "audit_model_onnx", audit)
-    monkeypatch.setattr(
-        inference_optimizer,
-        "ort",
-        SimpleNamespace(InferenceSession=session),
-    )
-    monkeypatch.setattr(model_integrity, "require_admitted_model_file", _deny)
-    benchmarker = object.__new__(inference_optimizer.InferenceRuntimeBenchmarker)
-
-    try:
-        benchmarker.audit_and_benchmark(model_path)
-    except RuntimeError as exc:
-        assert "not uniquely admitted" in str(exc)
-    else:
-        raise AssertionError("unadmitted diagnostic model was accepted")
-
-    audit.assert_not_called()
     session.assert_not_called()
 
 

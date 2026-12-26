@@ -69,16 +69,6 @@ class TrackingSettings(unittest.TestCase):
         for key in tc.DEFAULTS:
             self.assertIn(key, settings.LIVE_ENV_SETTINGS)
 
-    def test_the_profiles_carry_them_and_ultra_asks_for_the_larger_model(self):
-        from roop.advanced_settings_manager import PRESET_CONFIGS, PresetMode
-        from roop.quality_profiles import ALL_PROFILES
-        want = {**{n: tc.DEFAULTS for n in ("FAST", "BALANCED", "QUALITY")},
-                "ULTRA": {**tc.DEFAULTS, "sam2_tracker_model": "sam2.1_hiera_small"}}
-        for name, values in want.items():
-            patch, preset = ALL_PROFILES[name].to_settings_patch(), PRESET_CONFIGS[PresetMode[name]]
-            self.assertEqual({k: patch.get(k) for k in tc.DEFAULTS}, values, name)
-            self.assertEqual({k: preset.get(k) for k in tc.DEFAULTS}, values, name)
-
     def test_the_settings_load_from_the_repository_root(self):
         code = ("from app.settings import load_settings; s = load_settings(); "
                 "assert s.tracking_engine == 'samurai_sentry_tapnext' and s.flow_backend == 'neuflow_v2' "

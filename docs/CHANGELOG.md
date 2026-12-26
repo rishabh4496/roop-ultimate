@@ -7,6 +7,14 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-26
 
+- **Dead stage modules removed.** Removed six unused, non-quality-locked modules with no production callers (4,157 lines total): `app/roop/advanced_settings_manager.py`,
+  `app/roop/inference_optimizer.py`, `app/roop/stage17_audit.py`, `app/roop/video_io_optimizer.py`,
+  `app/roop/quality_profiles.py`, and `app/roop/vfx_multipass.py`, along with their five standalone test files (`tests/test_stage12_video_io_pipeline.py`,
+  `tests/test_stage13_inference_runtime.py`, `tests/test_stage14_advanced_settings.py`, `tests/test_stage16_quality_profiles.py`, and
+  `tests/test_stage17_adversarial_audit.py`) and the references to them in five other test files. `app/roop/unified_runtime_scheduler.py` and
+  `tests/test_stage15_runtime_scheduler.py` were kept because `tests/test_v5_stage_manifest_contract.py` and the V5 manifest require them; quality-locked files
+  (`app/settings.py`, `app/roop/temporal_generation.py`), documented CLI/perf modules, and active settings (`track_stitch`, `theme_*`) were left untouched.
+
 - **Safer saves and uploads.** A settings file that cannot be read is kept as `config.yaml.damaged` before the defaults replace it. Settings sent while the engine is
   still starting get an error instead of a false "saved", and text such as `"false"` is refused for an on/off setting (it used to count as on). The queue stays as it
   was when it cannot be written to disk. One damaged project file no longer hides all projects. A refused file in a multi-file drop adds none of them. A damaged
