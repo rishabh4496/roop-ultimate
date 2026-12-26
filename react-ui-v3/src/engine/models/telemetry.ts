@@ -59,6 +59,9 @@ async function tick() {
   } finally { inflight = false; }
 }
 
+/** Refresh the latest reading on demand (Settings health checks). */
+export const refreshSystemTelemetry = () => tick();
+
 /** Start (and ref-count) the poller while a component that shows telemetry is mounted. */
 export function useSystemTelemetry(): SystemTelemetryState {
   useEffect(() => {

@@ -30,7 +30,7 @@ test('Editor: a file tool sends its form and shows the result beside the origina
 
 test('Face Manager: directions, tidy-up, and the clip stays after a cut', async ({ page, v3 }) => {
   await page.goto('#/faces', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Faceset builder' }).click();
+  await page.getByRole('tab', { name: 'Faceset builder' }).click();
   const yes = async () => { await page.getByRole('alertdialog').last().getByRole('button', { name: NAMES.twoStepConfirmButton }).click(); };
   await page.getByLabel('Add face images or a clip').setInputFiles({ name: 'walk.mp4', mimeType: 'video/mp4', buffer: PNG_1X1 });
   await yes();
@@ -42,10 +42,10 @@ test('Face Manager: directions, tidy-up, and the clip stays after a cut', async 
   }
   await expect(page.getByRole('button', { name: /^Show face \d+/ })).toHaveCount(6);
   await page.getByRole('button', { name: /^Show face 3/ }).click();
-  await expect(page.locator('.fm-builder-face').nth(2)).toBeFocused();
+  await expect(page.locator('.fm-builder-face').nth(2).locator('[data-face-select]')).toBeFocused();
   // Another tab and back: the engine still has the faces, so the screen must too.
-  await page.getByRole('button', { name: 'Face pairs' }).click();
-  await page.getByRole('button', { name: 'Faceset builder' }).click();
+  await page.getByRole('tab', { name: 'Face pairs' }).click();
+  await page.getByRole('tab', { name: 'Faceset builder' }).click();
   await expect(page.getByAltText('Builder face 6')).toBeVisible();
   await page.getByRole('button', { name: 'Remove blurry and repeated' }).click();
   const ask = page.getByRole('alertdialog', { name: /^Remove \d+ faces? from the builder/ });
@@ -58,7 +58,7 @@ test('Face Manager: directions, tidy-up, and the clip stays after a cut', async 
 
 test('Face Manager: a blend is measured, then saved only after authorization', async ({ page, v3 }) => {
   await page.goto('#/faces', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Blend identities' }).click();
+  await page.getByRole('tab', { name: 'Blend identities' }).click();
   await page.getByRole('checkbox', { name: /Alice/ }).check();
   await page.getByRole('checkbox', { name: /Bob/ }).check();
   await expect(page.getByRole('meter', { name: 'Alice' })).toBeVisible();

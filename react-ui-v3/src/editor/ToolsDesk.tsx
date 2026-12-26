@@ -84,6 +84,7 @@ export function ToolsDesk() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState<Done | null>(null);
+  const preview = useObjectUrl(file);
   const set = <K extends keyof typeof START>(key: K, value: (typeof START)[K]) => setForm((f) => ({ ...f, [key]: value }));
   const models = ops.data?.[tool] ?? [];
   const chosen = models.includes(model) ? model : models[0] ?? '';
@@ -101,10 +102,10 @@ export function ToolsDesk() {
       .catch((e: unknown) => setError(messageOf(e))).finally(() => setBusy(''));
   };
   return (
-    <div className="ed-tools" id="editor-tools" tabIndex={-1}>
+    <div className="ed-tools" id="editor-tools" tabIndex={-1} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); setFile(e.dataTransfer.files[0] ?? null); setDone(null); setError(''); } }}>
       <div className="ed-tool-form">
         <div className="ed-row">
-          <label className="push" data-variant="plain" data-size="md"><FileUp aria-hidden="true" /> {file ? 'Choose another file' : 'Choose a video or picture'}<input className="sr-only" type="file" accept="video/*,image/*,.mkv" onChange={(e) => { const next = e.target.files?.[0]; if (next) setFile(next); e.target.value = ''; }} /></label>
+          <label className="push" data-variant="plain" data-size="md"><FileUp aria-hidden="true" /> {file ? 'Choose another file' : 'Choose a video or picture'} <span className="ed-muted">(or drop a file)</span><input className="sr-only" type="file" accept="video/*,image/*,.mkv" onChange={(e) => { const next = e.target.files?.[0]; if (next) { setFile(next); setDone(null); setError(''); } e.target.value = ''; }} /></label>
           {file && <span className="figures ed-file">{file.name} · {bytes(file.size)}</span>}
         </div>
         <Segmented label="Tool" layout="stack" value={tool} onChange={setTool} options={[{ value: 'change', label: 'Size and sound' }, ...Object.keys(ops.data ?? {}).map((id) => ({ value: id, label: OPERATIONS[id] ?? id }))]} />
@@ -131,7 +132,7 @@ export function ToolsDesk() {
         {busy === 'run' && <p role="status">Working. A long clip can take many minutes; the result also appears in Outputs.</p>}
         {error && <p className="ed-error" role="alert">{error}</p>}
       </div>
-      <div className="ed-tool-stage">{done ? <Result key={done.at} {...done} /> : <Empty title="No result yet">Run a tool and its result appears here beside the original. Your file is not changed.</Empty>}</div>
+      <div className="ed-tool-stage">{done ? <Result key={done.at} {...done} /> : preview ? <div className="ed-stage"><div className="ed-base"><Shown url={preview} video={isMoving(file!)} label="Selected file" /></div><span className="ed-tag ed-tag-source">Selected file</span></div> : <Empty title="No file selected">Choose or drop a picture or clip to preview it here.</Empty>}</div>
     </div>
   );
 }
