@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from onnx import TensorProto, helper
 
 from face_engine.core.config import EngineConfig, Provider
 from face_engine.core.execution import ExecutionEngine, ExecutionError
-from face_engine.core.registry import ModelRegistry, ModelSpec, ModelTask
+from face_engine.core.registry import ModelRegistry, ModelSpec, ModelTask, ModelUnavailableError
 from face_engine.utils import onnx_batch
 
 
@@ -29,6 +30,101 @@ def _write_identity_model(path: Path) -> bytes:
     path.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(model, str(path))
     return path.read_bytes()
+
+
+def test_batch_derivative_accepts_aliases_for_the_same_pinned_zoo_artifact(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "models" / "identity.onnx"
+    payload = _write_identity_model(source)
+    digest = hashlib.sha256(payload).hexdigest()
+    from face_engine.models import zoo
+
+    specs = [ModelSpec(name=name, task=ModelTask.DETECTION, filename=source.name,
+                       sha256=digest, size=len(payload))
+             for name in ("identity_primary", "identity_alias")]
+    monkeypatch.setattr(zoo, "MODEL_ZOO", {spec.name: spec for spec in specs})
+    rights = tmp_path / "owner-rights.json"
+    rights.write_text(json.dumps({
+        "schema": "roop.owner_local_rights.v1",
+        "approved_by": "owner",
+        "scope": "local_machine_only_not_for_release",
+        "artifacts": [{"path": "models/identity.onnx", "sha256": digest,
+                       "size": len(payload)}],
+    }), encoding="utf-8")
+    monkeypatch.setenv("ROOP_OWNER_LOCAL_RIGHTS", str(rights))
+
+    derived = onnx_batch.batched_model(source)
+
+    assert derived is not None
+    assert onnx_batch.admitted_derived_source(derived) == (
+        source.resolve(), digest, onnx_batch._sha256(derived))
+
+
+@pytest.mark.parametrize("denied", [
+    {"identity_alias"},
+    {"identity_primary", "identity_alias"},
+])
+def test_batch_derivative_requires_every_matching_alias_to_be_admitted(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, denied: set[str]) -> None:
+    source = tmp_path / "models" / "identity.onnx"
+    payload = _write_identity_model(source)
+    digest = hashlib.sha256(payload).hexdigest()
+    specs = [ModelSpec(name=name, task=ModelTask.DETECTION, filename=source.name,
+                       sha256=digest, size=len(payload))
+             for name in ("identity_primary", "identity_alias")]
+    calls: list[str] = []
+
+    class Registry:
+        def __iter__(self):
+            return iter(specs)
+
+        def local_path(self, _name: str) -> Path:
+            return source
+
+        def ensure(self, name: str, *, show_progress: bool = True) -> Path:
+            calls.append(name)
+            if name in denied:
+                raise ModelUnavailableError(f"{name} is not admitted")
+            return source
+
+    from face_engine.models import zoo
+
+    monkeypatch.setattr(zoo, "build_default_registry", lambda *_args: Registry())
+
+    with pytest.raises(ModelUnavailableError, match="not admitted"):
+        onnx_batch._admitted_source(source)
+    assert calls == ["identity_primary", "identity_alias"]
+
+
+def test_batch_derivative_rejects_aliases_with_conflicting_pinned_bytes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "models" / "identity.onnx"
+    payload = _write_identity_model(source)
+    digest = hashlib.sha256(payload).hexdigest()
+    specs = [ModelSpec(name="identity_primary", task=ModelTask.DETECTION,
+                       filename=source.name, sha256=digest, size=len(payload)),
+             ModelSpec(name="identity_alias", task=ModelTask.DETECTION,
+                       filename=source.name, sha256="0" * 64, size=len(payload))]
+    calls: list[str] = []
+
+    class Registry:
+        def __iter__(self):
+            return iter(specs)
+
+        def local_path(self, _name: str) -> Path:
+            return source
+
+        def ensure(self, name: str, *, show_progress: bool = True) -> Path:
+            calls.append(name)
+            return source
+
+    from face_engine.models import zoo
+
+    monkeypatch.setattr(zoo, "build_default_registry", lambda *_args: Registry())
+
+    with pytest.raises(RuntimeError, match="not an exact FaceEngine zoo artifact"):
+        onnx_batch._admitted_source(source)
+    assert calls == []
 
 
 def _engine(models_dir: Path, path: Path, payload: bytes,

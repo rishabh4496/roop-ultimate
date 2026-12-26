@@ -129,6 +129,34 @@ def test_decomposed_instance_norm_is_pinned_to_fp32(tmp_path: Path) -> None:
             assert layer.precision == trt.float32
 
 
+def test_mixed_build_parses_the_precision_surgeon_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mixed precision must transform the selected graph before TensorRT parses it."""
+    from app.core import trt_precision_surgeon
+
+    src = tmp_path / "tiny.onnx"
+    _tiny_conv(src)
+    spec = tc.EngineSpec("tiny", "test", {"x": (3, 16, 16)}, (1, 2, 4), batched_graph=False)
+    gpu = tc.discover_gpu(0)
+    calls: list[tuple[Path, Path]] = []
+
+    class Surgeon:
+        def __init__(self, *, device_id: int) -> None:
+            assert device_id == gpu.device_id
+
+        def surgical_transform(self, graph: Path, *, output_path: Path, **_kwargs: object) -> Path:
+            calls.append((graph, output_path))
+            output_path.write_bytes(graph.read_bytes())
+            return output_path
+
+    monkeypatch.setattr(trt_precision_surgeon, "PrecisionSurgeon", Surgeon)
+    result = tc.build_engine(spec, src, "mixed", gpu, root=tmp_path, workspace_bytes=256 << 20)
+
+    assert calls == [(src, tmp_path / "tiny_surged.onnx")]
+    assert result.graph == "tiny_surged.onnx"
+
+
 def test_verification_rejects_nan_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """NaN > gate is False in Python: a non-finite engine (GPEN-1024 FP16) once passed."""
     spec = tc.ENGINE_SPECS["xseg_3"]

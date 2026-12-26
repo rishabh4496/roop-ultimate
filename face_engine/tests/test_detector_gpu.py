@@ -176,8 +176,11 @@ def test_1080p_latency_on_rtx_4070(setup: dict[str, Any]) -> None:
     det, frame = setup["det"], setup["frame1080"]
     if "4070" not in torch.cuda.get_device_name(0):
         pytest.skip("the 2 ms target is for an RTX 4070")
-    if not det.uses_tensorrt_engine:
-        pytest.skip("no compiled scrfd_10g_bnkps engine (tools/download_scrfd.py --engine)")
+    from face_engine.core.trt_compiler import aot_available
+
+    if not aot_available(setup["path"], det.precision, det.engine.config):
+        pytest.skip("no independently trusted scrfd_10g_bnkps TensorRT engine receipt; "
+                    "a local compile sidecar does not satisfy AOT admission")
     for _ in range(20):
         det.detect_cuda(frame)
     # Best of three 200-iteration blocks, 2.2 ms. This used to be ONE block against a hard 2.0 ms

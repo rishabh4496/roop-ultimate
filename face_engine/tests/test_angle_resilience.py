@@ -255,6 +255,34 @@ def test_on_lost_asks_the_detector_to_sweep() -> None:
 
 
 # ---------------------------------------------------------------------------- detector (GPU)
+def test_detect_dual_nms_keeps_frame_indices_aligned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """NMS must filter every row field before confidence partitioning."""
+    boxes = torch.tensor([
+        [10.0, 10.0, 40.0, 40.0],  # suppressed by row 1
+        [10.0, 10.0, 40.0, 40.0],
+        [60.0, 60.0, 90.0, 90.0],  # survives into the low-confidence partition
+    ])
+    kps = torch.arange(30, dtype=torch.float32).reshape(3, 5, 2)
+    scores = torch.tensor([0.8, 0.9, 0.3])
+    frame_index = torch.zeros(3, dtype=torch.int64)
+    primary = GPUDetections(boxes, kps, scores, frame_index, (100, 100), 1)
+    tilted = torch.zeros(3, dtype=torch.bool)
+    det = AngleResilientSCRFD(engine=None, model_path="unused")
+    monkeypatch.setattr(det, "_pass", lambda _frame, _turns: (primary, tilted))
+
+    result = det.detect_dual(torch.zeros((1, 3, 100, 100)))
+
+    assert len(result.high) == len(result.low) == 1
+    torch.testing.assert_close(result.high.boxes, boxes[1:2])
+    torch.testing.assert_close(result.high.kps, kps[1:2])
+    torch.testing.assert_close(result.high.scores, scores[1:2])
+    torch.testing.assert_close(result.high.frame_index, frame_index[1:2])
+    torch.testing.assert_close(result.low.boxes, boxes[2:3])
+    torch.testing.assert_close(result.low.kps, kps[2:3])
+    torch.testing.assert_close(result.low.scores, scores[2:3])
+    torch.testing.assert_close(result.low.frame_index, frame_index[2:3])
+
+
 @pytest.fixture(scope="module")
 def setup() -> dict[str, Any]:
     import cv2
@@ -405,7 +433,8 @@ def test_sustained_upright_throughput_on_rtx_4070(setup: dict[str, Any]) -> None
         pytest.skip("the 55 fps target is for an RTX 4070")
     det = AngleResilientSCRFD(setup["engine"], setup["path"])
     if not det.uses_tensorrt_engine:
-        pytest.skip("no compiled scrfd_10g_bnkps engine (tools/download_scrfd.py --engine)")
+        pytest.skip("no admitted scrfd_10g_bnkps TensorRT engine; a local compile sidecar "
+                    "does not satisfy AOT admission")
     tracker = RobustByteTracker(on_lost=det.note_track_lost)
     aligner = ProfileGuardedAligner()
     base = setup["frame"]

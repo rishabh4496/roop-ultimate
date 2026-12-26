@@ -66,14 +66,26 @@ def _sha256(path: Path) -> str:
 def _admitted_source(source: Path | str) -> Path:
     """Resolve only an exact FaceEngine zoo model with current P1A rights and bytes."""
     from face_engine.models.zoo import build_default_registry
+    from face_engine.core.registry import ModelUnavailableError
 
     source = Path(source).resolve(strict=True)
     registry = build_default_registry(source.parent)
     matches = [spec for spec in registry
                if registry.local_path(spec.name).resolve(strict=False) == source]
-    if len(matches) != 1:
+    if not matches or len({(spec.sha256, spec.size) for spec in matches}) != 1:
         raise RuntimeError(f"derived graph source is not an exact FaceEngine zoo artifact: {source}")
-    return registry.ensure(matches[0].name, show_progress=False).resolve()
+    last_error = None
+    for spec in matches:
+        try:
+            admitted = registry.ensure(spec.name, show_progress=False).resolve()
+        except ModelUnavailableError as exc:
+            last_error = exc
+            continue
+        if admitted != source:
+            raise RuntimeError(f"registry resolved {spec.name} to a different artifact: {admitted}")
+    if last_error is not None:
+        raise last_error
+    return source
 
 
 def _derived_path(source: Path, kind: str, source_sha256: str) -> Path:

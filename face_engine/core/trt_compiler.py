@@ -290,6 +290,22 @@ class BuildResult:
     latency_ms: dict[str, float] = field(default_factory=dict)
     ok: bool = True
     problems: list[str] = field(default_factory=list)
+    graph_path: Path | None = None
+
+
+def _select_engine_graph(spec: EngineSpec, source: Path | str) -> Path | None:
+    """Return the exact input graph selected by this engine spec in this process."""
+    from face_engine.utils.onnx_batch import batched_model, named_spatial_dims
+
+    graph = Path(source)
+    if spec.batched_graph:
+        derived = batched_model(graph)
+        if derived is None:
+            return None
+        graph = Path(derived)
+    if spec.shapes:
+        graph = named_spatial_dims(graph)
+    return graph
 
 
 def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *,
@@ -302,8 +318,6 @@ def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *
     """
     import torch
 
-    from face_engine.utils.onnx_batch import batched_model
-
     trt = _trt()
     # Lock xseg, 2d106det, and 1k3d68 to FP32 in raw whole-model FP16 builds;
     # surgical mixed precision uses PrecisionSurgeon layer-level clamping instead.
@@ -312,12 +326,23 @@ def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *
     if precision == "fp16" and any(stem in spec.model.lower() for stem in ("xseg", "2d106det", "1k3d68")):
         logger.warning("Model %s is locked to FP32 under raw FP16; use mixed/surgical precision for layer-level clamping", spec.model)
         precision = "fp32"
+    root.mkdir(parents=True, exist_ok=True)
+    torch.cuda.set_device(gpu.device_id)
+    graph = _select_engine_graph(spec, source)
+    if graph is None:
+        raise RuntimeError(f"{spec.model}: no verified dynamic-batch graph")
+    # Precision surgery must receive the selected graph (including its verified
+    # dynamic-batch and named-shape rewrites), and the parser below must consume
+    # the transformed output. Applying it before `graph` is assigned both raised
+    # UnboundLocalError and then got overwritten by the source assignment.
     if precision in ("mixed", "surgical"):
         try:
             from app.core.trt_precision_surgeon import PrecisionSurgeon
             surgeon = PrecisionSurgeon(device_id=gpu.device_id)
             tmp_surged = root / f"{spec.model}_surged.onnx"
-            surgeon.surgical_transform(graph, model_family=spec.model, target_precision="fp16", output_path=tmp_surged)
+            surgeon.surgical_transform(
+                graph, model_family=spec.model, target_precision="fp16", output_path=tmp_surged,
+            )
             graph = tmp_surged
             precision = "fp16"
         except Exception as exc:
@@ -328,24 +353,15 @@ def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *
             from app.core.trt_precision_surgeon import PrecisionSurgeon
             surgeon = PrecisionSurgeon(device_id=gpu.device_id)
             tmp_surged = root / f"{spec.model}_surged_bf16.onnx"
-            surgeon.surgical_transform(graph, model_family=spec.model, target_precision="bf16", use_bf16_adain=True, output_path=tmp_surged)
+            surgeon.surgical_transform(
+                graph, model_family=spec.model, target_precision="bf16",
+                use_bf16_adain=True, output_path=tmp_surged,
+            )
             graph = tmp_surged
             precision = "fp16"
         except Exception as exc:
             logger.warning("PrecisionSurgeon failed on %s: %s; keeping original graph", spec.model, exc)
             precision = "fp16"
-    root.mkdir(parents=True, exist_ok=True)
-    torch.cuda.set_device(gpu.device_id)
-    graph = source
-    if spec.batched_graph:
-        derived = batched_model(source)
-        if derived is None:
-            raise RuntimeError(f"{spec.model}: no verified dynamic-batch graph")
-        graph = derived
-    if spec.shapes:
-        from face_engine.utils.onnx_batch import named_spatial_dims
-
-        graph = named_spatial_dims(graph)
     log = _Logger()
     builder = trt.Builder(log)
     # TensorRT 10 networks are always explicit-batch; the flag is accepted
@@ -407,7 +423,7 @@ def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *
     path = engine_path(spec, gpu, precision, root)
     path.write_bytes(memoryview(plan))
     return BuildResult(spec, path, precision, gpu, graph.name, build_s, pinned,
-                       path.stat().st_size / 2 ** 20)
+                       path.stat().st_size / 2 ** 20, graph_path=Path(graph))
 
 
 # ---------------------------------------------------------------------------- runtime
@@ -680,9 +696,12 @@ def verify(result: BuildResult, source: Path,
 
 def write_sidecar(result: BuildResult, source: Path) -> None:
     trt = _trt()
-    from face_engine.utils.onnx_batch import batched_model
 
-    graph = batched_model(source) if result.spec.batched_graph else source
+    graph = result.graph_path
+    if graph is None:
+        graph = _select_engine_graph(result.spec, source)
+    if graph is not None:
+        graph = Path(graph)
     record = {
         "engine": result.path.name, "model": result.spec.model, "precision": result.precision,
         "tensorrt": trt.__version__, "gpu": asdict(result.gpu), "source": _stamp(source),
@@ -744,24 +763,47 @@ def find_engine(model: str, source: Path | str, precision: str, *, device_id: in
                 and record.get("engine_sha256") == engine_sha):
             return None
         graph_record = record.get("graph")
+        graph_sha = source_sha
         if graph_record is None:
             if record.get("graph_sha256") is not None:
                 return None
         elif graph_record == _stamp(source):
-            if record.get("graph_sha256") != record.get("source_sha256"):
+            if record.get("graph_sha256") != source_sha:
                 return None
         else:
-            if not spec.batched_graph:
+            if not isinstance(graph_record, dict):
                 return None
-            graph = source.with_name(f"{source.stem}.batch.onnx")
+            graph_name = graph_record.get("file")
+            if (not isinstance(graph_name, str) or not graph_name
+                    or Path(graph_name).name != graph_name):
+                return None
+            graph = root / graph_name
+            if not graph.is_file():
+                try:
+                    graph_value = _select_engine_graph(spec, source)
+                except Exception:  # noqa: BLE001 - no admitted/verified batch graph: no AOT engine
+                    return None
+                if graph_value is None:
+                    return None
+                graph = Path(graph_value)
+            graph_stat = graph.stat()
             graph_sha = _sha256(graph)
-            if (graph_record != _stamp(graph)
+            # Derived graphs live in a process-private temporary directory. Their
+            # bytes are stable across processes, while mtime is not; the independent
+            # receipt binds the digest and the sidecar must name the same graph.
+            if (graph_record.get("file") != graph.name
+                    or graph_record.get("size") != graph_stat.st_size
                     or record.get("graph_sha256") != graph_sha):
                 return None
-            trusted_graph_sha = trusted.get("graph_sha256")
+        trusted_graph_sha = trusted.get("graph_sha256")
+        if trusted_graph_sha is not None:
             if not _is_sha256(trusted_graph_sha) or trusted_graph_sha != graph_sha:
                 return None
-    except (OSError, TypeError, AttributeError):
+        elif graph_record is not None and graph_record != _stamp(source):
+            # A derived graph is executable input; its exact bytes need an
+            # independent receipt even when the adjacent sidecar is intact.
+            return None
+    except (OSError, TypeError, AttributeError, ValueError):
         return None
     return path
 

@@ -36,8 +36,9 @@ from pathlib import Path
 ffmpeg, project, output, plan = sys.argv[1:5]
 source = str(Path(project).with_suffix("")) + "_source.mp4"
 name = Path(project).name.split(".")[0]
-with open(plan + ".started", "a") as fh:
-    fh.write(f"{name} {os.environ['CUDA_VISIBLE_DEVICES']}\\n")
+Path(plan + ".started." + name + "." + os.environ["CUDA_VISIBLE_DEVICES"] + "." +
+     Path(output).name + "." + str(os.getpid())).write_text(
+    f"{name} {os.environ['CUDA_VISIBLE_DEVICES']}\\n", encoding="utf-8")
 orders = dict(line.split("=") for line in Path(plan).read_text().split())
 order = orders.get(name + "@" + os.environ["CUDA_VISIBLE_DEVICES"]) or orders.get(name) or ""
 once = Path(plan + "." + name + ".once")
@@ -111,8 +112,11 @@ def split(tmp_path, monkeypatch, clip):
 
     def started():
         log = Path(str(plan) + ".started")
-        lines = [line.split() for line in log.read_text().splitlines()] if log.exists() else []
-        log.unlink(missing_ok=True)
+        records = sorted(log.parent.glob(log.name + ".*"))
+        lines = [fields for path in records for line in path.read_text(encoding="utf-8").splitlines()
+                 if (fields := line.split())]
+        for path in records:
+            path.unlink(missing_ok=True)
         return lines
     return types.SimpleNamespace(run=run, started=started, orders=lambda text: plan.write_text(text), root=tmp_path,
                                  work=tmp_path / "work", final=tmp_path / "final.mp4", source=source, state=state,

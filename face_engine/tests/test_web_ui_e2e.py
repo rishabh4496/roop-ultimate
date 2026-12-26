@@ -49,11 +49,10 @@ def server(tmp_path_factory: pytest.TempPathFactory):  # type: ignore[no-untyped
     drv = _driver()
     if drv.find_browser() is None:
         pytest.skip("no Chromium-based browser on this host")
-    # The live preview starts a TensorRT build of the swapper when no compiled engine exists
-    # (~4 min for hyperswap_1a_256 on an RTX 4070), longer than this test waits for the preview.
-    if not list((REPO / ".cache" / "trt_engines").glob("hyperswap_1a_256_sm*_fp16_b*.engine")):
-        pytest.skip("no compiled hyperswap_1a_256 engine; run "
-                    "`python tools/compile_engines.py --models swapper` once (minutes)")
+    import onnxruntime as ort
+
+    if "TensorrtExecutionProvider" not in ort.get_available_providers():
+        pytest.skip("the initial live preview requires ONNX Runtime TensorRT")
     from face_engine.tests.test_server import (
         _analysis,  # noqa: F401 - ensures models resolve
     )
@@ -123,11 +122,12 @@ async def _flow(url: str, media: dict[str, Path]) -> dict[str, object]:  # noqa:
             "document.querySelector('[data-testid=swap-mode]')?.textContent.includes('1 of 6')", 20)
         assert await _select(page, "#provider", "cuda")
 
-        # Live previews already run (after load, the assignment and the provider
-        # change); wait until the button is idle again, then ask explicitly.
+        # Loading the project starts an initial live preview before this test selects
+        # CUDA. A local AOT engine without a trusted receipt is not admitted, so ORT
+        # may need its measured ~376 s TensorRT build on first use; leave 10 minutes.
         assert await page.wait_for(
             "[...document.querySelectorAll('button')].some("
-            "b => b.textContent === 'Preview frame' && !b.disabled)", 180)
+            "b => b.textContent === 'Preview frame' && !b.disabled)", 600)
         assert await page.click_text("button", "Preview frame")
         assert await page.wait_for(
             "(() => { const i = document.querySelector('[data-testid=right-media]');"

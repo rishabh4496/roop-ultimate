@@ -134,8 +134,11 @@ def test_r50_tensorrt_matches_onnx_runtime(sample: tuple[Any, Any, Any]) -> None
 
     image, registry, engine = sample
     trt = rg.RetinaFaceR50Detector(engine, registry.ensure("retinaface_r50"))
-    if not trt.uses_tensorrt_engine:
-        pytest.skip("no compiled retinaface_r50 engine (tools/compile_engines.py)")
+    from face_engine.core.trt_compiler import aot_available
+
+    if not aot_available(trt.model_path, trt.precision, engine.config):
+        pytest.skip("no admitted retinaface_r50 TensorRT engine; a local compile sidecar "
+                    "does not satisfy AOT admission")
     ort = rg.RetinaFaceR50Detector(ExecutionEngine(EngineConfig(providers=[Provider.CUDA])),
                                    registry.ensure("retinaface_r50"))
     frame = torch.from_numpy(image).cuda().permute(2, 0, 1)[None]

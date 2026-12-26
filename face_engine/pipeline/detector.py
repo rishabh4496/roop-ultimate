@@ -1076,7 +1076,9 @@ class AngleResilientSCRFD(GPUSCRFDDetector):
             frame_index = torch.zeros_like(scores, dtype=torch.int64)
             priority = scores + (~tilted).to(scores.dtype)
             keep = batched_nms(boxes, priority, frame_index, float(self.iou_threshold))
-            boxes, kps, scores = boxes[keep], kps[keep], scores[keep]
+            keep = keep[torch.argsort(scores[keep], descending=True)]
+            boxes, kps, scores, frame_index = (
+                boxes[keep], kps[keep], scores[keep], frame_index[keep])
         else:
             frame_index = torch.zeros_like(scores, dtype=torch.int64)
         combined = GPUDetections(boxes, kps, scores, frame_index, best.frame_size, 1)

@@ -40,14 +40,20 @@ def _analysis() -> tuple[Any, Any, Any]:
     if not _ANALYSIS:
         from face_engine.core.config import EngineConfig, Provider
         from face_engine.core.execution import ExecutionEngine
+        from face_engine.core.registry import ModelUnavailableError
         from face_engine.models.zoo import build_default_registry
         from face_engine.pipeline.detector import SCRFDDetector
         from face_engine.processors.swapper import IdentityEncoder
 
         registry = build_default_registry()
+        try:
+            detector_path = registry.ensure("scrfd_10g_bnkps")
+            encoder_path = registry.ensure("arcface_w600k_r50")
+        except ModelUnavailableError as exc:
+            pytest.skip(f"server model tests require admitted local artifacts: {exc}")
         engine = ExecutionEngine(EngineConfig(providers=[Provider.CUDA, Provider.CPU], strict=True))
-        _ANALYSIS.extend([engine, SCRFDDetector(engine, registry.ensure("scrfd_10g_bnkps")),
-                          IdentityEncoder(engine, registry.ensure("arcface_w600k_r50"))])
+        _ANALYSIS.extend([engine, SCRFDDetector(engine, detector_path),
+                          IdentityEncoder(engine, encoder_path)])
     return _ANALYSIS[0], _ANALYSIS[1], _ANALYSIS[2]
 
 
@@ -104,13 +110,12 @@ def _wait(client: TestClient, timeout: float = 600) -> dict[str, Any]:
 
 def _seed_output_fixture(client: TestClient) -> None:
     from face_engine.server.processing import RenderParams
-    from face_engine.server.state import Job, Target
+    from face_engine.server.state import Job
 
     state = client.app.state.app_state
     name = "range-test.mp4"
     path = state.outputs_dir() / name
     path.write_bytes(bytes(range(256)) * 8)
-    state.target = Target(path=path, kind="video", width=1, height=1, frames=1, fps=24, duration=1 / 24)
     state.job = Job(id="range-test", params=RenderParams(), state="completed", frames_done=1,
                     frames_total=1, finished=time.monotonic(), output=f"/api/outputs/{name}")
 
@@ -240,7 +245,7 @@ def test_render_assigned_face_only(client: TestClient, project: dict[str, Any],
 
 
 @pytest.mark.gpu
-def test_outputs_serve_ranges_with_cors(client: TestClient) -> None:
+def test_outputs_serve_ranges_with_cors(client: TestClient, project: dict[str, Any]) -> None:
     _seed_output_fixture(client)
     job = client.get("/api/pipeline/status").json()["job"]
     url = job["output"]

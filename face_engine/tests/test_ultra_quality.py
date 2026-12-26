@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import statistics
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -343,8 +344,33 @@ def gpu() -> dict[str, Any]:
 
 
 def _need_trt(gpu: dict[str, Any], model: str) -> None:
-    if not gpu["ure"].uses_tensorrt(model):
-        pytest.skip(f"no compiled {model} fp16 engine (tools/compile_engines.py --models {model})")
+    from face_engine.core.trt_compiler import aot_available
+
+    ure = gpu["ure"]
+    if not aot_available(ure.model_paths[model], ure.precision, gpu["engine"].config):
+        pytest.skip(f"no admitted {model} TensorRT {ure.precision.upper()} engine; "
+                    "a local compile sidecar does not satisfy AOT admission")
+
+
+def test_need_trt_checks_aot_admission_without_building_a_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from face_engine.core import trt_compiler
+
+    model_path = Path("gpen_bfr_512.onnx")
+    config = object()
+    calls: list[tuple[Path, str, object]] = []
+    ure = SimpleNamespace(model_paths={"gpen_bfr_512": model_path}, precision="fp16")
+    gpu = {"ure": ure, "engine": SimpleNamespace(config=config)}
+
+    def no_trusted_engine(path: Path, precision: str, engine_config: object) -> bool:
+        calls.append((path, precision, engine_config))
+        return False
+
+    monkeypatch.setattr(trt_compiler, "aot_available", no_trusted_engine)
+    with pytest.raises(pytest.skip.Exception, match="no admitted"):
+        _need_trt(gpu, "gpen_bfr_512")
+    assert calls == [(model_path, "fp16", config)]
 
 
 @cuda
@@ -355,15 +381,8 @@ def test_end_to_end_routes_restores_and_stays_on_the_gpu(gpu: dict[str, Any], wi
     from face_engine.enhancers import UltraRestorer
     from face_engine.pipeline.masker import GPUMasker
 
-    # Without a compiled engine the restorer falls back to an in-process ONNX Runtime /
-    # TensorRT build of the GPEN network: 400+ s for GPEN-512 on an RTX 4070 (150 s for 1024),
-    # which reads as a hung test run. Check the compiled engine WITHOUT building anything
-    # (`_need_trt` goes through `uses_tensorrt`, whose fallback is that very build).
-    from face_engine.core.trt_compiler import aot_engine
     model = "gpen_bfr_512" if route == Route.GPEN_512 else "gpen_bfr_1024"
-    if aot_engine(gpu["ure"].model_paths[model], gpu["ure"].precision, gpu["engine"].config) is None:
-        pytest.skip(f"no compiled {model} fp16 engine; run "
-                    f"`python tools/compile_engines.py --models {model}` once (minutes)")
+    _need_trt(gpu, model)
 
     frame, kps, boxes = gpu["frames"][width]
     parser = GPUMasker(gpu["engine"], bisenet_path=gpu["reg"].ensure("bisenet_resnet34"))

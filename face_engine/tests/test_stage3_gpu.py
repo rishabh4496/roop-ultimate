@@ -60,20 +60,36 @@ def _to_uint8(t: torch.Tensor) -> np.ndarray:
     return t.clamp(0, 255).round().byte().permute(1, 2, 0).cpu().numpy()
 
 
+class _TestModelRegistry:
+    """Skip only the test whose requested model is unavailable or unadmitted."""
+
+    def __init__(self, registry: Any) -> None:
+        self._registry = registry
+
+    def ensure(self, name: str, *, show_progress: bool = True) -> Path:
+        try:
+            return self._registry.ensure(name, show_progress=show_progress)
+        except ModelUnavailableError as exc:
+            pytest.skip(f"GPU test requires admitted local model {name}: {exc}")
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._registry, name)
+
+
 @pytest.fixture(scope="module")
 def registry():  # type: ignore[no-untyped-def]
-    result = build_default_registry()
+    return _TestModelRegistry(build_default_registry())
+
+
+@pytest.fixture(scope="module")
+def liveportrait_registry(registry):  # type: ignore[no-untyped-def]
     required = (
-        "scrfd_10g_bnkps", "arcface_w600k_r50", "hyperswap_1a_256", "inswapper_128",
-        "restoreformer_plus_plus", "liveportrait_motion", "liveportrait_appearance",
-        "liveportrait_stitching", "liveportrait_eye", "gpen_bfr_512", "liveportrait_landmark",
+        "liveportrait_motion", "liveportrait_appearance", "liveportrait_stitching",
+        "liveportrait_eye", "liveportrait_landmark", "liveportrait_warping",
     )
-    try:
-        for name in required:
-            result.ensure(name, show_progress=False)
-    except ModelUnavailableError as exc:
-        pytest.skip(f"GPU stage tests require admitted local model artifacts: {exc}")
-    return result
+    for name in required:
+        registry.ensure(name, show_progress=False)
+    return registry
 
 
 @pytest.fixture(scope="module")
@@ -130,14 +146,12 @@ def _sources(identities: np.ndarray) -> torch.Tensor:
 # ------------------------------------------------------------------ batching
 def test_models_that_batch_and_models_that_do_not(registry) -> None:  # type: ignore[no-untyped-def]
     """The verified rewrite: which models batch, and the ones refused stay refused."""
-    batchable = ("hyperswap_1a_256", "inswapper_128", "arcface_w600k_r50", "restoreformer_plus_plus",
-                 "liveportrait_motion", "liveportrait_appearance",
-                 "liveportrait_stitching", "liveportrait_eye")
+    batchable = ("hyperswap_1a_256", "inswapper_128", "arcface_w600k_r50",
+                 "restoreformer_plus_plus")
     for name in batchable:
         assert onnx_batch.batched_model(registry.ensure(name, show_progress=False)) is not None, name
     # GPEN: StyleGAN2 modulated convs fold the batch into Conv groups.
-    # LivePortrait landmark: its rewrite runs but flattens the batch together.
-    for name in ("gpen_bfr_512", "liveportrait_landmark"):
+    for name in ("gpen_bfr_512",):
         assert onnx_batch.batched_model(registry.ensure(name, show_progress=False)) is None, name
     # A rewritten InstanceNorm does not survive a TensorRT FP16 build: FP16 callers
     # get no batched graph for those models (and do for the ones without).
@@ -146,6 +160,15 @@ def test_models_that_batch_and_models_that_do_not(registry) -> None:  # type: ig
         assert onnx_batch.batched_model(path, fp16=True) is None, name
     assert onnx_batch.batched_model(registry.ensure("inswapper_128", show_progress=False),
                                     fp16=True) is not None
+
+
+def test_liveportrait_models_batch_and_landmark_does_not(liveportrait_registry) -> None:  # type: ignore[no-untyped-def]
+    for name in ("liveportrait_motion", "liveportrait_appearance",
+                 "liveportrait_stitching", "liveportrait_eye"):
+        assert onnx_batch.batched_model(liveportrait_registry.ensure(
+            name, show_progress=False)) is not None, name
+    landmark = liveportrait_registry.ensure("liveportrait_landmark", show_progress=False)
+    assert onnx_batch.batched_model(landmark) is None
 
 
 def test_verifier_catches_instance_norm_cross_talk(registry, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
@@ -306,24 +329,27 @@ def test_colour_transfer_needs_a_region() -> None:
 
 
 # ------------------------------------------------------------------ expression
-def test_batched_expression_matches_the_host(engine: ExecutionEngine, registry,  # type: ignore[no-untyped-def]
+def test_batched_expression_matches_the_host(engine: ExecutionEngine, liveportrait_registry,  # type: ignore[no-untyped-def]
                                              hyperswap: BatchedFaceSwapper, frame: torch.Tensor,
                                              faces: GPUDetections, identities: np.ndarray) -> None:
     res = hyperswap.swap(frame, faces.kps, source=_sources(identities), pixel_boost=512)
-    gpu = BatchedExpressionRestorer.from_registry(engine, registry)
+    gpu = BatchedExpressionRestorer.from_registry(engine, liveportrait_registry)
     assert set(gpu._batched) == {"appearance", "motion", "eye", "stitching"}
     got = gpu.restore(res.crops, res.target_crops)
     assert gpu.failures == 0
-    host = ExpressionRestorer.from_registry(engine, registry)
+    host = ExpressionRestorer.from_registry(engine, liveportrait_registry)
     for i in range(6):
         ref = host.restore(_to_uint8(res.crops[i]), _to_uint8(res.target_crops[i]))
         assert np.abs(_to_uint8(got[i]).astype(int) - ref).mean() < 2.0
     assert float((got - res.crops).abs().mean()) > 2.0  # it did something
 
 
-def test_expression_failure_returns_the_input(engine: ExecutionEngine, registry,  # type: ignore[no-untyped-def]
-                                              monkeypatch: pytest.MonkeyPatch) -> None:
-    gpu = BatchedExpressionRestorer.from_registry(engine, registry)
+def test_expression_failure_returns_the_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    # This failure guard does not need LivePortrait weights or an inference session.
+    gpu = BatchedExpressionRestorer(
+        object(), {key: f"{key}.onnx" for key in ("appearance", "motion", "warping")},
+        batching=False,
+    )
     crops = torch.rand(2, 3, 256, 256, device="cuda") * 255
 
     def boom(*_a: Any, **_k: Any) -> Any:
@@ -363,14 +389,14 @@ def no_host_copies(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     yield calls
 
 
-def test_stage3_chain_never_leaves_the_gpu(engine: ExecutionEngine, registry,  # type: ignore[no-untyped-def]
+def test_stage3_chain_never_leaves_the_gpu(engine: ExecutionEngine, registry, liveportrait_registry,  # type: ignore[no-untyped-def]
                                            hyperswap: BatchedFaceSwapper, encoders,
                                            frame: torch.Tensor, faces: GPUDetections,
                                            identities: np.ndarray,
                                            no_host_copies: list[str]) -> None:
     enhancer = BatchedFaceEnhancer(engine, "gpen_bfr_512",
                                    registry.ensure("gpen_bfr_512", show_progress=False))
-    restorer = BatchedExpressionRestorer.from_registry(engine, registry)
+    restorer = BatchedExpressionRestorer.from_registry(engine, liveportrait_registry)
     source = encoders[1].embed(frame, faces.kps[:1])
     hyperswap.set_source(source[0])
     res = hyperswap.swap(frame, faces.kps[1:5], pixel_boost=512)
