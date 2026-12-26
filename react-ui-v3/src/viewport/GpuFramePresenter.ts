@@ -46,7 +46,8 @@ fn sampleImage(which: u32, uv: vec2f) -> vec4f {
   let centre = origin + cellSize * 0.5 + pan;
   let local = (pos.xy - centre + image * scale * 0.5) / (image * scale);
   if (any(local < vec2f(0, 0)) || any(local > vec2f(1, 1))) { return vec4f(0.039, 0.039, 0.043, 1); }
-  if (p.mode.x == 1u) { which = select(1u, 0u, local.x < p.transform.y); }
+  if (p.mode.x == 1u) { which = select(1u, 0u, pos.x < view.x * p.transform.y); }
+  if ((p.mode.y & (1u << which)) == 0u) { return vec4f(0.039, 0.039, 0.043, 1); }
   return sampleImage(which, local);
 }
 `;
@@ -70,6 +71,7 @@ uniform vec2 u_pan;
 uniform float u_zoom;
 uniform float u_wipe;
 uniform int u_mode;
+uniform int u_mask;
 void main() {
   vec2 pos = vec2((v_pos.x + 1.0) * 0.5 * u_view.x, (1.0 - v_pos.y) * 0.5 * u_view.y);
   vec2 cell = u_mode == 2 ? u_view * 0.5 : u_view;
@@ -84,7 +86,8 @@ void main() {
   float scale = min(cell.x / u_image.x, cell.y / u_image.y) * u_zoom;
   vec2 uv = (pos - (origin + cell * 0.5 + u_pan) + u_image * scale * 0.5) / (u_image * scale);
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { outColor = vec4(0.039,0.039,0.043,1.0); return; }
-  if (u_mode == 1) which = uv.x < u_wipe ? 0 : 1;
+  if (u_mode == 1) which = pos.x < u_view.x * u_wipe ? 0 : 1;
+  if ((u_mask & (1 << which)) == 0) { outColor = vec4(0.039,0.039,0.043,1.0); return; }
   outColor = texture(u_tex[which], vec2(uv.x, 1.0 - uv.y));
 }`;
 
@@ -133,7 +136,7 @@ export class GpuFramePresenter {
   private gpuTextures: GPUTexture[] = [];
   private gpuUniform: GPUBuffer | null = null;
   private gpuPipeline: GPURenderPipeline | null = null;
-  private sources: HTMLCanvasElement[] = [];
+  private sources: (HTMLCanvasElement | null)[] = [];
   private textureDirty = true;
   private options: PresenterOptions = { mode: 'single', zoom: 1, pan: { x: 0, y: 0 }, wipeRatio: 0.5 };
   private resizeObserver: ResizeObserver;
@@ -149,8 +152,7 @@ export class GpuFramePresenter {
 
   async draw(images: readonly (ImageBitmap | null)[], options: PresenterOptions): Promise<void> {
     try {
-      const retained = images.map((image) => image ? bitmapCanvas(image) : null).filter((image): image is HTMLCanvasElement => image !== null);
-      this.sources = retained;
+      this.sources = images.slice(0, 4).map((image) => (image ? bitmapCanvas(image) : null));
       this.textureDirty = true;
       this.options = options;
       await this.initialize(0);
@@ -286,7 +288,7 @@ export class GpuFramePresenter {
   }
 
   private async render(): Promise<void> {
-    if (!this.backend || this.disposed || !this.sources.length) return;
+    if (!this.backend || this.disposed || !this.sources.some(Boolean)) return;
     if (this.backend === 'webgpu') { this.renderWebGpu(); return; }
     if (this.backend === 'webgl2') { this.renderWebGl(); return; }
     this.render2d();
@@ -322,7 +324,9 @@ export class GpuFramePresenter {
     floats.set([this.canvas.width, this.canvas.height, dims.width, dims.height], 0);
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     floats.set([this.options.zoom, this.options.wipeRatio, this.options.pan.x * ratio, this.options.pan.y * ratio], 4);
-    new Uint32Array(data, 32, 4)[0] = this.options.mode === 'compare' ? 1 : this.options.mode === 'quad' ? 2 : 0;
+    const modeWords = new Uint32Array(data, 32, 4);
+    modeWords[0] = this.options.mode === 'compare' ? 1 : this.options.mode === 'quad' ? 2 : 0;
+    modeWords[1] = this.slotMask();
     device.queue.writeBuffer(uniform, 0, data);
     const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
       { binding: 0, resource: views[0] }, { binding: 1, resource: views[1] },
@@ -366,6 +370,7 @@ export class GpuFramePresenter {
     gl.uniform1f(gl.getUniformLocation(program, 'u_zoom'), this.options.zoom);
     gl.uniform1f(gl.getUniformLocation(program, 'u_wipe'), this.options.wipeRatio);
     gl.uniform1i(gl.getUniformLocation(program, 'u_mode'), this.options.mode === 'compare' ? 1 : this.options.mode === 'quad' ? 2 : 0);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_mask'), this.slotMask());
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -388,16 +393,16 @@ export class GpuFramePresenter {
       for (let index = 0; index < 4; index += 1) {
         const col = index % 2, row = Math.floor(index / 2);
         const rect = imageRect(width / 2, height / 2, width * (col + 0.5) / 2, height * (row + 0.5) / 2);
-        if (this.sources[index]) context.drawImage(this.sources[index], rect.left, rect.top, rect.width, rect.height);
+        const cell = this.sources[index];
+        if (cell) context.drawImage(cell, rect.left, rect.top, rect.width, rect.height);
       }
       return;
     }
     const rect = imageRect(width, height, width / 2, height / 2);
     const first = this.sources[0];
-    if (!first) return;
-    context.drawImage(first, rect.left, rect.top, rect.width, rect.height);
+    if (first) context.drawImage(first, rect.left, rect.top, rect.width, rect.height);
     if (this.options.mode === 'compare' && this.sources[1]) {
-      const split = rect.left + rect.width * this.options.wipeRatio;
+      const split = width * this.options.wipeRatio;
       context.save();
       context.beginPath();
       context.rect(split, Math.max(0, rect.top), Math.max(0, width - split), height);
@@ -407,16 +412,24 @@ export class GpuFramePresenter {
     }
   }
 
+  private slotMask(): number {
+    const slots = this.options.mode === 'quad' ? 4 : this.options.mode === 'compare' ? 2 : 1;
+    let mask = 0;
+    for (let i = 0; i < slots; i += 1) {
+      if (this.sources[i]) mask |= 1 << i;
+    }
+    return mask;
+  }
+
   private makeSources(): HTMLCanvasElement[] {
-    const sources = this.options.mode === 'quad' ? this.sources.slice(0, 4) : this.sources.slice(0, 2);
-    const fallback = sources[0];
+    const fallback = this.sources.find((source): source is HTMLCanvasElement => source !== null);
     if (!fallback) return [];
-    while (sources.length < 4) sources.push(fallback);
-    return sources;
+    const limit = this.options.mode === 'quad' ? 4 : 2;
+    return [0, 1, 2, 3].map((index) => (index < limit ? (this.sources[index] ?? fallback) : fallback));
   }
 
   private dimensions(): { width: number; height: number } {
-    const source = this.sources[0];
+    const source = this.sources.find((item): item is HTMLCanvasElement => item !== null);
     return { width: source?.width || 1, height: source?.height || 1 };
   }
 

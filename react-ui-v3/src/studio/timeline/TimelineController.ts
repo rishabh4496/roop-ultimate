@@ -100,7 +100,7 @@ export class TimelineController {
   private failedImages = new Set<number>();
   private imageLru: number[] = [];
   private imageQueue: number[] = [];
-  private loading = new Set<number>();
+  private loading = new Map<number, HTMLImageElement>();
   private observers: Array<() => void> = [];
   private markers: TimelineMarker[] = [];
   private keyframes: TimelineKeyframe[] = [];
@@ -153,7 +153,8 @@ export class TimelineController {
     if (props.frames !== this.props.frames || sample !== this.thumbSample) {
       this.thumbSample = sample;
       this.thumbGeneration += 1;
-      this.images.clear(); this.imageLru = []; this.imageQueue = []; this.loading.clear(); this.failedImages.clear();
+      this.cancelLoading();
+      this.images.clear(); this.imageLru = []; this.imageQueue = []; this.failedImages.clear();
     }
     this.props = props;
     this.range = [...props.range];
@@ -164,9 +165,20 @@ export class TimelineController {
 
   destroy(): void {
     cancelAnimationFrame(this.frameId);
+    this.thumbGeneration += 1;
+    this.cancelLoading();
     this.observers.forEach((dispose) => dispose());
     this.images.clear();
     this.imageQueue.length = 0;
+  }
+
+  private cancelLoading(): void {
+    for (const image of this.loading.values()) {
+      image.onload = null;
+      image.onerror = null;
+      image.src = '';
+    }
+    this.loading.clear();
   }
 
   private total(): number { return Math.max(1, Math.floor(this.props.frames)); }
@@ -379,10 +391,17 @@ export class TimelineController {
       const frame = this.imageQueue.shift();
       if (frame === undefined || this.images.has(frame) || this.loading.has(frame)) continue;
       const image = new Image();
-      this.loading.add(frame);
+      this.loading.set(frame, image);
       const generation = this.thumbGeneration;
-      image.onload = () => { if (generation !== this.thumbGeneration) return; this.loading.delete(frame); this.images.set(frame, image); this.touchImage(frame); this.evictImages(); this.invalidate(); this.pumpImages(width); };
+      image.onload = () => {
+        image.onload = null;
+        image.onerror = null;
+        if (generation !== this.thumbGeneration) return;
+        this.loading.delete(frame); this.images.set(frame, image); this.touchImage(frame); this.evictImages(); this.invalidate(); this.pumpImages(width);
+      };
       image.onerror = () => {
+        image.onload = null;
+        image.onerror = null;
         if (generation !== this.thumbGeneration) return;
         this.loading.delete(frame); this.failedImages.add(frame);
         if (this.failedImages.size > 64) this.failedImages.delete(this.failedImages.values().next().value as number);

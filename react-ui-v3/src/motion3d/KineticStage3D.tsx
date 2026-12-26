@@ -90,16 +90,21 @@ export default function KineticStage3D({ phase, className }: KineticStageProps) 
     renderer.domElement.className = 'kinetic-stage__canvas';
     renderer.domElement.setAttribute('aria-hidden', 'true');
     host.append(renderer.domElement);
+    let contextLost = false;
+    let stopLoop: (() => void) | null = null;
+    const renderStill = () => { if (!contextLost) renderer.render(scene, camera); };
     const resize = new ResizeObserver(([entry]) => {
       camera.aspect = Math.max(1, entry.contentRect.width) / Math.max(1, entry.contentRect.height);
       camera.updateProjectionMatrix();
       renderer.setSize(Math.max(1, entry.contentRect.width), Math.max(1, entry.contentRect.height), false);
-      renderer.render(scene, camera);
+      renderStill();
     });
     resize.observe(host);
 
     const onLost = (event: Event) => {
       event.preventDefault();
+      contextLost = true;
+      stopLoop?.();
       setMessage('WebGL was reset. Reopen this inspector to create a new 3D context.');
     };
     renderer.domElement.addEventListener('webglcontextlost', onLost);
@@ -115,9 +120,9 @@ export default function KineticStage3D({ phase, className }: KineticStageProps) 
     host.addEventListener('pointerleave', onPointerLeave);
 
     let parallaxX = 0, parallaxY = 0;
-    const renderStill = () => renderer.render(scene, camera);
     renderStill();
-    const stopLoop = governedLoop((_dt, now) => {
+    stopLoop = governedLoop((_dt, now) => {
+      if (contextLost) return;
       const pointer = transientStore.getState().pointer3D;
       parallaxX += (pointer.x - parallaxX) * 0.045;
       parallaxY += (pointer.y - parallaxY) * 0.045;
@@ -140,7 +145,7 @@ export default function KineticStage3D({ phase, className }: KineticStageProps) 
     });
 
     return () => {
-      stopLoop();
+      stopLoop?.();
       offMotion();
       resize.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', onLost);

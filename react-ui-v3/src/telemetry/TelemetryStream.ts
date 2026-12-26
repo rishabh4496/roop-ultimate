@@ -4,7 +4,7 @@ import type { TelemetryChannel } from '@state/transientStore';
 export type TelemetryPayload = Record<string, unknown>;
 export interface StreamUpdate { pipeline: TelemetryPayload | null; receivedAt: number | null }
 type Listener = (update: StreamUpdate) => void;
-type SocketName = 'pipeline' | 'enhancer';
+type SocketName = 'enhancer';
 
 let started = false;
 let emptyStopTimer = 0;
@@ -48,6 +48,12 @@ function ingestEnhancerFrame(frame: TelemetryPayload): void {
   notify();
 }
 
+/** The existing /ws/v1/pipeline/status owner calls this; this module never opens that socket. */
+export function ingestPipelineStatus(status: TelemetryPayload | null): void {
+  pipeline = status;
+  notify();
+}
+
 export function getPipelineStatus(): TelemetryPayload | null { return pipeline; }
 export function getTelemetryReceivedAt(): number | null { return receivedAt; }
 
@@ -56,9 +62,9 @@ function notify(): void {
   listeners.forEach((listener) => { try { listener(update); } catch { /* one view cannot stop the stream */ } });
 }
 
-function endpoint(name: SocketName): string {
+function endpoint(_name: SocketName): string {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return name === 'pipeline' ? `${scheme}//${location.host}/ws/v1/pipeline/status` : `${scheme}//${location.host}/ws/enhancer/telemetry`;
+  return `${scheme}//${location.host}/ws/enhancer/telemetry`;
 }
 
 function close(name: SocketName): void {
@@ -79,8 +85,7 @@ function connect(name: SocketName): void {
     let value: TelemetryPayload | null = null;
     try { value = record(JSON.parse(String(event.data))); } catch { return; }
     if (!value) return;
-    if (name === 'pipeline') { pipeline = value; notify(); }
-    else ingestEnhancerFrame(value);
+    ingestEnhancerFrame(value);
   };
   socket.onerror = () => socket.close();
   socket.onclose = () => {
@@ -94,15 +99,15 @@ function connect(name: SocketName): void {
 }
 
 function visibilityChanged(): void {
-  if (document.hidden) { close('pipeline'); close('enhancer'); }
-  else { connect('pipeline'); connect('enhancer'); }
+  if (document.hidden) close('enhancer');
+  else connect('enhancer');
 }
 
 export function start(): void {
   if (started) return;
   started = true;
   document.addEventListener('visibilitychange', visibilityChanged);
-  if (listeners.size) { connect('pipeline'); connect('enhancer'); }
+  if (listeners.size) connect('enhancer');
 }
 
 export function stop(): void {
@@ -111,7 +116,7 @@ export function stop(): void {
   if (!started) return;
   started = false;
   document.removeEventListener('visibilitychange', visibilityChanged);
-  close('pipeline'); close('enhancer');
+  close('enhancer');
 }
 
 /** Connections exist only while a canvas/view has subscribed. */

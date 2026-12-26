@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { countRender } from '@state/renderCounter';
 import { clearTermLines, onTermLines, termLines, type TermLevel, type TermLine } from '@state/termFeed';
+import { useRun } from '../engine/run';
 import './telemetry.css';
 
 export interface TerminalDockProps { open: boolean; onClose: () => void }
 type Filter = 'all' | 'info' | 'ok' | 'warn' | 'error' | 'cmd' | 'perf';
 type RawLine = { t?: unknown; msg?: unknown; seq?: unknown; level?: unknown; category?: unknown };
-type EngineSequence = { max: number; ignoredThrough: number };
+type EngineSequence = { max: number; ignoredThrough: number; startedAt: number };
 const LEVELS: TermLevel[] = ['info', 'ok', 'warn', 'error', 'cmd', 'perf'];
 const levelOf = (value: unknown): TermLevel => LEVELS.includes(String(value).toLowerCase() as TermLevel) ? String(value).toLowerCase() as TermLevel : 'info';
 
@@ -15,14 +16,28 @@ function readEngineLines(value: unknown, target: Map<string, TermLine>, sequence
   if (value === null || typeof value !== 'object') return;
   const raw = value as Record<string, unknown>;
   if (!Array.isArray(raw.log)) return;
+  const startedAt = typeof raw.started_at === 'number' && Number.isFinite(raw.started_at) ? raw.started_at : 0;
+  if (startedAt && sequence.startedAt && startedAt !== sequence.startedAt) {
+    sequence.max = 0;
+    sequence.ignoredThrough = 0;
+    target.clear();
+  }
+  if (startedAt) sequence.startedAt = startedAt;
   const responseMax = raw.log.reduce((max, item) => {
     if (item === null || typeof item !== 'object') return max;
     const seq = (item as RawLine).seq;
     return typeof seq === 'number' && Number.isFinite(seq) ? Math.max(max, seq) : max;
   }, 0);
   if (responseMax > 0) {
-    if (sequence.max > responseMax) sequence.ignoredThrough = 0;
+    if (sequence.max > responseMax) {
+      sequence.ignoredThrough = 0;
+      target.clear();
+    }
     sequence.max = responseMax;
+  } else if (raw.log.length === 0 && sequence.max > 0) {
+    sequence.max = 0;
+    sequence.ignoredThrough = 0;
+    target.clear();
   }
   for (const item of raw.log) {
     if (item === null || typeof item !== 'object') continue;
@@ -48,7 +63,7 @@ export default function TerminalDock({ open, onClose }: TerminalDockProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const uiRef = useRef<TermLine[]>(termLines());
   const engineRef = useRef(new Map<string, TermLine>());
-  const engineSequence = useRef<EngineSequence>({ max: 0, ignoredThrough: 0 });
+  const engineSequence = useRef<EngineSequence>({ max: 0, ignoredThrough: 0, startedAt: 0 });
   const dirtyRef = useRef(true);
   const resizeRef = useRef<{ y: number; height: number } | null>(null);
 
@@ -60,18 +75,14 @@ export default function TerminalDock({ open, onClose }: TerminalDockProps) {
       dirtyRef.current = false;
       setLines([...uiRef.current, ...engineRef.current.values()].sort((a, b) => a.at - b.at));
     }, 250);
-    const poll = async () => {
-      if (document.hidden) return;
-      try {
-        const response = await fetch('/api/progress');
-        if (!response.ok) return;
-        readEngineLines(await response.json() as unknown, engineRef.current, engineSequence.current);
-        dirtyRef.current = true;
-      } catch { /* an unavailable backend leaves the UI log usable */ }
-    };
-    void poll();
-    const pollTimer = window.setInterval(() => { void poll(); }, 2000);
-    return () => { unsub(); window.clearInterval(flush); window.clearInterval(pollTimer); };
+    readEngineLines(useRun.getState().progress, engineRef.current, engineSequence.current);
+    dirtyRef.current = true;
+    const unsubRun = useRun.subscribe((state, previous) => {
+      if (state.progress.log === previous.progress.log && state.progress.started_at === previous.progress.started_at) return;
+      readEngineLines(state.progress, engineRef.current, engineSequence.current);
+      dirtyRef.current = true;
+    });
+    return () => { unsub(); unsubRun(); window.clearInterval(flush); };
   }, [open, paused]);
 
   const shown = useMemo(() => lines.filter((line) => (filter === 'all' || line.level === filter) &&

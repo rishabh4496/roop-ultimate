@@ -9,10 +9,10 @@ import { create } from 'zustand';
 import { notify } from '@state/notices';
 import { termLog } from '@state/termFeed';
 import { setTransient } from '@state/transientStore';
-import { ingestFrame } from '../telemetry/TelemetryStream';
+import { ingestFrame, ingestPipelineStatus } from '../telemetry/TelemetryStream';
 import { getJSON, isEngineError, messageOf, postJSON, sendOnce, timeoutFor } from './api';
 import {
-  clearEngineTelemetry, setDashboardTelemetry, setPipelineTelemetry, setRunTelemetry, usePipelineStatusSocket, useTelemetrySocket,
+  clearEngineTelemetry, setDashboardTelemetry, setPipelineTelemetry, setRunTelemetry, usePipelineStatus, usePipelineStatusSocket, useTelemetrySocket,
 } from './feeds';
 import type { RunTelemetry, TelemetryFrame } from './feeds';
 import { RUNNABLE_STATES, jobState } from './legacy';
@@ -235,6 +235,14 @@ export function useRunSync() {
   }, []);
   const { connected } = useTelemetrySocket(onFrame, true);
   usePipelineStatusSocket();
+  const pipelineStatus = usePipelineStatus();
+  useEffect(() => {
+    const active = pipelineStatus.active.map((stage) => ({ stage: stage.model || stage.kind, kind: stage.kind, elapsed_s: stage.elapsedS }));
+    const events = pipelineStatus.lastCompile
+      ? [{ stage: pipelineStatus.lastCompile.model, kind: 'compile', elapsed_s: pipelineStatus.lastCompile.elapsedS, state: pipelineStatus.lastCompile.ok ? 'finished' : 'failed' }]
+      : [];
+    ingestPipelineStatus({ active, events });
+  }, [pipelineStatus]);
   useEffect(() => {
     useRun.setState({ socket: connected });
     if (!connected) clearEngineTelemetry();
@@ -261,16 +269,15 @@ export function useRunSync() {
         if (behind && pr.started_at === current.started_at && pr.processing === current.processing) {
           const { log, parts, runtime, output, duration_s } = pr;
           useRun.getState().merge({ log, parts, runtime, output, duration_s });
-          return;
+        } else if (!behind) {
+          const counts = pr.runtime?.frame_progress;
+          setRunTelemetry(pr.processing ? {
+            ...pr,
+            current_frame: pr.current_frame ?? counts?.done ?? 0,
+            total_frames: pr.total_frames ?? counts?.total ?? 0,
+          } : { ...pr, current_frame: 0, total_frames: 0, fps: 0, fps_now: null });
+          useRun.getState().merge(pr);
         }
-        if (behind) return;
-        const counts = pr.runtime?.frame_progress;
-        setRunTelemetry(pr.processing ? {
-          ...pr,
-          current_frame: pr.current_frame ?? counts?.done ?? 0,
-          total_frames: pr.total_frames ?? counts?.total ?? 0,
-        } : { ...pr, current_frame: 0, total_frames: 0, fps: 0, fps_now: null });
-        useRun.getState().merge(pr);
       } catch (e) {
         if (!alive) return;
         fails += 1;
