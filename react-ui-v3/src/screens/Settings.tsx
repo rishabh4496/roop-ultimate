@@ -178,7 +178,7 @@ function Configuration() {
           return <Editor key={item.key} item={item} value={value} options={optionsFor(item, meta)} changed={changed} reset={() => { void resetItem(item); }} onChange={(next) => { if (auto) void studio.setSettings({ [item.key]: next }); else stage({ [item.key]: next }); }} />;
         })}
       </div>}
-      {dirty > 0 && <div className="settings-subhead" role="region" aria-label="Unsaved settings"><span aria-live="polite">{dirty} staged change{dirty === 1 ? '' : 's'}</span><div className="flex gap-2"><Button variant="quiet" onClick={() => { setDraft({}); notify('Discarded the unsaved changes', 'info'); }}>Discard</Button><Button variant="key" onClick={() => { void saveDraft(); }}>Save settings · Ctrl+S</Button></div></div>}
+      {dirty > 0 && <div className="settings-subhead settings-unsaved" role="region" aria-label="Unsaved settings"><span aria-live="polite">{dirty} staged change{dirty === 1 ? '' : 's'}</span><div className="flex gap-2"><Button variant="quiet" onClick={() => { setDraft({}); notify('Discarded the unsaved changes', 'info'); }}>Discard</Button><Button variant="key" onClick={() => { void saveDraft(); }}>Save settings · Ctrl+S</Button></div></div>}
     </div>
   );
 }

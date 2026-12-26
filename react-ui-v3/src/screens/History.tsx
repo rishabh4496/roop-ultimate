@@ -155,12 +155,12 @@ export default function History() {
         <div><h2>Render history</h2><p>{history.data ? `${rows.length} runs · ${totals.frames.toLocaleString()} frames · ${duration(totals.seconds)} total render time` : 'Recorded runs and stage telemetry'}</p></div>
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox label="Search runs" value={search} onChange={setSearch} />
-          <Select label="Swapper" value={model} options={[{ value: '', label: 'All swappers' }, ...models.map((v) => ({ value: v, label: v }))]} onChange={setModel} />
-          <Select label="Restorer" value={enhancer} options={[{ value: '', label: 'All restorers' }, ...enhancers.map((v) => ({ value: v, label: v }))]} onChange={setEnhancer} />
-          <label className="count">From <input aria-label="From date" type="date" className="input" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="count">To <input aria-label="To date" type="date" className="input" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
-          <Select label="Run status" value={status} options={[{ value: '', label: 'Any status' }, { value: 'pinned', label: 'Pinned' }, { value: 'verified', label: 'Verified' }, { value: 'problems', label: 'Has problems' }, { value: 'unverified', label: 'No report' }]} onChange={(value) => setStatus(value as typeof status)} />
-          <Select label="Sort runs" value={sort} options={SORTS} onChange={setSort} />
+          <Select hideLabel label="Swapper" value={model} options={[{ value: '', label: 'All swappers' }, ...models.map((v) => ({ value: v, label: v }))]} onChange={setModel} />
+          <Select hideLabel label="Restorer" value={enhancer} options={[{ value: '', label: 'All restorers' }, ...enhancers.map((v) => ({ value: v, label: v }))]} onChange={setEnhancer} />
+          <label className="history-date">From <input aria-label="From date" type="date" className="slot" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="history-date">To <input aria-label="To date" type="date" className="slot" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+          <Select hideLabel label="Run status" value={status} options={[{ value: '', label: 'Any status' }, { value: 'pinned', label: 'Pinned' }, { value: 'verified', label: 'Verified' }, { value: 'problems', label: 'Has problems' }, { value: 'unverified', label: 'No report' }]} onChange={(value) => setStatus(value as typeof status)} />
+          <Select hideLabel label="Sort runs" value={sort} options={SORTS} onChange={setSort} />
           <Button disabled={!rows.length} onClick={() => downloadText('roop-history.csv', toCsv(rows, pins), 'text/csv')}><FileSpreadsheet aria-hidden="true" /> CSV</Button>
           <Button disabled={!rows.length} onClick={() => downloadText('roop-history.json', JSON.stringify(rows, null, 2), 'application/json')}><FileJson aria-hidden="true" /> JSON</Button>
           {(from || to || status || search || model || enhancer) && <Button size="sm" variant="quiet" icon={X} onClick={() => { setFrom(''); setTo(''); setStatus(''); setSearch(''); setModel(''); setEnhancer(''); }}>Clear filters</Button>}
