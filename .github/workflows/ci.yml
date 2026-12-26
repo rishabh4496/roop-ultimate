@@ -336,25 +336,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-      - name: check if desktop-tauri changed
+          fetch-depth: 0
+          lfs: true # the window icons are PNGs, which this repo keeps in LFS and the build reads
+      - name: did desktop-tauri change?
         id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ ! -f desktop-tauri/src-tauri/Cargo.toml ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-            if git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD -- desktop-tauri/ | grep -q .; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            fi
+          # A new branch has no usable base commit: check then too.
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null || ! git diff --quiet "$BASE" HEAD -- desktop-tauri/; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            if git diff --name-only HEAD~1 HEAD -- desktop-tauri/ | grep -q .; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            fi
+            echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - name: install Tauri 2 Linux system dependencies
         if: steps.changes.outputs.run == 'true'
@@ -374,4 +367,5 @@ jobs:
       - name: cargo check
         if: steps.changes.outputs.run == 'true'
         working-directory: desktop-tauri/src-tauri
-        run: cargo check
+        # The build embeds frontendDist; an empty page is enough to type-check.
+        run: mkdir -p ../../react-ui-v3/dist && touch ../../react-ui-v3/dist/index.html && cargo check --locked

@@ -224,18 +224,26 @@ class DesktopBridgeContractTests(unittest.TestCase):
                 subdir,
             ]
             before_files = set(os.listdir(tmp))
-            with patch.dict(os.environ, {"ROOP_DESKTOP_TOKEN": self.TOKEN}):
-                r = client.post(
-                    self.ENDPOINT,
-                    json={"paths": [good_png, *bad_inputs], "kind": "source"},
-                    headers={"X-Roop-Desktop-Token": self.TOKEN},
-                )
-            self.assertEqual(r.status_code, 200)
-            body = r.json()
-            accepted = body.get("accepted") or []
-            refused = body.get("refused") or body.get("rejected") or []
-            self.assertEqual(len(accepted), 1, f"expected only good.png accepted, got: {body}")
-            self.assertEqual(len(refused), len(bad_inputs), f"expected all unsafe paths refused, got: {body}")
+            import routes_desktop_bridge as bridge
+            import safe_paths
+            taken = []
+            source_add = lambda files: taken.extend((f.filename, f.file.read()) for f in files) or {}
+            for kind in ("target", "source"):
+                with self.subTest(kind=kind), patch.object(safe_paths, "_extra_roots", []), \
+                        patch.object(bridge, "_source_add", source_add), \
+                        patch.dict(os.environ, {"ROOP_DESKTOP_TOKEN": self.TOKEN}):
+                    r = client.post(
+                        self.ENDPOINT,
+                        json={"paths": [good_png, *bad_inputs], "kind": kind},
+                        headers={"X-Roop-Desktop-Token": self.TOKEN},
+                    )
+                    self.assertEqual(r.status_code, 200)
+                    body = r.json()
+                    self.assertEqual(len(body["accepted"]), 1, f"expected only good.png accepted, got: {body}")
+                    self.assertEqual(len(body["rejected"]), len(bad_inputs), f"expected all unsafe paths refused, got: {body}")
+                    # A target's folder becomes readable; a photo goes to the upload intake and opens no folder.
+                    self.assertEqual(len(safe_paths._extra_roots), 1 if kind == "target" else 0)
+            self.assertEqual(taken, [("good.png", PNG_1X1)])
             # Must not copy bytes into temp/sibling files.
             self.assertEqual(before_files, set(os.listdir(tmp)))
 
