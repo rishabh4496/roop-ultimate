@@ -21,11 +21,8 @@ import { currentOf, differsFromDefault, diffRows, exportDoc, matches, needsResta
 // the same patch after a short pause instead of waiting for Save.
 
 const CHOICES = {
-  swap_model: 'swap_models', selected_enhancer: 'enhancers', mask_engine: 'mask_engines', mask_engine_2: 'mask_engines',
-  detector_engine: 'detector_engines', recognizer: 'recognizers', restoration_mode: 'restoration_modes',
-  color_transfer_mode: 'color_transfer_modes', face_detection_mode: 'face_detection_modes', subsample_upscale: 'upscale',
-  output_method: 'output_methods', provider: 'providers', trt_precision: 'trt_precisions', no_face_action: 'no_face_actions',
-  sam2_model_size: 'sam2_model_sizes', process_priority: 'priorities',
+  swap_model: 'swap_models', selected_enhancer: 'enhancers', recognizer: 'recognizers', provider: 'providers',
+  trt_precision: 'trt_precisions', process_priority: 'priorities',
   // The settings are output_*; `video_codec`, `video_format`, `image_format` and `encoder_preset` do not
   // exist, so these four rendered as free-text boxes where a typo was saved as the codec.
   output_video_codec: 'video_codecs', output_video_format: 'video_formats', output_image_format: 'image_formats',
@@ -39,14 +36,15 @@ const OPTIONS = {
   tracking_speed_mode: ['off', 'adaptive_fast', 'full_shot', 'ultra'],
   temporal_smoother_mode: ['bidirectional_rts', 'causal'],
   sam2_tracker_model: ['sam2.1_hiera_tiny', 'sam2.1_hiera_small', 'off'],
-  flow_backend: ['neuflow_v2', 'cv', 'torch', 'auto'],
+  flow_backend: ['neuflow_v2', 'cv', 'torch', 'auto', 'nvof'],
 };
 const HELP = {
   tracking_engine: 'samurai_sentry_tapnext follows people through covers, blur and hugs, and places every swapped face from the frames before and after it. classic is the older frame-by-frame tracking; the other tracking settings then do nothing.',
   tracking_speed_mode: 'adaptive_fast: 24 face points on covered, blurred or fast-turning frames, and SAM 2 where someone comes near a swapped face or the finder lost it. full_shot: every frame, much slower. ultra: like adaptive_fast with a wider view around the face, slower there, about 2.7 GB of video memory.',
   temporal_smoother_mode: 'bidirectional_rts smooths each shot forward and backward, so the swap does not trail a fast head. causal only looks back. Live mode always uses its own fast filter.',
   sam2_tracker_model: 'tiny is fast. small is more exact and slower; if its weights are missing or not approved, tiny is used and the log says so. off: people are not followed and nobody is cut out of a swap.',
-  flow_backend: 'What carries a face the finder lost. If neuflow_v2 cannot run, the CPU method cv does it and the log says so.',
+  flow_backend: 'What carries a face the finder lost. If neuflow_v2 cannot run, the CPU method cv does it and the log says so. nvof is the NVIDIA optical-flow chip: it needs a CUDA build of OpenCV, which the standard install lacks, and it is not verified on hardware.',
+  restore_original_mouth: 'The same setting as Studio → Audio & mouth → Mouth mode, which also sets lip-sync. Change it there.',
 };
 const choicesFor = (item, meta) => {
   if (OPTIONS[item.key]) return OPTIONS[item.key];
@@ -55,10 +53,33 @@ const choicesFor = (item, meta) => {
   return null;
 };
 
+// Gradio-only (app/ui is frozen) or read by nothing on the React path. The keys stay in settings.py.
+const LEGACY_HIDDEN = new Set(['server_name', 'server_port', 'server_share', 'use_os_temp_folder', 'output_show_video']);
+// Under tracking_engine = classic the engine ignores these, so they are hidden rather than shown as live controls.
+const TRACKING_CHILDREN = new Set(['tracking_speed_mode', 'temporal_smoother_mode', 'sam2_tracker_model', 'flow_backend']);
+// Collapsed behind an "Advanced / Developer" disclosure: whole sections, then single keys inside a section.
+const ADVANCED_SECTIONS = new Set(['Advanced performance']);
+const ADVANCED_KEYS = new Set(['swap_quantization', 'occlusion_soft_nms', 'occlusion_gap_bridge_max', 'occlusion_weighted_alignment',
+  'occlusion_crop_fill', 'occlusion_rgba_layers', 'occlusion_depth_backend', 'occlusion_pose_emb_interp', 'occlusion_damped_enhance', 'occlusion_seam_ema_alpha']);
+// Also set on another screen: listed once in a collapsed panel, each row naming where its main control is.
+const ALSO_ELSEWHERE = {
+  swap_model: 'Studio · Pipeline', selected_enhancer: 'Studio · Pipeline', face_detector_threshold: 'Studio · Look',
+  recognizer: 'Models', provider: 'Models', trt_precision: 'Models',
+  face_detector_nms: 'Studio · Fine-tune', detector_scale_pyramid: 'Studio · A-tier', prepass_landmark_filter: 'Studio · A-tier',
+  temporal_smart_skip: 'Studio · Fine-tune', identity_confidence_threshold: 'Studio · Fine-tune',
+  enable_xseg_occlusion: 'Studio · Fine-tune', occlusion_erosion: 'Studio · Fine-tune', mouth_open_threshold: 'Studio · Fine-tune',
+  restore_original_mouth: 'Studio · Audio & mouth (Mouth mode)',
+  light_harmonizer: 'Studio · Fine-tune', light_harmonizer_key_intensity: 'Studio · Fine-tune', light_harmonizer_ambient_bias: 'Studio · Fine-tune',
+  light_harmonizer_eye_specular: 'Studio · Fine-tune', light_harmonizer_shadow_occlusion: 'Studio · Fine-tune',
+  specular_highlight_recovery: 'Studio · Fine-tune', ambient_shadow_match: 'Studio · Fine-tune', subdermal_warmth_match: 'Studio · Fine-tune',
+  output_video_format: 'Studio · Output', output_video_codec: 'Studio · Output', output_image_format: 'Studio · Output',
+  video_quality: 'Studio · Output', output_template: 'Studio · Output', clear_output: 'Studio · Run',
+};
+
 export const UI_SETTINGS = (() => {
   const all = schema.settings || {};
   const order = schema.ui_order || [];
-  return order.filter((k) => all[k]?.ui).map((k) => ({ key: k, ...all[k], label: all[k].ui.label, section: all[k].ui.section }));
+  return order.filter((k) => all[k]?.ui && !LEGACY_HIDDEN.has(k)).map((k) => ({ key: k, ...all[k], label: all[k].ui.label, section: all[k].ui.section }));
 })();
 
 const SCHEMA_DEFAULTS = Object.fromEntries(UI_SETTINGS.filter((i) => i.default !== undefined).map((i) => [i.key, i.default]));
@@ -68,7 +89,8 @@ function Control({ item, value, meta, onChange, q }) {
   const id = `set-${item.key}`;
   const choices = choicesFor(item, meta);
   const text = <Hi text={item.label} q={q} />;
-  if (item.type === 'bool') return <Switch label={text} checked={!!value} onChange={onChange} />;
+  const help = HELP[item.key] && <p id={`${id}-help`} className="mt-1 text-[11.5px] text-[var(--fg-dim)]">{HELP[item.key]}</p>;
+  if (item.type === 'bool') return <div><Switch label={text} checked={!!value} onChange={onChange} />{help}</div>;
   const label = <label className="field-label" htmlFor={id}>{text}</label>;
   if (choices) {
     return (
@@ -77,7 +99,7 @@ function Control({ item, value, meta, onChange, q }) {
           {!choices.map(String).includes(String(value ?? '')) && <option value={value ?? ''}>{String(value ?? '—')}</option>}
           {choices.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        {HELP[item.key] && <p id={`${id}-help`} className="mt-1 text-[11.5px] text-[var(--fg-dim)]">{HELP[item.key]}</p>}
+        {help}
       </div>
     );
   }
@@ -103,6 +125,17 @@ function Control({ item, value, meta, onChange, q }) {
     return <div>{label}<div className="rounded-lg border border-[var(--rule)] bg-black/40 px-2 py-1.5 font-mono text-[11px] text-[var(--fg-dim)]">{JSON.stringify(value ?? item.default ?? null)}</div></div>;
   }
   return <div>{label}<input id={id} className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value)} /></div>;
+}
+
+// A closed-by-default disclosure. It opens while a search or the Changed filter is on, so a match is never hidden in it.
+function Disclosure({ id, label, count, forced, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="mt-1" open={forced || open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid={`settings-disclosure-${id}`}>
+      <summary className="cursor-pointer text-[12px] font-semibold text-white">{label} <span className="font-mono text-[var(--fg-faint)]">· {count}</span></summary>
+      <div className="mt-3 space-y-3">{children}</div>
+    </details>
+  );
 }
 
 // Reset every setting this screen shows to what a fresh install on THIS machine would start with
@@ -184,11 +217,15 @@ function EngineSettings({ focus }) {
   const dirtyKeys = Object.keys(draft).filter(isStaged);
   const isChanged = (i) => differsFromDefault(i, cur(i.key), defMap) || isStaged(i.key);
 
-  const items = UI_SETTINGS.filter((i) => (section === 'All' || i.section === section) && matches(i, q) && (!changedOnly || isChanged(i)));
-  const grouped = items.reduce((acc, i) => { (acc[i.section] ||= []).push(i); return acc; }, {});
+  const classicTracking = cur('tracking_engine') === 'classic';
+  const shown = UI_SETTINGS.filter((i) => !(classicTracking && TRACKING_CHILDREN.has(i.key)));
+  const items = shown.filter((i) => (section === 'All' || i.section === section) && matches(i, q) && (!changedOnly || isChanged(i)));
+  const grouped = items.filter((i) => !ALSO_ELSEWHERE[i.key]).reduce((acc, i) => { (acc[i.section] ||= []).push(i); return acc; }, {});
+  const elsewhere = items.filter((i) => ALSO_ELSEWHERE[i.key]);
+  const forceOpen = !!q || changedOnly;
   const stats = useMemo(() => {
     const out = {};
-    UI_SETTINGS.forEach((i) => {
+    shown.forEach((i) => {
       const o = (out[i.section] ||= { count: 0, changed: 0 });
       o.count += 1;
       if (isChanged(i)) o.changed += 1;
@@ -210,7 +247,7 @@ function EngineSettings({ focus }) {
   const revert = (item) => useDraft.getState().drop(item.key);
   const resetSection = async (sec) => {
     const patch = {};
-    UI_SETTINGS.filter((i) => i.section === sec && differsFromDefault(i, cur(i.key), defMap)).forEach((i) => { patch[i.key] = defMap[i.key]; });
+    shown.filter((i) => i.section === sec && differsFromDefault(i, cur(i.key), defMap)).forEach((i) => { patch[i.key] = defMap[i.key]; });
     const n = Object.keys(patch).length;
     if (!n || (auto && !await confirmFirst({ title: `Reset ${n} setting${n === 1 ? '' : 's'} in “${sec}” to the default for this machine?`, verb: 'Reset' }))) return;
     apply(patch);
@@ -289,6 +326,29 @@ function EngineSettings({ focus }) {
     e.preventDefault();
     tabs[(i + (e.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length].focus();
   };
+  const renderRow = (item) => {
+    const value = cur(item.key);
+    const off = differsFromDefault(item, value, defMap);
+    const staged = dirtyKeys.includes(item.key);
+    return (
+      <div key={item.key} data-sb-row={item.key} className={`sb-row ${off || staged ? 'sb-changed' : ''}`}>
+        <Control item={item} value={value} meta={meta} q={q} onChange={(v) => edit(item.key, v)} />
+        {ALSO_ELSEWHERE[item.key] && <p className="mt-1 text-[11px] text-[var(--fg-faint)]">Also set in {ALSO_ELSEWHERE[item.key]}.</p>}
+        {(off || staged || needsRestart(item)) && (
+          <div className="sb-flags">
+            {staged && <span className="badge badge-accent !text-[10px]">unsaved</span>}
+            {needsRestart(item) && <RestartBadge />}
+            {off && (
+              <button type="button" className="sb-reset" title={`Reset to default (${showValue(defMap[item.key])})`} aria-label={`Reset ${item.label}`} onClick={() => toDefault(item)}>
+                <RotateCcw size={11} /> default {showValue(defMap[item.key])}
+              </button>
+            )}
+            {staged && <button type="button" className="sb-reset" aria-label={`Revert ${item.label} to the saved value`} onClick={() => revert(item)}><Undo2 size={11} /> saved {showValue(saved[item.key])}</button>}
+          </div>
+        )}
+      </div>
+    );
+  };
   const railTabs = ['All', ...SECTIONS];
   const rowsForDiff = view === 'diff' ? diffRows(items, defMap, saved, draft) : [];
   const restartDirty = dirtyKeys.filter((k) => UI_SETTINGS.some((i) => i.key === k && needsRestart(i))).length;
@@ -297,7 +357,7 @@ function EngineSettings({ focus }) {
     <fieldset className="min-w-0 space-y-3 border-0 p-0" disabled={saving || !settings} data-testid="settings-engine">
       {!settings && <div className="rounded-xl border border-[color-mix(in_oklab,var(--warn)_35%,transparent)] px-3 py-2 text-[12.5px] text-[var(--warn)]" role="status">The engine has not sent its settings yet. Nothing can be saved until it answers.</div>}
       <div className="flex flex-wrap items-end gap-2">
-        <p className="min-w-[200px] flex-1 text-[13px] text-[var(--fg-dim)]">{UI_SETTINGS.length} engine settings, from the engine's own schema. {auto ? 'Changes save as you make them.' : 'Edits are staged until you press Save.'}</p>
+        <p className="min-w-[200px] flex-1 text-[13px] text-[var(--fg-dim)]">{shown.length} engine settings, from the engine's own schema. {auto ? 'Changes save as you make them.' : 'Edits are staged until you press Save.'}</p>
         <label className="relative">
           <span className="sr-only">Search settings</span>
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-faint)]" />
@@ -329,7 +389,7 @@ function EngineSettings({ focus }) {
           </button>
           <div role="tablist" aria-label="Sections" aria-orientation="vertical" className="sb-rail-list" onKeyDown={onRailKey}>
             {railTabs.map((s) => {
-              const st = s === 'All' ? { count: UI_SETTINGS.length, changed: totalChanged } : stats[s];
+              const st = s === 'All' ? { count: shown.length, changed: totalChanged } : stats[s];
               return (
                 <button key={s} type="button" role="tab" aria-selected={section === s} tabIndex={section === s ? 0 : -1} title={s}
                   className={`sb-rail-item ${section === s ? 'on' : ''}`} onClick={() => setSection(s)}>
@@ -345,6 +405,7 @@ function EngineSettings({ focus }) {
         </nav>
 
         <div className="min-w-0 space-y-3">
+          {classicTracking && <p className="text-[12px] text-[var(--fg-dim)]" role="note">Tracking is classic, so the tracking-only settings are hidden. Set tracking_engine to samurai_sentry_tapnext to show them.</p>}
           {view === 'diff' ? (
             <Panel title="Default · saved · current" accent={`${rowsForDiff.length} differ`} data-testid="settings-diff-panel">
               {!defaults && <p className="mb-2 text-[11.5px] text-[var(--warn)]">This machine's defaults did not load; the schema's static defaults are used, so derived settings (such as threads) may read as changed.</p>}
@@ -354,36 +415,29 @@ function EngineSettings({ focus }) {
             <div className="columns-1 gap-3 min-[1500px]:columns-2 min-[2300px]:columns-3">
               {Object.entries(grouped).map(([sec, list]) => {
                 const changedHere = list.filter(isChanged).length;
+                const main = list.filter((i) => !ADVANCED_SECTIONS.has(sec) && !ADVANCED_KEYS.has(i.key));
+                const advanced = list.filter((i) => ADVANCED_SECTIONS.has(sec) || ADVANCED_KEYS.has(i.key));
                 return (
                   <Panel key={sec} title={sec} accent={`${list.length}`} className="mb-3 break-inside-avoid"
                     actions={changedHere > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => resetSection(sec)} aria-label={`Reset section ${sec}`} data-testid="settings-reset-section"><RotateCcw size={12} /> Reset section</button>}>
                     <div className="space-y-3">
-                      {list.map((item) => {
-                        const value = cur(item.key);
-                        const off = differsFromDefault(item, value, defMap);
-                        const staged = dirtyKeys.includes(item.key);
-                        return (
-                          <div key={item.key} data-sb-row={item.key} className={`sb-row ${off || staged ? 'sb-changed' : ''}`}>
-                            <Control item={item} value={value} meta={meta} q={q} onChange={(v) => edit(item.key, v)} />
-                            {(off || staged || needsRestart(item)) && (
-                              <div className="sb-flags">
-                                {staged && <span className="badge badge-accent !text-[10px]">unsaved</span>}
-                                {needsRestart(item) && <RestartBadge />}
-                                {off && (
-                                  <button type="button" className="sb-reset" title={`Reset to default (${showValue(defMap[item.key])})`} aria-label={`Reset ${item.label}`} onClick={() => toDefault(item)}>
-                                    <RotateCcw size={11} /> default {showValue(defMap[item.key])}
-                                  </button>
-                                )}
-                                {staged && <button type="button" className="sb-reset" aria-label={`Revert ${item.label} to the saved value`} onClick={() => revert(item)}><Undo2 size={11} /> saved {showValue(saved[item.key])}</button>}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                      {main.map(renderRow)}
+                      {advanced.length > 0 && (
+                        <Disclosure id={`advanced-${sec.replace(/\W+/g, '-')}`} label="Advanced / Developer" count={advanced.length} forced={forceOpen}>
+                          {advanced.map(renderRow)}
+                        </Disclosure>
+                      )}
                     </div>
                   </Panel>
                 );
               })}
+              {elsewhere.length > 0 && (
+                <Panel title="Also in Studio & Models" accent={`${elsewhere.length}`} className="mb-3 break-inside-avoid" data-testid="settings-elsewhere">
+                  <Disclosure id="elsewhere" label="Show these settings" count={elsewhere.length} forced={forceOpen}>
+                    {elsewhere.map(renderRow)}
+                  </Disclosure>
+                </Panel>
+              )}
             </div>
           )}
           {view === 'edit' && !items.length && (

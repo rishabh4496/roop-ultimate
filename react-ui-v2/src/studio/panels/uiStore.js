@@ -22,9 +22,8 @@ export const SECTIONS = {
   pipeline: { title: 'Pipeline', labels: ['Swapper', 'Restorer', 'Mask', 'Detector', 'Swap resolution', 'Colour match', 'UltraMax Realism', 'Texture detail', 'Grain match', 'Local color transfer', 'Eye protection'] },
   look: { title: 'Look', labels: ['Blend', 'Identity distance', 'Mask feather', 'Sharpen', 'Detection threshold'] },
   grade: { title: 'Colour grade', labels: ['3D LUT (.cube)', 'Load .cube LUT', 'LUT strength', 'Temperature', 'Tint', 'Vibrance', 'Protect skin from vibrance', 'Lift (shadows)', 'Gamma (midtones)', 'Gain (highlights)', 'Bake into the render', 'Reset grade'], closed: true },
-  // Stage 6 (panels/ATierPanel.jsx): the four A-tier presets and the expert accordions. Labels are listed here
-  // rather than imported to keep this store free of the panel's imports.
-  atier: { title: 'A-tier engine', labels: ['A-tier presets', 'Realtime Preview', 'A-Tier Cinema', 'Extreme Angle', 'Heavy Occlusion', 'Ultra Fast Batch', 'Detector fallback', 'Acquire distance', 'Hold distance', 'Occlusion grace frames', 'Multi-angle source', 'One-Euro', 'Bidirectional pre-pass smoothing', 'Optical-flow mask warp', 'Identity / shape blend', 'Extreme-yaw safeguard', 'DFM model', 'TensorRT precision', 'XSeg occlusion carve', 'Preserve hair', 'Preserve glasses', 'Erode / dilate', 'Edge blur', 'Border fade', 'Colour transfer', 'Laplacian pyramid blend', 'Lighting transfer', 'Film grain match', 'Motion-blur match', 'Restorer blend', 'Temporal residual lock', 'Eye priority', 'Mouth priority', 'Expression restorer', 'Second restorer', 'Pipeline position', 'Per-region RGB'] },
+  // The A-tier panel keeps only fields with no other Studio home; duplicate fields search through to these panels.
+  atier: { title: 'A-tier engine', labels: ['Multi-scale detector rescue', 'Acquire distance', 'Hold distance', 'Occlusion grace frames', 'Bidirectional pre-pass smoothing', 'Extreme-yaw safeguard', 'Pipeline', 'Look', 'Fine-tune', 'A-tier engine'] },
   audio: { title: 'Audio & mouth', labels: ['Mouth mode', 'Lip-sync model', 'External audio', 'Audio offset', 'Audio/Visual Co-articulation Mode', 'Mouth Cavity & Teeth Restoration (BiSeNet)', 'Jaw Co-articulation Strength'] },
   // React UI 1.0's Inspector groups (./fineTune.js). Closed until opened: seven long sections open at once
   // would push Pipeline and Look off the bottom of the column.
@@ -69,6 +68,7 @@ export const useStudioUi = create((set, get) => ({
   filter: '',
   setFilter: (filter) => set({ filter }),
   toggle: (id) => { set((s) => ({ open: { ...s.open, [id]: !isOpen(s, id) } })); write(get()); },
+  setOpen: (id, open) => { if (SECTIONS[id]) { set((s) => ({ open: { ...s.open, [id]: !!open } })); write(get()); } },
   setAll: (open) => { set({ open: Object.fromEntries(SECTION_IDS.map((id) => [id, open])) }); write(get()); },
   setThumb: (thumb) => { if (THUMB_SIZES.includes(thumb)) { set({ thumb }); write(get()); } },
   pushRecentPath: (paths) => {

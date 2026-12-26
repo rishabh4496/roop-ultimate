@@ -66,7 +66,7 @@ export function specForSettings(title, stored, meta) {
 const stamp = (ts) => (ts ? new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 // ── Presets drawer ───────────────────────────────────────────────────────────
-export function PresetsDrawer({ onRequest }) {
+export function PresetsDrawer({ onRequest, chosenPreset = '' }) {
   const meta = useStudio((s) => s.meta);
   const settings = useStudio((s) => s.settings);
   const defaults = useStudio((s) => s.settingsDefaults);
@@ -78,8 +78,18 @@ export function PresetsDrawer({ onRequest }) {
   const file = useRef(null);
   useEffect(() => { usePresets.getState().load(); useStudio.getState().loadDefaults(); }, []);
   const builtins = useMemo(() => builtinPresets(meta), [meta]);
+  const primary = builtins.filter((p) => !p.secondary);
+  const secondary = builtins.filter((p) => p.secondary);
+  const chosen = builtins.find((p) => p.id === chosenPreset);
+  const drift = chosen ? diffPatch(settings, chosen.patch) : [];
   const sub7 = !!meta?.is_sub_7gb_gpu;
   const exists = list.some((p) => p.name === cleanName(name));
+  const requestBuiltin = (p) => onRequest({
+    title: `${p.name} preset`, patch: p.patch,
+    notes: p.dropped.length ? [`Skipped, this engine does not offer: ${p.dropped.map((d) => d.key).join(', ')}.`] : [],
+    warn: p.heavy && sub7 ? 'This GPU reports under 7 GB of VRAM; this preset wants 8 GB or more and may run out of memory.' : null,
+    presetId: p.id,
+  });
 
   const save = (e) => {
     e.preventDefault();
@@ -103,17 +113,14 @@ export function PresetsDrawer({ onRequest }) {
     <div className="st-drawer" data-testid="presets-drawer">
       <h3 className="st-drawer-title">Quality presets</h3>
       <div className="st-presets" role="group" aria-label="Quality presets">
-        {builtins.map((p) => {
+        {primary.map((p) => {
           const active = matchesPatch(settings, p.patch);
           const heavy = p.heavy && sub7;
+          const dirty = p.id === chosenPreset && drift.length > 0;
           return (
-            <button key={p.id} type="button" className="st-preset" aria-pressed={active} title={p.hint} data-testid={`preset-builtin-${p.id}`}
-              onClick={() => onRequest({
-                title: `${p.name} preset`, patch: p.patch,
-                notes: p.dropped.length ? [`Skipped, this engine does not offer: ${p.dropped.map((d) => d.key).join(', ')}.`] : [],
-                warn: heavy ? 'This GPU reports under 7 GB of VRAM; this preset wants 8 GB or more and may run out of memory.' : null,
-              })}>
-              <b>{p.name}</b>
+            <button key={p.id} type="button" className="st-preset" aria-pressed={active} title={p.hint} data-testid={`preset-builtin-${p.id}`} data-dirty={dirty ? 'true' : undefined}
+              onClick={() => requestBuiltin(p)}>
+              <b>{p.name}{p.recommended && <em className="badge badge-ok">default</em>}{dirty && <em className="badge badge-warn">modified</em>}</b>
               <span>{p.hint}</span>
               {p.recommended && sub7 && <em className="badge badge-ok">suits this GPU</em>}
               {heavy && <em className="badge badge-warn">8 GB+</em>}
@@ -122,6 +129,19 @@ export function PresetsDrawer({ onRequest }) {
         })}
         {!builtins.length && <p className="st-note">The engine has not told us its models yet.</p>}
       </div>
+      {secondary.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Other profiles">
+        <span className="field-hint">Other profiles</span>
+        {secondary.map((p) => <button key={p.id} type="button" className="chip" aria-pressed={matchesPatch(settings, p.patch)} title={p.hint}
+          data-testid={`preset-builtin-${p.id}`} onClick={() => requestBuiltin(p)}>{p.name}</button>)}
+      </div>}
+      {chosen && drift.length > 0 && <div className="st-note st-note-warn mt-2 flex items-center gap-2" role="status" data-testid="preset-builtin-dirty">
+        <span className="min-w-0 flex-1" title={drift.map((row) => row.label).join(', ')}>
+          {drift.length} setting{drift.length === 1 ? '' : 's'} changed from {chosen.name}: {drift.slice(0, 3).map((row) => row.label).join(', ')}{drift.length > 3 ? '…' : ''}
+        </span>
+        <button type="button" className="btn btn-sm" onClick={() => requestBuiltin(chosen)} data-testid="preset-builtin-reset">
+          <RotateCcw size={12} aria-hidden="true" /> Reset to preset
+        </button>
+      </div>}
 
       <h3 className="st-drawer-title">Your presets{synced === false ? <small title="The engine could not store the list; it is kept in this browser"> · this browser only</small> : null}</h3>
       <ul className="st-userlist">

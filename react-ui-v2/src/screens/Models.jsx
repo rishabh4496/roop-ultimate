@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Cpu, ShieldCheck, ShieldAlert, Download, Wand2, Layers, Crosshair, Sparkles, ScanFace, Palette, Maximize, Zap, Loader2, AudioLines, RefreshCw, Copy, Search, X, CircleCheck, TriangleAlert } from 'lucide-react';
+import { Cpu, ShieldCheck, ShieldAlert, Download, Wand2, Layers, Crosshair, Sparkles, ScanFace, Palette, Maximize, Zap, Loader2, AudioLines, RefreshCw, Copy, Search, X, CircleCheck, CircleHelp, CircleX, TriangleAlert } from 'lucide-react';
 import { getJSON } from '@engine/api';
 import { swapperLabel } from '@engine/components/faceswap/pipelineRules.js';
 import { useStudio } from '../engine/studio';
@@ -11,7 +11,8 @@ import { formatBytes } from './System';
 import { SplitPane } from './b/Splitter';
 import { copyText } from './b/clipboard';
 import { useEngines } from './engineInventory';
-import { choiceState, fileState } from './modelCapability';
+import { choiceState, fileState, joinCapabilities, RIGHTS_TEXT } from './modelCapability';
+import { SearchBox } from './a/Controls';
 
 // ── Models: every model family the engine offers, and what is on disk ──────
 // The lists are /api/meta's (so a model the engine adds appears here without a UI change); each
@@ -122,7 +123,184 @@ function HealthStrip({ integrity, files }) {
   );
 }
 
-export default function Models() {
+// ── Readiness (the former Model Center screen): what this PC can run, and why not the rest ──
+// Nothing is downloaded from here; Refresh reads the engine's status again. Choosing a model is done in the Models tab and the Studio.
+const STATE = {
+  ready: { Icon: CircleCheck, text: 'ready', color: 'var(--ok)' },
+  unavailable: { Icon: CircleX, text: 'cannot run', color: 'var(--danger)' },
+  unknown: { Icon: CircleHelp, text: 'not checked', color: 'var(--fg-dim)' },
+};
+// The list compares sizes; the engine compares the hash when it loads the file.
+const FILE_TEXT = { ready: 'on disk, right size', missing: 'not on disk', corrupt: 'on disk, wrong size', blocked: 'on disk' };
+
+function State({ state }) {
+  const s = STATE[state] || STATE.unknown;
+  return <span className="mc-state" style={{ color: s.color }}><s.Icon size={13} aria-hidden="true" /> {s.text}</span>;
+}
+
+function Choice({ o, selected }) {
+  const head = (
+    <>
+      <span className="min-w-0 flex-1 truncate text-white" title={o.name}>{o.name}{selected && <span className="badge badge-accent ml-2">selected</span>}</span>
+      <State state={o.state} />
+    </>
+  );
+  return (
+    <li className="mc-choice" data-state={o.state}>
+      {o.files.length ? (
+        <details>
+          <summary>{head}</summary>
+          <ul className="mc-files">
+            {o.files.map((f) => (
+              <li key={f.file}>
+                <span className="selectable break-all text-[var(--fg)]">{f.file}</span>
+                <span>{FILE_TEXT[f.state] || f.state} · {RIGHTS_TEXT[f.rights] || RIGHTS_TEXT.BLOCKED}</span>
+                {f.sha256 && <span className="selectable break-all">sha256 {f.sha256}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : <div className="mc-row">{head}</div>}
+      {o.state !== 'ready' && o.reason && <p className="mc-why">{o.reason}</p>}
+    </li>
+  );
+}
+
+function Readiness() {
+  const meta = useStudio((s) => s.meta) || {};
+  const settings = useStudio((s) => s.settings) || {};
+  const [revision, setRevision] = useState(0);
+  const [read, setRead] = useState({ integrity: null, helpers: [], signing: null });
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [only, setOnly] = useState('all');
+  const engines = useEngines(revision);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      getJSON('/api/models/integrity', { timeout: 6000 }), getJSON('/api/models/helpers', { timeout: 15000 }),
+      getJSON('/api/provenance/receipt', { timeout: 6000 }).catch(() => ({ status: 'unknown', reason: 'the engine did not say whether it can sign an output' })),
+    ])
+      .then(([integrity, h, signing]) => { if (alive) { setRead({ integrity, helpers: h?.helpers || [], signing }); setError(''); } })
+      .catch((e) => { if (alive) setError(e.message); });
+    return () => { alive = false; };
+  }, [revision]);
+  const { integrity, helpers, signing } = read;
+  const cap = useMemo(() => joinCapabilities({ meta, settings, integrity, helpers, engines, signing }), [meta, settings, integrity, helpers, engines, signing]);
+  const verified = (integrity?.files || []).filter((f) => f.integrity_status === 'verified' || f.status === 'ok');
+  const diskBytes = verified.reduce((n, f) => n + (Number(f.bytes_total) || 0), 0);
+  const stopped = cap.setup.filter((s) => s.state === 'unavailable').length;
+  const q = query.trim().toLowerCase();
+  const families = cap.families
+    .map((f) => ({ ...f, total: f.options.length, ready: f.options.filter((o) => o.state === 'ready').length,
+      options: f.options.filter((o) => (only === 'all' || o.state === only) && (!q || `${f.title} ${o.name} ${o.files.map((x) => x.file).join(' ')}`.toLowerCase().includes(q))) }))
+    .filter((f) => f.options.length);
+  const allReady = cap.setup.length > 0 && cap.setup.every((s) => s.state === 'ready');
+  const headline = stopped ? `${stopped} part${stopped === 1 ? '' : 's'} of your current setup cannot run`
+    : allReady ? 'Everything your current setup needs is installed' : 'Your current setup is not fully checked';
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <p className="min-w-0 flex-1 text-[13px] text-[var(--fg-dim)]">What this PC can run, and why not the rest. Nothing is downloaded from here.</p>
+        <button type="button" className="btn" onClick={() => setRevision((n) => n + 1)} title="Read the engine's status again. Files are hashed when the engine starts."><RefreshCw size={14} /> Refresh status</button>
+      </div>
+      {error && <p className="text-[12px] text-[var(--danger)]" role="alert">Model status unavailable: {error}</p>}
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Panel title="Your current setup" data-testid="model-center-setup">
+          <div className="mb-2 flex items-center gap-2 text-[14px] font-semibold" role="status" style={{ color: stopped ? 'var(--danger)' : allReady ? 'var(--ok)' : 'var(--warn)' }}>
+            {stopped ? <TriangleAlert size={16} aria-hidden="true" /> : engines || error ? <CircleCheck size={16} aria-hidden="true" /> : <Loader2 size={16} className="animate-spin" aria-hidden="true" />} {headline}
+          </div>
+          <ul>
+            {cap.setup.map((s) => (
+              <li key={s.key} className="mc-choice" data-state={s.state}>
+                <div className="mc-row"><span className="w-36 shrink-0 text-[var(--fg-dim)]">{s.title}</span><span className="min-w-0 flex-1 truncate text-white" title={s.name}>{s.name}</span><State state={s.state} /></div>
+                {s.state !== 'ready' && s.reason && <p className="mc-why">{s.reason}</p>}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        <div className="space-y-3">
+          <Panel title="Provider" accent={cap.provider.active || 'unknown'} data-testid="model-center-providers">
+            <dl className="mc-facts">
+              {[['Asked for', cap.provider.requested], ['Allowed on this GPU', cap.provider.admitted], ['Running now', cap.provider.active]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || 'unknown'}</dd></div>)}
+            </dl>
+            {cap.provider.reason && <p className="mc-why">Not running as asked: {cap.provider.reason}</p>}
+            {cap.provider.restart && <p className="mc-why">{settings.provider} is saved. Restart the app to use it.</p>}
+          </Panel>
+          <Panel title="Files" accent={cap.checked ? `${verified.length} verified · ${formatBytes(diskBytes)}` : 'checking'} data-testid="model-center-blocked">
+            {cap.blocked.length === 0 && <p className="text-[12px] text-[var(--fg-dim)]">{cap.checked ? 'Every required file can be used.' : 'The engine is still checking the files.'}</p>}
+            {cap.blocked.map((b) => <div key={b.file} className="mc-choice"><div className="break-all font-mono text-[12px] text-white">{b.file}</div><p className="mc-why">{b.reason}</p></div>)}
+          </Panel>
+          {cap.helpers.length > 0 && (
+            <Panel title="Helpers" accent={`${cap.helpers.filter((h) => h.ready).length}/${cap.helpers.length} ready`} data-testid="model-center-helpers">
+              {cap.helpers.map((h) => <div key={h.id} className="mc-row mc-choice"><span className="flex-1">{h.title}</span><span style={{ color: h.ready ? 'var(--ok)' : 'var(--warn)' }}>{h.ready ? 'ready' : 'not on disk'}</span></div>)}
+            </Panel>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBox value={query} onChange={setQuery} label="Find a model or file" placeholder="Find a model or file" className="w-64" />
+        <div className="flex gap-1" role="group" aria-label="Show">
+          {[['all', 'All'], ['ready', 'Ready'], ['unavailable', 'Cannot run'], ['unknown', 'Not checked']].map(([v, l]) => (
+            <button key={v} type="button" className={`chip !h-8 ${only === v ? 'on' : ''}`} aria-pressed={only === v} onClick={() => setOnly(v)}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {families.map((f) => (
+          <Panel key={f.key} title={f.title} accent={`${f.ready}/${f.total} ready`} data-testid={`model-center-${f.key}`}>
+            <ul>{f.options.map((o) => <Choice key={o.name} o={o} selected={f.selected === o.name} />)}</ul>
+          </Panel>
+        ))}
+      </div>
+      {!families.length && <p className="py-6 text-center text-[13px] text-[var(--fg-dim)]" role="status">{cap.families.length ? 'No model matches.' : 'The engine has not sent its model lists yet.'}</p>}
+    </div>
+  );
+}
+
+// #/models?tab=readiness, and the old #/model-center route (kept for bookmarks and the M key), open the Readiness tab.
+const tabFromHash = () => {
+  const hash = window.location.hash || '';
+  return hash.startsWith('#/model-center') || new URLSearchParams(hash.split('?')[1] || '').get('tab') === 'readiness' ? 'readiness' : 'models';
+};
+
+export default function Models({ initialTab } = {}) {
+  const meta = useStudio((s) => s.meta) || {};
+  const [tab, setTab] = useState(() => initialTab || tabFromHash());
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  return (
+    <div className="mx-auto max-w-[1700px] space-y-3" data-testid="models">
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Models" className="gradient-text" /></h1>
+          <p className="text-[13px] text-[var(--fg-dim)]">Choose the models used by the engine. Missing models are not fetched during startup or rendering; files must be installed and verified before use.</p>
+        </div>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <span className="chip"><Cpu size={12} /> running provider <b>{meta.active_provider || meta.provider_status?.active || '—'}</b></span>
+          <span className="chip"><Zap size={12} /> TensorRT <b>{meta.tensorrt_active ? 'active' : meta.tensorrt_available ? 'available' : meta.tensorrt_available === false ? 'off' : '—'}</b></span>
+          {meta.degradation_reason && <span className="badge badge-warn">{meta.degradation_reason}</span>}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Models pages">
+        {[['models', 'Models'], ['readiness', 'Readiness']].map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} className={`chip !h-8 ${tab === id ? 'on' : ''}`}
+            onClick={() => setTab(id)} data-testid={`models-tab-${id}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'readiness' ? <div className="space-y-3" data-testid="model-center"><Readiness /></div> : <ModelChooser />}
+    </div>
+  );
+}
+
+// The Models tab: the family choosers, the Execution card, and what is on disk.
+function ModelChooser() {
   const meta = useStudio((s) => s.meta) || {};
   const settings = useStudio((s) => s.settings) || {};
   const setSettings = useStudio((s) => s.setSettings);
@@ -181,19 +359,7 @@ export default function Models() {
   const copy = async (file) => { notify((await copyText(modelPath(file))) ? `Copied ${modelPath(file)}` : 'Could not copy: select the path and copy it', 'info'); };
 
   return (
-    <div className="mx-auto max-w-[1700px] space-y-3" data-testid="models">
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Models" className="gradient-text" /></h1>
-          <p className="text-[13px] text-[var(--fg-dim)]">Choose the models used by the engine. Missing models are not fetched during startup or rendering; files must be installed and verified before use.</p>
-        </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <span className="chip"><Cpu size={12} /> running provider <b>{meta.active_provider || meta.provider_status?.active || '—'}</b></span>
-          <span className="chip"><Zap size={12} /> TensorRT <b>{meta.tensorrt_active ? 'active' : meta.tensorrt_available ? 'available' : meta.tensorrt_available === false ? 'off' : '—'}</b></span>
-          {meta.degradation_reason && <span className="badge badge-warn">{meta.degradation_reason}</span>}
-        </div>
-      </div>
-
+    <div className="space-y-3">
       <HealthStrip integrity={integrity} files={files} />
 
       <HelperStatusCards />

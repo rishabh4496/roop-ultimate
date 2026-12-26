@@ -10,7 +10,7 @@ import { useStudio } from '../../engine/studio';
 import { sameValue } from '../../engine/presets';
 import { Section, RSlider, RSelect, RSwitch, SettingText, useFilterHits } from './ui';
 import { useStudioUi, matchText } from './uiStore';
-import { FINE_TUNE, describe, sectionKeys, sectionLabels, patchFor, RESTORATION_TIERS, restorationTierOf } from './fineTuneSpec';
+import { FINE_TUNE, describe, sectionKeys, sectionLabels, patchFor } from './fineTuneSpec';
 
 const decimalsOf = (step) => { const s = String(step ?? ''); return s.includes('.') ? s.split('.')[1].length : 0; };
 const numberOr = (x, d) => (Number.isFinite(Number(x)) ? Number(x) : d);
@@ -171,25 +171,6 @@ function Padding() {
   );
 }
 
-function RestorationTiers() {
-  const enhancer = useStudio((s) => s.settings?.selected_enhancer);
-  const setSettings = useStudio((s) => s.setSettings);
-  const current = restorationTierOf(enhancer);
-  return (
-    <div className="st-ctl" role="group" aria-label="Restoration tier">
-      <span className="field-label">Restoration tier</span>
-      <div className="grid grid-cols-3 gap-1.5">
-        {RESTORATION_TIERS.map((t) => (
-          <button key={t.id} type="button" className={`ft-tier ${current === t.id ? 'on' : ''}`} aria-pressed={current === t.id} title={t.hint}
-            onClick={() => setSettings(t.patch)} data-testid={`ft-tier-${t.id}`}>
-            <b>{t.label}</b><span>{t.note}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function TemporalModes() {
   const settings = useStudio((s) => s.settings);
   const setSettings = useStudio((s) => s.setSettings);
@@ -209,7 +190,11 @@ function TemporalModes() {
   );
 }
 
-const CUSTOM = { parser: ParserRegions, padding: Padding, tiers: RestorationTiers, temporal: TemporalModes };
+function MouthModeNote() {
+  return <p className="st-note">For video, set target-mouth restoration in Audio &amp; mouth → Mouth mode.</p>;
+}
+
+const CUSTOM = { parser: ParserRegions, padding: Padding, mouth: MouthModeNote, temporal: TemporalModes };
 
 // ── Sections ─────────────────────────────────────────────────────────────────
 export function Items({ items, v }) {
@@ -224,8 +209,9 @@ export function Items({ items, v }) {
 
 function FineTuneSection({ section }) {
   const settings = useStudio((s) => s.settings);
+  const hasVideo = useStudio((s) => (s.targets[s.selectedTarget]?.frames || 0) > 1);
   const keys = useMemo(() => sectionKeys(section), [section]);
-  const v = (k) => valueOf(settings, k);
+  const v = (k) => (k === '__video' ? hasVideo : valueOf(settings, k));
   return (
     <Section id={section.id} title={section.title} keys={keys} data-testid={`ft-${section.id}`}>
       <Items items={section.items} v={v} />

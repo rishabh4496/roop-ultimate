@@ -10,7 +10,7 @@
 import { QUICK_RECIPES } from '@engine/components/faceswap/recipes.js';
 import { labelFor, fmtWithUnit } from '@engine/components/settingsDiff.js';
 import { FINE_TUNE_KEYS } from '../studio/panels/fineTuneSpec';
-import { ATIER_PRESET_KEYS, ATIER_RANGES } from './atier/controls';
+import { ATIER_PRESETS, ATIER_PRESET_KEYS, ATIER_RANGES } from './atier/controls';
 
 export const PIPELINE_KEYS = ['swap_model', 'selected_enhancer', 'mask_engine', 'detector_engine', 'subsample_upscale', 'color_transfer_mode', 'stage4_color_mode'];
 export const ULTRAMAX_REALISM_KEYS = ['ultramax_texture_detail', 'ultramax_grain_match', 'ultramax_local_color', 'ultramax_eye_protect'];
@@ -132,19 +132,25 @@ export function diffPatch(settings, patch) {
 }
 
 // ── Built-in presets ─────────────────────────────────────────────────────────
-// Built from React UI 1.0's four quick recipes (one source for what "Fast" means), renamed for the
-// Studio. `heavy` marks the one that needs a >= 8 GB card (512 px swap + Restore Ultra): on a
-// sub-7 GB GPU (meta.is_sub_7gb_gpu) it stays available but is never the highlighted choice.
+// Recipe, profile and A-tier patches are merged into five primary choices; the two legacy profiles stay secondary.
 const recipe = (id) => QUICK_RECIPES.find((r) => r.id === id);
+const atierPreset = (id) => ATIER_PRESETS.find((p) => p.id === id);
 export const BUILTIN_PRESETS = [
-  { id: 'fast', name: 'Fast', hint: 'Scrub and check framing: 320 px detection, 128 px swap, no restorer.', recipe: 'fast' },
+  { id: 'fast', name: 'Realtime', hint: 'For scrubbing: no restorer, one detector pass, soft-alpha blend, no grain or blur.', recipe: 'fast', atier: 'realtime' },
   { id: 'balanced', name: 'Balanced', hint: 'The shipped look: UltraMax, LCT colour, light grain and sharpening. Safe on a 6 GB card.', recipe: 'natural', recommended: true },
-  { id: 'max', name: 'Max quality', hint: 'realswap at 512 px with Restore Ultra keeping identity. Slowest; wants 8 GB+ of VRAM.', recipe: 'fidelity', heavy: true },
-  { id: 'occlusion', name: 'Hands & motion', hint: 'RealityUX + Face Occluder, XSeg occlusion, flow-warped masks, permissive matching.', recipe: 'occlusion' },
-  { id: 'cinematic', name: 'Cinematic', hint: '1.0 profile: realswap at 512 px, UltraMax, RealityUX mask, pore detail, grain and histogram match. Wants 8 GB+.', profile: 'cinematic', heavy: true },
-  { id: 'group', name: 'Group scenes', hint: '1.0 profile: Codeformer restorer, strict matching (0.75) and identity tracking across people.', profile: 'group' },
-  { id: 'lowvram', name: 'Low VRAM', hint: '1.0 profile: Restoreformer++ as the restorer, nothing else changed. For 8 GB cards and under.', profile: 'lowvram' },
-].map((p) => ({ ...p, patch: (p.profile ? PROFILE_PATCHES[p.profile] : recipe(p.recipe)?.patch) || {} }));
+  { id: 'cinematic', name: 'Cinema', hint: 'GPEN 256 with the cinematic UltraMax look, RealityUX and Laplacian blend. Wants 8 GB+ of VRAM.', recipe: 'fidelity', profile: 'cinematic', atier: 'cinema', heavy: true },
+  { id: 'occlusion', name: 'Heavy Occlusion', hint: 'Keeps swaps through profiles and hands with 30 grace frames, pose-matched sources and a grown XSeg carve.', recipe: 'occlusion', atier: 'extreme' },
+  { id: 'batch', name: 'Fast Batch', hint: 'Throughput first: no restorer, one detector pass, soft-alpha blend, no texture lock, grain or blur.', recipe: 'fast', atier: 'batch' },
+  { id: 'group', name: 'Group scenes', hint: 'Codeformer restorer, strict matching (0.75) and identity tracking across people.', profile: 'group', secondary: true },
+  { id: 'lowvram', name: 'Low VRAM', hint: 'Restoreformer++ as the restorer, nothing else changed. For 8 GB cards and under.', profile: 'lowvram', secondary: true },
+].map((p) => ({
+  ...p,
+  patch: {
+    ...recipe(p.recipe)?.patch,
+    ...(p.profile && PROFILE_PATCHES[p.profile]),
+    ...atierPreset(p.atier)?.patch,
+  },
+}));
 
 /** Built-ins fitted to this engine; presets whose every key was dropped are left out. */
 export function builtinPresets(meta) {
