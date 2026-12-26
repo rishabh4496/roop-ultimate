@@ -15,13 +15,18 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId(HOST_TEST_IDS.viewport)).toBeVisible();
 
-  // Each new scope asks for permission 220 ms after the last change. A quick machine is asked once, a slow one after every step.
+  // A scope change may ask for consent during the next click. Do not click a second time while its first authorization is working.
   const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog }).last(); // the one before may still be fading out
   let asked = 0;
-  await page.addLocatorHandler(consentDialog, async () => {
+  await page.addLocatorHandler(consentDialog, async (dialog) => {
     asked += 1;
-    await consentDialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
-  }, { noWaitAfter: true });
+    const state = await dialog.evaluateAll((elements) =>
+      elements[0]?.querySelector('[data-testid="two-step"]')?.getAttribute('data-state') ?? null,
+    );
+    if (state === null || state === 'working') return;
+    expect(state).toBe('armed');
+    await dialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  });
 
   // Add source image
   const sourceInput = page.getByLabel(NAMES.addSourceInputLabel);
@@ -134,6 +139,10 @@ test('roto canvas: add, drag, and keyboard-nudge a vertex', async ({ page }) => 
 
 test('3D inspector opens on demand', async ({ page }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog });
+  await expect(consentDialog).toBeVisible();
+  await consentDialog.getByTestId('two-step-cancel').click();
+  await expect(consentDialog).toBeHidden();
   await page.getByRole('button', { name: NAMES.open3dInspectorButton }).click();
   await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toBeVisible();
   await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toContainText('Built-in fallback head');

@@ -81,8 +81,11 @@ for (const chassis of ['carbon', 'surround'] as const) {
     await page.getByRole('tab', { name: 'Faceset builder' }).click();
     const dlg = page.locator('dialog[open][role="alertdialog"]').last();
     await page.getByLabel('Add face images or a clip').setInputFiles({ name: 'walk.mp4', mimeType: 'video/mp4', buffer: PNG_1X1 });
-    await dlg.waitFor({ state: 'visible', timeout: 2000 });
-    await dlg.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+    const confirm = dlg.getByRole('button', { name: NAMES.twoStepConfirmButton });
+    await expect(dlg).toBeVisible();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(dlg).toBeHidden();
     await page.getByRole('button', { name: 'Cut faces from frame' }).waitFor({ state: 'visible' });
     await page.waitForTimeout(200);
     expect(await severeViolations(page), `${chassis}/faces/builder-populated`).toEqual([]);

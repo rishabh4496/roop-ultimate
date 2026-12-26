@@ -71,6 +71,12 @@ function isLoopbackHost(url: URL): boolean {
 export const test = base.extend<{ v3: V3Fixture }>({
   v3: [
     async ({ page, context }, use) => {
+      // Optional slow-run reproduction controls; unset in the normal suite.
+      const throttleRate = Number(process.env.E2E_CPU_THROTTLE_RATE);
+      if (throttleRate > 1) {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
+      }
       const errors: string[] = [];
       const outsideRequests: string[] = [];
       const posts: Array<{ path: string; body: unknown }> = [];
@@ -109,9 +115,11 @@ export const test = base.extend<{ v3: V3Fixture }>({
       await page.route((u) => u.pathname === '/api/v2/desktop/register-local-paths', (route) =>
         route.fulfill({ status: 401, json: { message: 'desktop token required' } }),
       );
-      await page.route((u) => u.pathname === '/api/preview/authorize', (route) =>
-        route.fulfill({ json: { preview_consent_id: 'e2e-v3-preview-consent' } }),
-      );
+      await page.route((u) => u.pathname === '/api/preview/authorize', async (route) => {
+        const delay = Number(process.env.E2E_AUTHORIZE_DELAY_MS);
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+        return route.fulfill({ json: { preview_consent_id: 'e2e-v3-preview-consent' } });
+      });
       await page.route((u) => u.pathname === '/api/preview/consent/revoke', (route) =>
         route.fulfill({ json: { ok: true } }),
       );
