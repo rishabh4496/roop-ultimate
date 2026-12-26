@@ -7972,6 +7972,7 @@ import routes_recognition as _routes_recognition
 import routes_autotune as _routes_autotune
 import routes_telemetry as _routes_telemetry
 import routes_pipeline_status as _routes_pipeline_status
+import routes_desktop_bridge as _routes_desktop_bridge
 import routes_frames as _routes_frames
 import routes_models as _routes_models
 import routes_model_catalog as _routes_model_catalog
@@ -7996,6 +7997,7 @@ app.include_router(_routes_autotune.router)
 app.include_router(_routes_telemetry.router)
 app.include_router(_routes_pipeline_status.router)
 app.include_router(_routes_frames.router)
+app.include_router(_routes_desktop_bridge.router)
 app.include_router(_routes_models.router)
 app.include_router(_routes_model_catalog.router)
 app.include_router(_enhancer_routes.router)
@@ -8167,6 +8169,7 @@ _routes_benchmark.bind_progress(_progress)
 _routes_trt_cache.bind_progress(_progress)
 _routes_recognition.bind_progress(_progress)
 _routes_autotune.bind(_progress, _run_swap)
+_routes_desktop_bridge.bind(source_add)
 _routes_diagnostics.list_files_process = list_files_process
 _routes_livecam._progress = _progress
 _routes_quality._last_output = _last_output

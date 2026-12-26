@@ -4,15 +4,9 @@ Mount in app/api.py with:
     import routes_desktop_bridge as _routes_desktop_bridge
     app.include_router(_routes_desktop_bridge.router)
 
-Note on existing intake routes:
-- Target clips/images: `POST /api/target/add_path` already accepts regular local
-  files on loopback without copying bytes (in share mode it confines to
-  `safe_paths.allowed_roots()`, which includes any directory registered here).
-- Source images/facesets: `POST /api/source/add` currently only accepts
-  multipart `UploadFile` uploads (`files`), not local paths. After registering
-  paths here, a desktop client either uploads the source image to
-  `/api/source/add` or uses a future `/api/source/add_path` route added by the
-  orchestrator.
+Targets: the accepted path then goes to `POST /api/target/add_path`, which reads it in place.
+Sources: there is no by-path source route, so an accepted photo or faceset is handed to the
+same `source_add` an upload uses (a small copy; clips are never copied).
 """
 from __future__ import annotations
 
@@ -22,12 +16,29 @@ import os
 import stat
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 import safe_paths as _safe_paths
 
 router = APIRouter()
+_source_add = None
+
+
+def bind(source_add) -> None:
+    """api.py hands over its /api/source/add handler, so a dropped photo takes the same checks as an upload."""
+    global _source_add
+    _source_add = source_add
+
+
+def _ingest_sources(paths: list[str]) -> dict:
+    handles = [open(p, "rb") for p in paths]
+    try:
+        return _source_add([UploadFile(file=h, filename=os.path.basename(p)) for h, p in zip(handles, paths)])
+    finally:
+        for h in handles:
+            h.close()
 
 MAX_PATHS_PER_REQUEST = 64
 TOKEN_ENV = "ROOP_DESKTOP_TOKEN"
@@ -161,6 +172,9 @@ def _validate_and_register_path(raw: Any, role: str) -> tuple[str | None, str | 
     if not _safe_paths.check_magic(resolved, ext):
         return None, None, "file content does not match its extension"
 
+    if role == "source":
+        return resolved, None, None
+
     # safe_paths.allowed_roots() ignores non-directory entries, so the parent
     # directory is the narrowest unit register_root supports; refuse drive roots.
     parent = os.path.dirname(resolved)
@@ -214,9 +228,9 @@ async def register_local_paths(request: Request) -> JSONResponse:
     seen_roots: set[str] = set()
     for item in raw_paths:
         ok_path, root, reason = _validate_and_register_path(item, kind)
-        if ok_path is not None and root is not None:
+        if ok_path is not None:
             accepted.append(ok_path)
-            if root not in seen_roots:
+            if root is not None and root not in seen_roots:
                 seen_roots.add(root)
                 roots_registered.append(root)
         else:
@@ -224,6 +238,10 @@ async def register_local_paths(request: Request) -> JSONResponse:
                 "path": item if isinstance(item, str) else "<non-string>",
                 "reason": reason or "rejected",
             })
+
+    if kind == "source" and accepted:
+        result = await run_in_threadpool(_ingest_sources, accepted)
+        rejected += [{"path": e.get("file", ""), "reason": e.get("message", "rejected")} for e in result.get("errors", [])]
 
     return JSONResponse(
         status_code=200,
