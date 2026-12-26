@@ -10,6 +10,7 @@ same `source_add` an upload uses (a small copy; clips are never copied).
 """
 from __future__ import annotations
 
+import ctypes
 import hmac
 import ipaddress
 import os
@@ -122,6 +123,24 @@ def _is_symlink_or_reparse(raw_path: str) -> bool:
     return False
 
 
+def _normalize_for_alias_check(path: str) -> str:
+    """Expand Windows 8.3 short names (e.g. RUNNER~1 -> runneradmin) without following links."""
+    abspath = os.path.abspath(path)
+    if os.name != "nt" or "~" not in abspath:
+        return os.path.normcase(abspath)
+    try:
+        get_long = ctypes.windll.kernel32.GetLongPathNameW
+        buf_len = get_long(abspath, None, 0)
+        if buf_len > 0:
+            buf = ctypes.create_unicode_buffer(buf_len)
+            written = get_long(abspath, buf, buf_len)
+            if 0 < written < buf_len:
+                return os.path.normcase(buf.value)
+    except (AttributeError, OSError, ValueError):
+        pass
+    return os.path.normcase(abspath)
+
+
 def _is_filesystem_root(directory: str) -> bool:
     parent = os.path.dirname(directory)
     return parent == directory
@@ -153,7 +172,7 @@ def _validate_and_register_path(raw: Any, role: str) -> tuple[str | None, str | 
     resolved = _safe_paths.canonical(text)
     if _has_unc_prefix(resolved) or _has_device_prefix(resolved):
         return None, None, "resolved path is not a local regular file"
-    if os.path.normcase(os.path.abspath(text)) != resolved:
+    if _normalize_for_alias_check(text) != resolved:
         return None, None, "path resolves through a link or alias"
 
     try:
@@ -200,7 +219,7 @@ async def register_local_paths(request: Request) -> JSONResponse:
 
     try:
         payload = await request.json()
-    except Exception:
+    except (ValueError, UnicodeDecodeError):
         return JSONResponse(status_code=400, content={"detail": "invalid JSON body"})
 
     if not isinstance(payload, dict):
