@@ -10,6 +10,7 @@
 .lv-picture-pane, .lv-pane { min-width: 0; background: var(--panel); }
 .lv-picture { display: grid; place-items: center; min-height: 220px; max-height: 70vh; aspect-ratio: 16 / 9; overflow: hidden; background: var(--well); }
 .lv-picture > .viewport-host, .lv-picture > [data-testid='LiveViewportHost'] { width: 100%; height: 100%; }
+.lv-picture .viewport-grid__label { top: auto; bottom: 8px; right: 8px; }
 .lv-controls { display: grid; align-content: start; min-width: 0; gap: 1px; background: var(--line); }
 .lv-fields { display: grid; gap: 8px; }
 .lv-controls .pane-body { display: grid; gap: 12px; }

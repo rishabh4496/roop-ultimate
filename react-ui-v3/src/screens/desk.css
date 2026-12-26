@@ -37,7 +37,7 @@
   .ledger tr[data-open] { background: var(--lifted); }
   .ledger :is(th, td)[data-num] { text-align: end; }
 
-  .tick:has(> span > .sr-only:only-child) { gap: 0; }
+  .tick:has(> span > .sr-only:only-child) { gap: 0; min-width: 24px; align-items: center; justify-content: center; }
   .note { margin: 0; color: var(--text-3); font-size: 12px; line-height: 16px; }
   .warned { margin: 0; color: var(--caution); }
   .link { color: var(--text); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }

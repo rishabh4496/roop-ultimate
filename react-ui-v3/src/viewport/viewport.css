@@ -28,6 +28,8 @@
   top: 8px;
   left: 8px;
   display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100% - 16px);
   align-items: center;
   gap: 4px;
   min-height: 32px;
@@ -148,7 +150,7 @@
   white-space: nowrap;
 }
 
-.viewport__face-label small { display: block; color: var(--text-2); font-size: 10px; }
+.viewport__face-label small { display: block; color: var(--text-2); font-size: 11px; }
 .viewport__face[aria-pressed='true']::before,
 .viewport__face[aria-pressed='true']::after { background-size: 16px 2px, 2px 16px, 16px 2px, 2px 16px; }
 
@@ -214,11 +216,11 @@
 .viewport-grid--upscale { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); grid-auto-rows: minmax(0, 1fr); }
 .viewport-grid--sweep { position: relative; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); }
 .viewport-grid__pane { position: relative; min-width: 0; min-height: 0; background: var(--well); }
-.viewport-grid__label { position: absolute; z-index: 2; top: 8px; right: 8px; padding: 3px 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text-2); font: 11px var(--font-mono); pointer-events: none; }
+.viewport-grid__label { position: absolute; z-index: 2; top: 8px; right: 8px; max-width: calc(100% - 16px); padding: 3px 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text-2); font: 11px var(--font-mono); pointer-events: none; }
 .viewport-grid__pick { position: absolute; z-index: 3; inset: 0; border: 0; background: transparent; color: transparent; cursor: pointer; }
 .viewport-grid__pick:focus-visible { outline: 2px solid var(--engrave); outline-offset: -3px; }
-.viewport-grid__labels { position: absolute; z-index: 4; inset: 0 auto 0 0; display: flex; flex-direction: column; justify-content: space-around; padding: 32px 4px 8px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text-2); font: 10px var(--font-mono); pointer-events: none; }
-.viewport-grid__sweep-head { position: absolute; z-index: 6; inset: 0 0 auto; display: grid; height: 25px; grid-template-columns: repeat(3, 1fr); align-items: center; background: var(--panel); color: var(--text-2); font: 10px var(--font-mono); text-align: center; pointer-events: none; }
-.viewport-grid__sweep-head strong { position: absolute; top: 27px; left: 4px; color: var(--text-3); font: 10px var(--font-mono); }
-.viewport-grid__sweep-side { position: absolute; z-index: 6; inset: 25px auto 0 0; display: grid; width: 42px; grid-template-rows: repeat(3, 1fr); align-items: center; background: var(--panel); color: var(--text-2); font: 10px var(--font-mono); text-align: center; pointer-events: none; }
-.viewport-grid__sweep-side strong { position: absolute; top: 4px; left: 2px; width: 38px; color: var(--text-3); font: 10px var(--font-mono); }
+.viewport-grid__labels { position: absolute; z-index: 4; inset: 0 auto 0 0; display: flex; flex-direction: column; justify-content: space-around; padding: 32px 4px 8px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text-2); font: 11px var(--font-mono); pointer-events: none; }
+.viewport-grid__sweep-head { position: absolute; z-index: 6; inset: 0 0 auto; display: grid; height: 25px; grid-template-columns: repeat(3, 1fr); align-items: center; background: var(--panel); color: var(--text-2); font: 11px var(--font-mono); text-align: center; pointer-events: none; }
+.viewport-grid__sweep-head strong { position: absolute; top: 27px; left: 4px; color: var(--text-3); font: 11px var(--font-mono); }
+.viewport-grid__sweep-side { position: absolute; z-index: 6; inset: 25px auto 0 0; display: grid; width: 42px; grid-template-rows: repeat(3, 1fr); align-items: center; background: var(--panel); color: var(--text-2); font: 11px var(--font-mono); text-align: center; pointer-events: none; }
+.viewport-grid__sweep-side strong { position: absolute; top: 4px; left: 2px; width: 38px; color: var(--text-3); font: 11px var(--font-mono); }
