@@ -1,8 +1,6 @@
 // The picture: what it shows, what a press on it does, and the comparison grids.
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { Box, Brush, Camera, Film, Lasso, MousePointer2, PanelLeft, PanelRight, Pin, RotateCw } from 'lucide-react';
-import { useStore } from 'zustand';
-import { decorativeAllowed, motionStore } from '@motion3d/motionGovernor';
 import type { FaceBox, RotoZone, ViewMode, ViewTool } from '@state/contracts';
 import { notify } from '@state/notices';
 import { transientStore } from '@state/transientStore';
@@ -196,13 +194,18 @@ function Picture() {
 }
 
 const EMPTY_ROTO: RotoZone[] = [];
+const selectRoto = (id: string | null) => { if (useDeck.getState().zone !== id) setDeck({ zone: id }); };
+const commitRoto = (roto: RotoZone[]) => studio().updateClipFx(() => ({ roto }));
 
 function RotoLayer() {
   const zones = useStudio((s) => s.clipFx?.[clipKeyOf(s)]?.roto ?? EMPTY_ROTO);
-  const { zone, drawing, newZone } = useDeck();
+  const zone = useDeck((s) => s.zone);
+  const drawing = useDeck((s) => s.drawing);
+  const newZone = useDeck((s) => s.newZone);
+  const stableNewZone = useMemo(() => ({ ...newZone, frames: null }), [newZone]);
   return (
-    <RotoCanvas zones={zones} selectedId={zone} drawing={drawing} newZone={{ ...newZone, frames: null }}
-      onSelect={(id) => setDeck({ zone: id })} onCommit={(roto) => studio().updateClipFx(() => ({ roto }))} />
+    <RotoCanvas zones={zones} selectedId={zone} drawing={drawing} newZone={stableNewZone}
+      onSelect={selectRoto} onCommit={commitRoto} />
   );
 }
 
@@ -247,12 +250,11 @@ function useGuideStep(): GuideStep {
 function Guide() {
   const step = useGuideStep();
   const [near, setNear] = useState(false);
-  const moving = useStore(motionStore, decorativeAllowed);
   const at = STEPS.findIndex((s) => s.id === step);
   return (
     <div className="st-over st-guide" onPointerEnter={() => setNear(true)}>
       {/* The 3D chunk is fetched when a pointer first comes near, so the first page stays light. */}
-      {near && moving && <div className="st-kinetic" aria-hidden="true"><Suspense><KineticStage3D phase={at > 0 ? 'ready' : 'idle'} /></Suspense></div>}
+      {near && <div className="st-kinetic" aria-hidden="true"><Suspense><KineticStage3D phase={at > 0 ? 'ready' : 'idle'} /></Suspense></div>}
       <div className="st-steps">
         <h2>Put a face in a clip</h2>
         <ol>

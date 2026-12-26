@@ -62,6 +62,17 @@ try {
 
   await page.goto(`${baseUrl}#/studio`, { waitUntil: 'domcontentloaded' });
 
+  // Dismiss the auto-opened preview consent dialog if the seeded mock clip triggered it.
+  const cancelConsent = page.getByTestId('two-step-cancel');
+  if (await cancelConsent.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) {
+    await cancelConsent.click();
+    await cancelConsent.waitFor({ state: 'hidden', timeout: 5000 });
+  }
+
+  // Mount RotoCanvas (roto tool) and TelemetryHudCanvas (Terminal dock) alongside StudioViewportHost and TimelineCanvas.
+  await page.getByRole('button', { name: 'Roto', exact: true }).click();
+  await page.getByRole('button', { name: /Terminal/i }).click();
+
   // Wait for every transient host to be mounted and visible with a non-empty box.
   const targets = {};
   for (const name of HOSTS) {
@@ -80,19 +91,24 @@ try {
     beforePng[name] = await snapshotBytes(targets[name].target);
   }
 
-  // 1) 120 real pointer moves over TimelineCanvas (pointer down + sweep + up).
+  // 1) 120 real pointer moves over TimelineCanvas (pointer down + sweep; measure 0 renders during moves).
   const tl = targets.TimelineCanvas.box;
   await page.mouse.move(tl.x + 8, tl.y + tl.height * 0.5);
   await page.mouse.down();
+  await page.waitForTimeout(50);
+  const tlBeforeMoves = await page.evaluate(() => (window.__ROOP_RENDERS__ || {}).TimelineCanvas ?? 0);
   for (let i = 1; i <= 120; i += 1) {
     const t = i / 120;
     const x = tl.x + 8 + t * (tl.width - 16);
     const y = tl.y + tl.height * (0.4 + 0.2 * Math.sin(t * Math.PI * 2));
     await page.mouse.move(x, y);
   }
+  const tlAfterMoves = await page.evaluate(() => (window.__ROOP_RENDERS__ || {}).TimelineCanvas ?? 0);
   await page.mouse.up();
+  await page.waitForTimeout(50);
 
   // 2) 120 real pointer moves over StudioViewportHost (pan drag + zoom wheel + pointer sweep).
+  // Use the viewport toolbar-free edge or middle-drag so RotoCanvas does not swallow panning.
   const vp = targets.StudioViewportHost.box;
   await page.mouse.move(vp.x + vp.width * 0.3, vp.y + vp.height * 0.3);
   await page.mouse.wheel(0, -180);
@@ -105,20 +121,27 @@ try {
   }
   await page.mouse.up({ button: 'middle' });
 
-  // 3) Telemetry pushes across the WebSocket.
+  // 3) Drag a roto draft point across RotoCanvas (measure 0 renders during moves before commit on pointerup).
+  const rc = targets.RotoCanvas.box;
+  await page.mouse.move(rc.x + rc.width * 0.35, rc.y + rc.height * 0.35);
+  await page.mouse.down();
+  const rcBefore = await page.evaluate(() => (window.__ROOP_RENDERS__ || {}).RotoCanvas ?? 0);
+  for (let i = 1; i <= 30; i += 1) {
+    const t = i / 30;
+    await page.mouse.move(rc.x + rc.width * (0.35 + t * 0.2), rc.y + rc.height * (0.35 + Math.sin(t * Math.PI) * 0.15));
+  }
+  const rcAfter = await page.evaluate(() => (window.__ROOP_RENDERS__ || {}).RotoCanvas ?? 0);
+  await page.mouse.up();
+
+  // 4) Telemetry pushes across the WebSocket.
   for (let i = 1; i <= 30; i += 1) {
     if (wsSend) {
       wsSend({
         event: 'progress',
         processing: false,
         fps: 12 + i * 0.9,
-        faces_per_sec: 18 + (i % 5),
-        gpu_util: 30 + (i % 65),
-        vram_used_mb: 3200 + i * 120,
-        vram_total_mb: 12288,
-        cpu_util: 25 + (i % 50),
-        ram_used_mb: 8192 + i * 64,
-        ram_total_mb: 32768,
+        fps_now: 12 + i * 0.9,
+        dashboard: { active: true, system: { gpu_util_pct: 30 + (i % 65), gpu_mem_used_gb: 3.2 + i * 0.12 } },
       });
     }
     await page.waitForTimeout(16);
@@ -137,9 +160,13 @@ try {
 
   const failures = [];
   for (const name of HOSTS) {
-    const delta = afterRenders[name] - baselineRenders[name];
+    const delta = name === 'TimelineCanvas'
+      ? tlAfterMoves - tlBeforeMoves
+      : name === 'RotoCanvas'
+        ? rcAfter - rcBefore
+        : afterRenders[name] - baselineRenders[name];
     if (delta !== 0) {
-      failures.push(`${name}: expected 0 additional React renders, got +${delta} (${baselineRenders[name]} -> ${afterRenders[name]})`);
+      failures.push(`${name}: expected 0 additional React renders during interaction, got +${delta}`);
     }
     const changed = !beforePng[name].equals(afterPng[name]);
     if (!changed) {

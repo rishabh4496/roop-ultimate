@@ -38,8 +38,15 @@ try {
   });
 
   let wsSend = null;
+  let renderProcessing = false;
+  await page.route((u) => u.pathname === '/api/progress', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    await route.fulfill({ response: res, json: { ...json, processing: renderProcessing } });
+  });
   await page.routeWebSocket(/\/ws\/telemetry/, (ws) => {
     wsSend = (payload) => {
+      if (typeof payload?.processing === 'boolean') renderProcessing = payload.processing;
       try {
         ws.send(JSON.stringify(payload));
       } catch {
@@ -49,7 +56,14 @@ try {
     wsSend({ event: 'hello', processing: false });
   });
 
+  // Serve an empty Studio state so the cold-start guide (.st-guide) renders, then hover to lazy-mount KineticStage3D.
+  await page.route((u) => u.pathname === '/api/state', (route) =>
+    route.fulfill({ json: { sources: [], sources_info: [], targets: [], selected_target: 0, target_person_ids: [], face_mapping: {} } }),
+  );
   await page.goto(`${baseUrl}#/studio`, { waitUntil: 'domcontentloaded' });
+  const guide = page.locator('.st-guide');
+  await guide.waitFor({ state: 'visible', timeout: 15_000 });
+  await guide.hover();
   await page.getByTestId('KineticStage3D').waitFor({ state: 'visible', timeout: 15_000 });
 
   const failures = [];
@@ -77,6 +91,11 @@ try {
     wsSend({ event: 'progress', processing: false, progress: 1, done: 40, total: 40 });
   }
   await page.waitForTimeout(200);
+  // Guide unmounts while processing=true and remounts with near=false; move off and re-enter so onPointerEnter fires.
+  await guide.waitFor({ state: 'visible', timeout: 5_000 });
+  await page.mouse.move(0, 0);
+  await guide.hover();
+  await page.getByTestId('KineticStage3D').waitFor({ state: 'visible', timeout: 5_000 });
 
   // 3) Reduced motion: 0 ticks for 1 s.
   await page.emulateMedia({ reducedMotion: 'reduce' });

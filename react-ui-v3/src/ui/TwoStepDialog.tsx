@@ -59,5 +59,5 @@ function Question({ ask }: { ask: Ask }) {
 /** Mounted once by the shell. Ask with askFirst() or confirmFirst() from @state/ask. */
 export function TwoStepDialog() {
   const ask = useAsk((s) => s.ask);
-  return <AnimatePresence>{ask && <Question key={ask.title} ask={ask} />}</AnimatePresence>;
+  return <AnimatePresence>{ask && <Question key={ask.id} ask={ask} />}</AnimatePresence>;
 }

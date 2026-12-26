@@ -356,7 +356,7 @@ export class TimelineController {
     if (next !== null) {
       event.preventDefault();
       this.keyStart ??= state.playheadFrame;
-      next = event.altKey ? clamp(next, 1, this.total()) : this.snap(clamp(next, 1, this.total()));
+      next = clamp(next, 1, this.total());
       setTransient({ playheadFrame: next, scrubPosition: (next - 1) / Math.max(1, this.total() - 1) });
       this.invalidate();
     } else if (event.key.toLowerCase() === 'i' || event.key.toLowerCase() === 'o') {
