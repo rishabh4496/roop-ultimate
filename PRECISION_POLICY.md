@@ -27,6 +27,7 @@ Status labels:
 | CodeFormer (FP32 graph) | ORT + TRT/CUDA | safe/reference | not-validated | candidate | unsupported | unsupported | unsupported | available | available | yes |
 | CodeFormer FP16 graph | ORT + TRT/CUDA | safe | safe | safe | unsupported | unsupported | unsupported | available | available | yes |
 | UltraMax (same CodeFormer FP16 graph) | ORT + TRT/CUDA | safe | safe | safe | unsupported | unsupported | unsupported | available | available | yes |
+| VQFR v2 | ORT + TRT/CUDA | **unsafe under TRT** (wrong picture, SSIM about 0.06, 2026-12-26); CUDA FP32 correct | candidate (SSIM min 0.988) | **default** (SSIM min 0.986) | unsupported | unsupported | unsupported | available | available | yes, mixed |
 | GFPGAN v1.4 | ORT + TRT/CUDA | required | unsafe | unsafe | unsupported | unsupported | unsupported | available | available | yes, FP32 only |
 | RestoreFormer++ | ORT + TRT/CUDA | safe/reference (FP32-locked 2026-10-18 to 2026-12-06) | not-validated | **default** since 2026-12-06 (owner decision; SSIM min 0.9938 vs FP32, 21.4 vs 39.2 ms/face), per-GPU check | unsupported | unsupported | unsupported | available | available | yes |
 | Frame upscalers / ESRGAN family | ORT + CUDA | safe/reference | unsafe | unsafe | unsupported | unsupported | unsupported | preferred | available | no (shipping) |
@@ -183,6 +184,7 @@ Skipped off TensorRT (the 3060).
 | `restoreformer_plus_plus` | SSIM >= 0.96, **cosine >= 0.995** | mixed: cosine min 0.99972, SSIM min 0.978; FP32: 0.999999 / 0.9999 |
 | `codeformer.fp16` (UltraMax) | SSIM >= 0.96, **cosine >= 0.995** | cosine min 0.99963, SSIM min 0.987 |
 | `codeformerv0.1` (CodeFormer, 2026-12-06) | SSIM >= 0.96, cosine >= 0.995 | mixed SSIM min 0.979 on the canary inputs; wrong picture 0.910 |
+| `vqfrv2` (VQFR v2, 2026-12-26) | SSIM >= 0.96, cosine >= 0.995 on `main_dec` | mixed SSIM min 0.986 on six faces; TRT FP32 engine 0.06, so a failed check must end on CUDA, not on TRT FP32 |
 | `xseg_3`, `face_occluder` (2026-12-06) | IoU >= 0.80 / 0.90, cosine >= 0.98 / 0.99, soft mean abs <= 0.08 / 0.05 | mixed IoU min 0.913 / 0.990; wrong picture 0.514 / 0.337 |
 | `resnet18` (face parser, 2026-12-06) | cosine >= 0.99 on the 19-class logits, label agreement >= 0.98 | mixed cosine 1.0000; wrong picture 0.902 (label agreement does not separate on synthetic input) |
 | `det_10g`, `retinaface_10g`, `retinaface_r50` (2026-12-06) | every output: cosine >= 0.99, max error <= 0.2 of its range | mixed cosine min 0.9991, max_rel 0.056; wrong picture 0.618 / 0.538 |

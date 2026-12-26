@@ -965,6 +965,8 @@ def enhancer_plugin(selected_enhancer):
         # a leaner host path, followed by a structure-gated texture restore. See
         # Enhance_UltraMax for the per-face cost table it is built from.
         return {"ultramax": {}}
+    elif selected_enhancer == 'VQFR v2':
+        return {"vqfr": {}}
     elif selected_enhancer == 'Restoreformer++':
         return {"restoreformer++": {}}
     elif selected_enhancer == 'Restore Ultra':
@@ -977,6 +979,8 @@ def enhancer_plugin(selected_enhancer):
         # (dependency conflict with the main env); passes through unenhanced
         # when the sidecar isn't installed. See app/sidecar_keep/README.md.
         return {"keep": {}}
+    elif selected_enhancer == 'OSDFace (sidecar)':
+        return {"osdface": {}}
     elif selected_enhancer in ('Tile Diffusion Synthesizer', 'Tile Diffusion', 'TileDiffusion'):
         return {"tile_diffusion": {}}
 

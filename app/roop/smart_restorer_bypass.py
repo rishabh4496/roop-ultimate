@@ -110,7 +110,7 @@ def is_bypass_swap_model(swap_model: Optional[str]) -> bool:
 
 
 def is_bypass_restorer(restorer_name: Optional[str]) -> bool:
-    """True if the restorer is CodeFormer, GFPGAN, RestoreFormer++ / RF++, or UltraMax."""
+    """True if the restorer is CodeFormer, GFPGAN, RestoreFormer++ / RF++, UltraMax, or VQFR."""
     raw = str(restorer_name or "").lower()
     return any(token in raw for token in (
         "codeformer",
@@ -120,6 +120,7 @@ def is_bypass_restorer(restorer_name: Optional[str]) -> bool:
         "restore ultra",
         "rf++",
         "ultramax",
+        "vqfr",
     ))
 
 
@@ -159,7 +160,7 @@ def should_bypass_restorer(
     1. Smart bypass toggle is enabled.
     2. Swap model is Alpha 256 or HyperSwap (native resolution >= 256px).
     3. Target face bounding box height <= 320px.
-    4. Restorer model is CodeFormer, GFPGAN, RestoreFormer++ / RF++, or UltraMax.
+    4. Restorer model is CodeFormer, GFPGAN, RestoreFormer++ / RF++, UltraMax, or VQFR.
     """
     if not enabled:
         # Check environment variable as runtime fallback

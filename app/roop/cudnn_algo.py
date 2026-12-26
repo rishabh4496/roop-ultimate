@@ -60,6 +60,7 @@ import threading
 #   Enhance_CodeFormer        'codeformer' / 'codeformer_fp16'
 #   Enhance_RestoreFormerPPlus 'restoreformer_pp'
 #   Enhance_UltraMax          'ultramax'
+#   Enhance_VQFR              'vqfr'
 # A key that does not match a real call site would silently never probe, which
 # is the failure mode this comment exists to prevent; tests/test_cudnn_algo.py
 # asserts every name here is actually reachable from a processor.
@@ -68,6 +69,7 @@ SUSPECT_MODEL_KEYS = frozenset({
     'codeformer_fp16',
     'restoreformer_pp',
     'ultramax',
+    'vqfr',
 })
 
 # Substrings of the cuDNN frontend failures above, matched case-insensitively.

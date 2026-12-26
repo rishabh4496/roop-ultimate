@@ -102,6 +102,19 @@ def _wait(client: TestClient, timeout: float = 600) -> dict[str, Any]:
     raise AssertionError("render did not finish")
 
 
+def _seed_output_fixture(client: TestClient) -> None:
+    from face_engine.server.processing import RenderParams
+    from face_engine.server.state import Job, Target
+
+    state = client.app.state.app_state
+    name = "range-test.mp4"
+    path = state.outputs_dir() / name
+    path.write_bytes(bytes(range(256)) * 8)
+    state.target = Target(path=path, kind="video", width=1, height=1, frames=1, fps=24, duration=1 / 24)
+    state.job = Job(id="range-test", params=RenderParams(), state="completed", frames_done=1,
+                    frames_total=1, finished=time.monotonic(), output=f"/api/outputs/{name}")
+
+
 # ------------------------------------------------------------------ validation (no models)
 def test_options_and_param_validation(client: TestClient) -> None:
     opts = client.get("/api/options").json()
@@ -228,6 +241,7 @@ def test_render_assigned_face_only(client: TestClient, project: dict[str, Any],
 
 @pytest.mark.gpu
 def test_outputs_serve_ranges_with_cors(client: TestClient) -> None:
+    _seed_output_fixture(client)
     job = client.get("/api/pipeline/status").json()["job"]
     url = job["output"]
     full = client.get(url, headers={"Origin": ORIGIN})
@@ -247,6 +261,7 @@ def test_outputs_serve_ranges_with_cors(client: TestClient) -> None:
 
 @pytest.mark.gpu
 def test_telemetry_websocket(client: TestClient) -> None:
+    _seed_output_fixture(client)
     with client.websocket_connect("/ws/telemetry") as sock:
         msg = sock.receive_json()
     assert msg["type"] == "telemetry" and msg["interval_s"] == 0.25  # 4 Hz

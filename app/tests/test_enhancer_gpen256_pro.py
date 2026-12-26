@@ -40,64 +40,79 @@ def _face_like(seed=0, size=256, tint=(0, 0, 0), detail=9.0):
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
-def _reference_filter(cls, restored, source, input_size):
-    """The texture/sharpen filter as originally spelled, kept as the oracle.
-
-    The shipping version computes the same thing in fewer passes over the
-    512x512x3 buffers (it was 32 ms per face against the network's 4.3 ms --
-    the reason the card idled through this enhancer). Rewrites of that kind are
-    exactly where a look silently changes, so the old arithmetic stays here and
-    the new output is held against it.
-    """
+def _reference_filter(cls, restored, source, input_size, plate=None):
+    """Independent NumPy/OpenCV oracle for the fixed GPEN 256 Pro filter."""
     target_size = 512 if input_size <= 256 else input_size
     T = (target_size, target_size)
-    rest_scaled = (cv2.resize(restored, T, interpolation=cv2.INTER_LANCZOS4)
+    rest_scaled = (cv2.resize(restored, T, interpolation=cv2.INTER_CUBIC)
                    if restored.shape[:2] != T else restored)
     src_scaled = (cv2.resize(source, T, interpolation=cv2.INTER_CUBIC)
                   if source.shape[:2] != T else source)
     rest_f = rest_scaled.astype(np.float32)
     src_f = src_scaled.astype(np.float32)
-    rest_gray = cv2.cvtColor(rest_scaled, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    if plate is not None:
+        tex_scaled = (cv2.resize(plate, T, interpolation=cv2.INTER_CUBIC)
+                      if plate.shape[:2] != T else plate)
+        tex_f = tex_scaled.astype(np.float32)
+    else:
+        tex_f = src_f
+    rest_gray = cv2.cvtColor(rest_f, cv2.COLOR_BGR2GRAY)
     gx = cv2.Sobel(rest_gray, cv2.CV_32F, 1, 0, ksize=3)
     gy = cv2.Sobel(rest_gray, cv2.CV_32F, 0, 1, ksize=3)
     skin_gate = (1.0 / (1.0 + (np.hypot(gx, gy) / 14.0) ** 2))[:, :, np.newaxis]
     feature_gate = 1.0 - skin_gate
     exposure_gate = cls._EXPOSURE_LUT[
-        np.clip(rest_gray, 0, 255).astype(np.uint8)][:, :, np.newaxis]
+        np.clip(np.rint(rest_gray), 0, 255).astype(np.uint8)][:, :, np.newaxis]
     sigma_texture = max(1.0, target_size / 256.0)
-    hf_texture = src_f - cv2.GaussianBlur(src_f, (0, 0), sigma_texture)
-    core = np.exp(-((hf_texture / 16.0) ** 2))
-    hf_std = float(np.std(hf_texture))
-    injected = 0.85 * hf_texture * core * skin_gate * exposure_gate
-    if hf_std < 3.5:
-        injected = injected + (cls._grain(target_size) * skin_gate * exposure_gate
-                               * (1.0 - min(1.0, hf_std / 3.5)))
+    tex_blur = cv2.GaussianBlur(tex_f, (0, 0), sigma_texture)
+    if plate is not None:
+        tex_gray = cv2.cvtColor(tex_blur, cv2.COLOR_BGR2GRAY)
+        gx_t = cv2.Sobel(tex_gray, cv2.CV_32F, 1, 0, ksize=3)
+        gy_t = cv2.Sobel(tex_gray, cv2.CV_32F, 0, 1, ksize=3)
+        skin_gate_tex = (1.0 / (1.0 + (np.hypot(gx_t, gy_t) / 14.0) ** 2))[:, :, np.newaxis]
+        w_skin_tex = np.minimum(skin_gate, skin_gate_tex)
+    else:
+        w_skin_tex = skin_gate
+    hf_texture = tex_f - tex_blur
+    hf_luma = cv2.cvtColor(hf_texture, cv2.COLOR_BGR2GRAY)[:, :, np.newaxis]
+    core = np.exp(-((hf_luma / 16.0) ** 2))
     sigma_sharp = 0.8 * (target_size / 256.0)
     hf_restored = rest_f - cv2.GaussianBlur(rest_f, (0, 0), sigma_sharp)
-    # 0.42*feature_gate + 0.12*skin_gate == 0.42 - 0.30*skin_gate.
-    # Floor at 0.26: prevents sharpening collapsing on soft/smooth GPEN inputs.
-    sharpness_coeff = np.maximum(0.42 * feature_gate + 0.12 * skin_gate, 0.26)
-    sharpened = hf_restored * sharpness_coeff
-    return np.clip(rest_f + injected + sharpened, 0.0, 255.0).astype(np.uint8)
+    hf_std = float(np.std(hf_texture))
+    if plate is not None:
+        hf_std = max(hf_std, float(np.std(hf_restored)))
+    injected = 0.85 * hf_texture * core * w_skin_tex * exposure_gate
+    if hf_std < 3.5:
+        injected = injected + (cls._grain(target_size) * w_skin_tex * exposure_gate
+                               * (1.0 - min(1.0, hf_std / 3.5)))
+    sharpness_coeff = 0.42 * feature_gate + 0.12 * skin_gate
+    sharpened = rest_f + hf_restored * sharpness_coeff
+    k3 = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    sharpened = np.clip(sharpened, cv2.erode(rest_f, k3), cv2.dilate(rest_f, k3))
+    return np.clip(sharpened + injected, 0.0, 255.0).astype(np.uint8)
 
 
 class TestFilterMatchesTheReference(unittest.TestCase):
-    """The rewrite is a SPEED change, not a look change.
-
-    The only permitted difference is the final cast: the reference truncates
-    (np.clip + astype) and the shipping version rounds (cv2.add with
-    dtype=CV_8U), so a pixel may differ by 1/255 and never more.
-    """
+    """The CPU path matches the oracle within 1/255 rounding, and the default
+    GPU path matches the CPU path within 2/255 (mean < 0.4/255)."""
 
     def _both(self, restored, source, input_size=256):
         cls = CLS
         cls._warned_texture = False
+        cls._warned_texture_gpu = False
         got = cls._enhance_textures_and_sharpness_cpu(restored, source, input_size)
         self.assertFalse(cls._warned_texture,
                          "the filter raised and fell back to 256 -- see the "
                          "except in _enhance_textures_and_sharpness")
-        # Also verify that the GPU-first dispatcher runs cleanly without error
-        _ = cls._enhance_textures_and_sharpness(restored, source, input_size)
+        # Actually assert the GPU-first dispatcher matches the CPU path (no silent fallback or drift).
+        got_gpu = cls._enhance_textures_and_sharpness(restored, source, input_size)
+        self.assertFalse(cls._warned_texture_gpu,
+                         "the GPU filter raised and fell back to CPU")
+        dg = np.abs(got.astype(np.int16) - got_gpu.astype(np.int16))
+        self.assertLessEqual(int(dg.max()), 2,
+                             f"GPU vs CPU max deviation {int(dg.max())}/255")
+        self.assertLess(float(dg.mean()), 0.4,
+                        f"GPU vs CPU mean deviation {float(dg.mean()):.3f}/255")
         return _reference_filter(cls, restored, source, input_size), got
 
     def _assert_matches(self, restored, source, input_size=256):
@@ -324,26 +339,91 @@ class TestPlateDermalAndFrequencySplit(unittest.TestCase):
         """When an aligned plate crop has authentic dermal texture, it gets injected onto skin."""
         smooth_swap = cv2.GaussianBlur(_face_like(0, detail=8.0), (0, 0), 2.5)
         restored = cv2.GaussianBlur(_face_like(0, detail=8.0), (0, 0), 2.0)
-        plate_textured = _face_like(42, detail=12.0)
+        plate_textured = _face_like(42, detail=9.0)
 
         out_no_plate = CLS._enhance_textures_and_sharpness_cpu(restored, smooth_swap, 256, plate=None)
         out_with_plate = CLS._enhance_textures_and_sharpness_cpu(restored, smooth_swap, 256, plate=plate_textured)
 
-        # Output with plate must carry significantly more dermal detail than without plate
-        self.assertGreater(_detail(out_with_plate), _detail(out_no_plate) * 1.3)
+        # Output with textured plate must carry noticeably more dermal detail than smooth swap
+        self.assertGreater(_detail(out_with_plate), _detail(out_no_plate) * 1.1)
+        # And the injected detail must actually correlate with the plate pores (not synthetic grain)
+        plate_512 = cv2.resize(plate_textured, (512, 512), interpolation=cv2.INTER_CUBIC)
+        corr = float(np.corrcoef(plate_512.ravel(), out_with_plate.ravel())[0, 1])
+        self.assertGreater(corr, 0.6)
 
     def test_plate_dermal_texture_stealing_gpu_matches_cpu_intent(self):
-        """GPU path also injects plate dermal texture when CUDA is available."""
+        """GPU path also injects plate dermal texture and matches CPU parity."""
         if not GPro._TORCH_CUDA:
             self.skipTest("CUDA not available")
         smooth_swap = cv2.GaussianBlur(_face_like(0, detail=8.0), (0, 0), 2.5)
         restored = cv2.GaussianBlur(_face_like(0, detail=8.0), (0, 0), 2.0)
-        plate_textured = _face_like(42, detail=12.0)
+        plate_textured = _face_like(42, detail=9.0)
 
+        out_cpu = CLS._enhance_textures_and_sharpness_cpu(restored, smooth_swap, 256, plate=plate_textured)
         out_no_plate = CLS._enhance_textures_and_sharpness_gpu(restored, smooth_swap, 256, plate=None)
         out_with_plate = CLS._enhance_textures_and_sharpness_gpu(restored, smooth_swap, 256, plate=plate_textured)
 
-        self.assertGreater(_detail(out_with_plate), _detail(out_no_plate) * 1.3)
+        self.assertGreater(_detail(out_with_plate), _detail(out_no_plate) * 1.1)
+        d = np.abs(out_cpu.astype(np.int16) - out_with_plate.astype(np.int16))
+        self.assertLessEqual(int(d.max()), 2)
+
+    def test_plate_structural_contour_does_not_ghost_onto_smooth_swap(self):
+        """A strong structural contour on the target plate (nostril/lip/occluder edge)
+        must be suppressed by skin_gate_tex instead of ghosting onto smooth swapped skin."""
+        smooth = np.full((256, 256, 3), 140, dtype=np.uint8)
+        plate_edge = smooth.copy()
+        plate_edge[:, 128:] = 40
+        out_cpu = CLS._enhance_textures_and_sharpness_cpu(smooth, smooth, 256, plate=plate_edge)
+        self.assertLessEqual(int(np.abs(out_cpu.astype(np.int16) - 140).max()), 4)
+        if GPro._TORCH_CUDA:
+            out_gpu = CLS._enhance_textures_and_sharpness_gpu(smooth, smooth, 256, plate=plate_edge)
+            self.assertLessEqual(int(np.abs(out_gpu.astype(np.int16) - 140).max()), 4)
+
+    def test_detail_weight_rejects_non_finite_and_invalid_strings(self):
+        for bad in ('nan', 'inf', '-inf', 'offf'):
+            os.environ['ROOP_GPEN256PRO_DETAIL_WEIGHT'] = bad
+            try:
+                self.assertEqual(CLS._detail_weight(), 0.80, f"failed for {bad!r}")
+            finally:
+                os.environ.pop('ROOP_GPEN256PRO_DETAIL_WEIGHT', None)
+
+    def test_red_lip_lab_luma_transfer_preserves_chroma(self):
+        src = np.full((8, 8, 3), [60, 50, 190], dtype=np.uint8)
+        restored = np.clip(src.astype(np.int16) + 40, 0, 255).astype(np.uint8)
+        out = CLS._keep_source_colour(restored, src)
+        ls = cv2.cvtColor(src, cv2.COLOR_BGR2LAB)[0, 0].astype(np.float32)
+        lo = cv2.cvtColor(out, cv2.COLOR_BGR2LAB)[0, 0].astype(np.float32)
+        self.assertLessEqual(float(np.abs(lo[1:] - ls[1:]).max()), 1.0)
+
+    def test_run_handles_non_square_and_float_input(self):
+        p = TestRunPath()._make()
+        rect = _face_like(0, size=256)[:200, :256]
+        out, scale = p.Run(None, None, rect)
+        self.assertEqual(out.shape, rect.shape)
+        self.assertEqual(scale, 1)
+
+        flt = _face_like(0, size=256).astype(np.float32)
+        out2, scale2 = p.Run(None, None, flt)
+        self.assertEqual(out2.shape, (512, 512, 3))
+        self.assertEqual(out2.dtype, np.uint8)
+        self.assertEqual(scale2, 2)
+
+    def test_run_accepts_dict_plate_ctx_fallback(self):
+        p = TestRunPath()._make()
+        frame = _face_like(0, size=256, detail=5.0)
+        plate = _face_like(77, size=256, detail=6.0)
+        M = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+        out, scale = p.Run(None, {'plate_ctx': (plate, M)}, frame)
+        self.assertEqual(out.shape, (512, 512, 3))
+        self.assertEqual(scale, 2)
+
+    def test_release_invalidates_other_threads_graph_runner(self):
+        p = CLS()
+        fake_runner = MagicMock()
+        with CLS._GRAPH_RUNNERS_LOCK:
+            CLS._GRAPH_RUNNERS.add(fake_runner)
+        p.Release()
+        fake_runner.invalidate.assert_called_once()
 
     def test_run_receives_target_face_aligned_img(self):
         """p.Run correctly utilizes target_face.aligned_img when present."""

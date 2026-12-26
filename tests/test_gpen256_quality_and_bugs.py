@@ -12,9 +12,13 @@ if APP not in sys.path:
 
 from roop.one_euro import EnhancerStabilizer, MaskStabilizer
 from roop.face_overlap import build_regions, _same_face
-from roop.ProcessMgr import ProcessMgr
+from unittest.mock import MagicMock
+from roop.ProcessMgr import ProcessMgr, _face_view_for_enhancer
 from roop.temporal_smoother import HighFrequencyFlowStabilizer
 from roop.processors.Enhance_GPEN256Pro import Enhance_GPEN256Pro
+from roop.processors.Enhance_GPEN import Enhance_GPEN
+from roop import enhance_blend
+from roop.oral_cavity import _get_inner_mouth_landmarks
 
 
 class DummyFace:
@@ -136,18 +140,74 @@ class TestGPEN256QualityAndBugs(unittest.TestCase):
         self.assertIsNone(ProcessMgr._temporal_track_id(none_face))
 
     def test_gpen256_pro_sharpness_floor_preservation(self):
-        """Verify GPEN 256 Pro sharpness floor retains eye/lip feature contrast on soft frames."""
+        """Verify GPEN 256 Pro sharpness preserves eye/lip feature contrast on soft frames."""
         cls = Enhance_GPEN256Pro
-        # Create a completely smooth/flat face (skin_gate -> 1.0)
         smooth = np.full((256, 256, 3), 140, dtype=np.uint8)
-        # Add high-frequency eye/lash edge
         smooth[120:130, 100:150] = 30
-        
+
         res = cls._enhance_textures_and_sharpness_cpu(smooth, smooth, input_size=256)
         self.assertEqual(res.shape, (512, 512, 3))
-        # Edge contrast should be preserved
         edge_diff = int(res[250, 250, 0]) - int(res[240, 250, 0])
         self.assertGreater(abs(edge_diff), 10)
+
+    def test_classic_gpen_collapse_guard_and_unsoftened_fallback(self):
+        p = Enhance_GPEN()
+        p.model_size = 256
+        p.name = 'input'
+        p.output_name = 'output'
+        flat = np.zeros((1, 3, 256, 256), dtype=np.float32)  # finite, uniform grey
+        iob = MagicMock()
+        iob.copy_outputs_to_cpu = MagicMock(return_value=[flat])
+        sess = MagicMock()
+        p.model_gpen = sess
+        p.sessions[256] = sess
+        p.io_bindings[256] = iob
+
+        rng = np.random.default_rng(1)
+        crop = rng.integers(0, 255, (512, 512, 3), dtype=np.uint8)
+        out, scale = p.Run(None, None, crop)
+        self.assertTrue(np.array_equal(out, crop))
+        self.assertEqual(scale, 1)
+
+        # Non-square crop returns original shape & scale 1 on collapse
+        rect = crop[:300, :256]
+        out_r, scale_r = p.Run(None, None, rect)
+        self.assertEqual(out_r.shape, rect.shape)
+        self.assertEqual(scale_r, 1)
+
+    def test_face_view_for_enhancer_supports_plain_dict(self):
+        d = {'bbox': np.array([0, 0, 10, 10], dtype=np.float32)}
+        crop = np.zeros((256, 256, 3), dtype=np.uint8)
+        M = np.eye(2, 3, dtype=np.float32)
+        view = _face_view_for_enhancer(d, crop, M)
+        self.assertIs(view['aligned_img'], crop)
+        self.assertIs(view['_aligned_M'], M)
+        self.assertNotIn('aligned_img', d)
+
+    def test_frequency_blend_k2_small_sigma_matches_float_and_clamps_region(self):
+        rng = np.random.default_rng(3)
+        swap = rng.integers(0, 255, (256, 256, 3), dtype=np.uint8)
+        rest = rng.integers(0, 255, (512, 512, 3), dtype=np.uint8)
+        got = enhance_blend.frequency_blend(swap, rest, weight=0.80, sigma=1.0)
+        up = cv2.resize(swap, (512, 512), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+        low_f = cv2.GaussianBlur(up, (0, 0), 1.0, borderType=cv2.BORDER_REFLECT)
+        rf = rest.astype(np.float32)
+        rb_f = cv2.GaussianBlur(rf, (0, 0), 1.0, borderType=cv2.BORDER_REFLECT)
+        want = np.clip(low_f + 0.80 * (rf - rb_f), 0, 255)
+        self.assertLessEqual(float(np.abs(got.astype(np.float32) - want).max()), 2.0)
+
+        # Out-of-range region values must clamp cleanly without overflow
+        reg = np.full((512, 512), 2.5, dtype=np.float32)
+        out_reg = enhance_blend.frequency_blend(swap, rest, weight=0.80, sigma=1.0, region=reg)
+        self.assertTrue(np.array_equal(out_reg, got))
+
+    def test_oral_cavity_reads_insightface_landmark_3d_68(self):
+        lm = np.zeros((68, 3), dtype=np.float32)
+        lm[60:68, :2] = np.arange(16, dtype=np.float32).reshape(8, 2)
+        pts = _get_inner_mouth_landmarks({'landmark_3d_68': lm})
+        self.assertIsNotNone(pts)
+        self.assertEqual(pts.shape, (8, 2))
+        self.assertTrue(np.array_equal(pts, lm[60:68, :2]))
 
 
 if __name__ == '__main__':

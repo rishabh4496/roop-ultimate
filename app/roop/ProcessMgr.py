@@ -760,9 +760,11 @@ def _face_view_for_enhancer(face, aligned_img, aligned_M, larger=1.0, frame_inde
         aligned_M = np.asarray(aligned_M, np.float64) * larger
     if isinstance(face, dict):
         view = _copy_face_fields(face)
+        has_dict = getattr(view, '__dict__', None) is not None
         for key, value in (('aligned_img', aligned_img), ('_aligned_M', aligned_M), ('_frame_index', frame_index)):
             dict.__setitem__(view, key, value)
-            object.__setattr__(view, key, value)
+            if has_dict:
+                object.__setattr__(view, key, value)
         return view
     face.aligned_img = aligned_img
     face._aligned_M = aligned_M
@@ -820,9 +822,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         'gpen_256_pro'      : 'Enhance_GPEN256Pro',
         'gpen_realistic'    : 'Enhance_GPENRealistic',
         'ultramax'          : 'Enhance_UltraMax',
+        'vqfr'              : 'Enhance_VQFR',
         'restoreformer++'   : 'Enhance_RestoreFormerPPlus',
         'restore_ultra'     : 'Enhance_RestoreUltra',
         'keep'              : 'Enhance_KEEP',
+        'osdface'           : 'Enhance_OSDFace',
         'adaptive_enhancer' : 'AdaptiveEnhancer',
         'tile_diffusion'    : 'Enhance_TileDiffusion',
         'colorizer'         : 'Frame_Colorizer',
@@ -1336,8 +1340,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             if _policy.get('changed'):
                 _enhancer_keys = {
                     'codeformer', 'gfpgan', 'dmdnet', 'gpen', 'gpen_ultimate',
-                    'gpen_256_pro', 'gpen_realistic', 'ultramax',
-                    'restoreformer++', 'restore_ultra', 'keep',
+                    'gpen_256_pro', 'gpen_realistic', 'ultramax', 'vqfr',
+                    'restoreformer++', 'restore_ultra', 'keep', 'osdface',
                 }
                 options.processors = {
                     key: value for key, value in options.processors.items()
@@ -7598,12 +7602,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             pass
 
                 if _A is not None and enhanced_frame is not None:
-                    # Back to swap-crop space. The enhancer may have returned a
-                    # larger buffer (scale_factor), and an affine expressed for
-                    # a k-times larger canvas is the same rotation/scale with a
-                    # k-times larger TRANSLATION — so scale only the last column.
+                    # Back to swap-crop space using exact OpenCV pixel-center scaling
+                    # when the enhancer returned a k-times larger canvas.
                     _B = cv2.invertAffineTransform(_A)
-                    _B[:, 2] *= float(scale_factor)
+                    _k = float(scale_factor)
+                    _B[:, 2] = _k * _B[:, 2] + 0.5 * (_k - 1.0) * (1.0 - _B[:, :2].sum(axis=1))
                     enhanced_frame = cv2.warpAffine(
                         enhanced_frame, _B,
                         (enhanced_frame.shape[1], enhanced_frame.shape[0]),
@@ -8357,6 +8360,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 from roop.oral_cavity import reconstruct_inner_mouth_geometry
                 # `repair=_oral`: with the automatic repair OFF, the opt-in wide-mouth mode must not
                 # smuggle it back in on ordinary frames.
+                # parser=None uses the landmark fallback unless a RunLabels parser is supplied.
                 result = reconstruct_inner_mouth_geometry(result, plate, target_face,
                                                          region=edit_region, force_wide=_force_mouth,
                                                          repair=_oral)

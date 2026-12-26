@@ -7689,6 +7689,84 @@
       "checkpoint_license_text_sha256": null
     },
     {
+      "id": "vqfr-v2",
+      "role": "optional face restorer for the 'VQFR v2' enhancer; community ONNX export",
+      "publisher_revision": "OwlMaster/AllFilesRope Hugging Face commit d783e61585b3d83a85c91ca8a3b299e8ade94d72 (community ONNX export, presumed from TencentARC/VQFR v2 weights; export lineage not proven)",
+      "path": "app/models/VQFRv2.onnx",
+      "aliases": [
+        "enhancer:VQFR v2"
+      ],
+      "expected_size_bytes": 359622963,
+      "size_status": "VERIFIED",
+      "sha256": "30c3d854c8e5c8abaf9c83c00d2466b7c3f64865d7b3b8596f56714a717ffd6f",
+      "hash_status": "VERIFIED",
+      "code_license": {
+        "expression": "Apache-2.0 for upstream TencentARC/VQFR code, except the third-party components its LICENSE lists; licence of the ONNX file itself UNVERIFIED",
+        "evidence": [
+          "LICENSE at upstream commit 1245d42220bfdedeacc967d7e3df0b5d4f761833, sha256 f889101e60bc9d3ec5df2d7683ee7d7067d36069484fdb7ac6792ec1f01f7a70, read 2026-12-26"
+        ]
+      },
+      "checkpoint_grant": {
+        "expression": "UNVERIFIED",
+        "evidence": []
+      },
+      "training_data": {
+        "provenance": "Upstream README names FFHQ as the VQFR training set; not verified for these ONNX weights",
+        "conditions": "FFHQ is CC BY-NC-SA 4.0 (NVlabs/ffhq-dataset README): non-commercial use only; its effect on these weights is unresolved"
+      },
+      "dependency_ids": [],
+      "unresolved_dependencies": [
+        "Checkpoint grant unknown: the host states no licence, and the upstream weights' licence (Google Drive, per upstream README) was not read.",
+        "Training data FFHQ is non-commercial (CC BY-NC-SA 4.0); commercial use of the weights is unresolved.",
+        "Lineage not proven: no conversion script or upstream hash links VQFRv2.onnx to upstream weights.",
+        "Runtime not qualified: no output has been checked against the upstream model. Enhance_VQFR.py:33 names main_dec as the picture and Enhance_VQFR.py:99 feeds RGB in [-1, 1].",
+        "Acquisition: the host URL answers 302 to a CDN, which model_integrity refuses; there is no admitted download path."
+      ],
+      "permissions": {
+        "personal_use": "UNVERIFIED",
+        "commercial_use": "UNVERIFIED",
+        "redistribution": "UNVERIFIED",
+        "modification": "UNVERIFIED"
+      },
+      "cost_access": {
+        "fee": "No fee stated by the reviewed host page",
+        "account_or_credentials": "Not required on 2026-12-26 (anonymous request succeeded)",
+        "anonymous_public_access": "Yes on 2026-12-26 (repository not gated or private)"
+      },
+      "notices": [
+        "Preserve applicable upstream copyright, license and attribution; comply with Roop Ultimate AGPL-3.0 and NOTICE.md.",
+        "Upstream LICENSE header: Copyright (C) 2022 THL A29 Limited, a Tencent company."
+      ],
+      "platform_qualification": "UNVERIFIED: no platform has run this file",
+      "test_qualification": "NOT_RUN: no output quality or platform check recorded; static graph read only (CPU, opset 12, 2 inputs, 4 outputs). A CPU session load in app/models/runtime_profiles is not a qualification",
+      "requested_mode": "STRICT_FREE",
+      "disposition": "BLOCKED_UNKNOWN",
+      "evidence": [
+        "app/model_manifest.json",
+        "Hugging Face response headers X-Linked-Size, X-Linked-ETag and X-Repo-Commit, read 2026-12-26"
+      ],
+      "provenance_urls": [
+        "https://huggingface.co/OwlMaster/AllFilesRope/tree/d783e61585b3d83a85c91ca8a3b299e8ade94d72",
+        "https://github.com/TencentARC/VQFR",
+        "https://github.com/NVlabs/ffhq-dataset"
+      ],
+      "acquisition_urls": [],
+      "retrieval_date": "2026-12-26",
+      "license_review_date": "2026-12-26",
+      "rights_evidence_status": "UNVERIFIED",
+      "test_platform": {
+        "os": "UNVERIFIED",
+        "architecture": "UNVERIFIED",
+        "hardware": "UNVERIFIED",
+        "runtime": "UNVERIFIED",
+        "result": "NOT_RUN"
+      },
+      "code_license_text_locator": "https://raw.githubusercontent.com/TencentARC/VQFR/1245d42220bfdedeacc967d7e3df0b5d4f761833/LICENSE",
+      "code_license_text_sha256": "f889101e60bc9d3ec5df2d7683ee7d7067d36069484fdb7ac6792ec1f01f7a70",
+      "checkpoint_license_text_locator": null,
+      "checkpoint_license_text_sha256": null
+    },
+    {
       "id": "sam2-hiera-tiny-zoo",
       "role": "face_engine model zoo artifact: sam2.1_hiera_tiny.pt",
       "publisher_revision": "face_engine/models/zoo.py source snapshot; per-artifact upstream revisions often unpinned",

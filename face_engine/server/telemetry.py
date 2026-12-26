@@ -190,7 +190,7 @@ class TelemetryHub:
         await ws.accept()
         self._clients.add(ws)
         try:
-            await ws.send_json(self.last or await self.snapshot())
+            await ws.send_json(await self.snapshot())
             while True:  # keep the socket open; clients may send pings
                 await ws.receive_text()
         except WebSocketDisconnect:

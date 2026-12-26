@@ -458,6 +458,7 @@ def _enhancer_model(name):
         # cannot report GPEN-512 timings under the UltraMax name.
         'UltraMax': (os.path.join('CodeFormer', 'codeformer.fp16.onnx'),
                      'CodeFormer fp16 with UltraMax lean host path'),
+        'VQFR v2': ('VQFRv2.onnx', 'mixed under TRT, checked per GPU'),
     }
     if name not in table:
         return None, f'{name} is not a single-file ONNX enhancer'
@@ -593,7 +594,7 @@ def build_catalogue(faces_per_frame=1.0):
             # global lock and serialise the whole pipeline behind one face.
             pooled_enh = (enh_name.startswith('Codeformer') or
                           enh_name in ('Restoreformer++', 'Restore Ultra',
-                                       'UltraMax',
+                                       'UltraMax', 'VQFR v2',
                                        'GPEN Realistic', 'GPEN 256 Pro'))
             # The low-VRAM tier deliberately disables pools. A stage must not
             # be benchmarked as pooled there when the real processor will use

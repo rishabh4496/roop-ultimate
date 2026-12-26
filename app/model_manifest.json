@@ -158,6 +158,42 @@
       "urls": [
         "https://github.com/ibaiGorordo/ONNX-NeuFlowV2-Optical-Flow/releases/download/0.1.0/neuflow_mixed.onnx"
       ]
+    },
+    {
+      "file": "VQFRv2.onnx",
+      "family": "vqfr",
+      "description": "VQFR v2 face restorer, community ONNX export (FP32); enhancer 'VQFR v2'; rights UNVERIFIED",
+      "size": 359622963,
+      "sha256": "30c3d854c8e5c8abaf9c83c00d2466b7c3f64865d7b3b8596f56714a717ffd6f",
+      "required": false,
+      "on_demand": true,
+      "license": "UNVERIFIED",
+      "input": {
+        "names": [
+          "x_lq",
+          "fidelity_ratio"
+        ],
+        "dtype": "float32",
+        "x_lq_shape": [
+          1,
+          3,
+          512,
+          512
+        ],
+        "fidelity_ratio_shape": []
+      },
+      "output": {
+        "names": [
+          "enc_feat",
+          "quant_logit",
+          "texture_dec",
+          "main_dec"
+        ],
+        "restored_image": "main_dec (named by Enhance_VQFR.py:33; not checked by a run)"
+      },
+      "urls": [
+        "https://huggingface.co/OwlMaster/AllFilesRope/resolve/d783e61585b3d83a85c91ca8a3b299e8ade94d72/VQFRv2.onnx"
+      ]
     }
   ]
 }

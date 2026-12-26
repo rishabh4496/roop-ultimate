@@ -55,6 +55,7 @@ CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
         "GPEN 256 Pro": ("gpen_bfr_256.onnx",), "GPEN Realistic": (_GPEN,), "GPEN": (_GPEN,), "GPEN 1024": ("gpen_bfr_1024.onnx",),
         "GPEN 2048": ("gpen_bfr_2048.onnx",), "GPEN Ultimate": (_GPEN,), "Restoreformer++": ("restoreformer_plus_plus.onnx",),
         "Restore Ultra": ("restoreformer_plus_plus.onnx",), "UltraMax": ("CodeFormer/codeformer.fp16.onnx",),
+        "VQFR v2": ("VQFRv2.onnx",),
     },
     "mask_engine": {
         "None": (), "DFL XSeg": (_XSEG,), "Face Parser (BiSeNet)": (_PARSER,),
@@ -77,6 +78,7 @@ UNCHECKED = {
     "selected_enhancer": {
         "Adaptive": "picks among the installed restorers, face by face",
         "KEEP (sidecar)": "runs as a separate program; without it faces are left unrestored",
+        "OSDFace (sidecar)": "runs as a separate program; without it faces are left unrestored",
         "Tile Diffusion Synthesizer": "loads its own network; not checked here",
     },
     "mask_engine": {"Segment Anything 2 (tracked)": "depends on the SAM 2 size and an extra package"},

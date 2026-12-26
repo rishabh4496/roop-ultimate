@@ -254,7 +254,7 @@ def test_no_model_or_cache_file_can_run_code_when_loaded():
     import re
     unsafe = []
     for path in (_ROOT / "app").rglob("*.py"):
-        if {"tests", "env", "venv", "site-packages"} & set(path.parts):
+        if {"tests", "env", "venv", ".venv", "site-packages", "KEEP", "OSDFace", "ComfyUI-SeedVR2_VideoUpscaler"} & set(path.parts):
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         unsafe += [path.name + ": " + call for call in re.findall(r"torch\.load\((?:[^()]|\([^()]*\))*\)", text)

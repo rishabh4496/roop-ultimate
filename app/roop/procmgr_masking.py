@@ -868,6 +868,9 @@ class MaskingMixin:
             return original_plate.copy() if original_plate is not None else target_img
 
         M_scale = M * scale_factor
+        if scale_factor != 1:
+            M_scale = M_scale.astype(np.float64, copy=True)
+            M_scale[:, 2] += 0.5 * (float(scale_factor) - 1.0)
         IM = cv2.invertAffineTransform(M_scale)
 
         # ── Output face scale (DFL's output_face_scale) ────────────────────
@@ -2150,7 +2153,7 @@ class MaskingMixin:
             s_top = s_bot = s_left = s_right = 1.0
         landmarks = face.landmark_2d_106
         if landmarks is not None:
-            mouth_points = landmarks[52:71].astype(np.int32)
+            mouth_points = landmarks[52:72].astype(np.int32)
             raw_min_x, raw_min_y = np.min(mouth_points, axis=0)
             raw_max_x, raw_max_y = np.max(mouth_points, axis=0)
             mouth_w = max(1, raw_max_x - raw_min_x)

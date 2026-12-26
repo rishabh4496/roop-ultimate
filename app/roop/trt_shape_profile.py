@@ -66,6 +66,7 @@ _SPATIAL_BANDS: Dict[str, Tuple[int, int, int]] = {
     "codeformer": (128, 256, 512),
     "codeformer_fp16": (128, 256, 512),
     "gpen_256": (128, 256, 512),
+    # Inert for the shipped static [1, 3, 256, 256] gpen_bfr_256.onnx export.
     "gpen_256_pro": (128, 256, 512),
     "gpen_realistic": (128, 256, 512),
     "gpen_512": (128, 256, 512),

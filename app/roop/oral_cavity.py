@@ -69,12 +69,20 @@ def _get_inner_mouth_landmarks(face):
     if pts106 is not None and pts106.shape[0] >= 106:
         return pts106[list(INNER_LIP_106)]
 
-    # Fallback to 68-point landmarks if present
-    lm68 = getattr(face, 'landmarks_68', None)
+    # Fallback to 68-point landmarks if present (prefer InsightFace's landmark_3d_68)
+    lm68 = getattr(face, 'landmark_3d_68', None)
+    if lm68 is None and isinstance(face, dict):
+        lm68 = face.get('landmark_3d_68')
+    if lm68 is None:
+        lm68 = getattr(face, 'landmarks_68', None)
     if lm68 is None and isinstance(face, dict):
         lm68 = face.get('landmarks_68')
     if lm68 is not None:
-        pts68 = np.asarray(lm68, dtype=np.float32).reshape(-1, 2)
+        pts68 = np.asarray(lm68, dtype=np.float32)
+        if pts68.ndim == 2 and pts68.shape[1] >= 2:
+            pts68 = pts68[:, :2]
+        else:
+            pts68 = pts68.reshape(-1, 2)
         if pts68.shape[0] >= 68:
             return pts68[60:68]  # inner lip contour in 68-point
 

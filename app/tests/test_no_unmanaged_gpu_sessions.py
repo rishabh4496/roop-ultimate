@@ -74,7 +74,7 @@ def _raw_sites() -> dict[str, int]:
     found: dict[str, int] = {}
     for path in APP.rglob("*.py"):
         relative = path.relative_to(APP)
-        if any(part in SKIP_DIRS for part in relative.parts[:-1]):
+        if any(part in SKIP_DIRS or part.startswith("sidecar_") for part in relative.parts[:-1]):   # add-ons run in their own Python
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         count = sum(
