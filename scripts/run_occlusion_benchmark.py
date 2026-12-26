@@ -429,8 +429,9 @@ def _render_one(args, stem: str, summary_row: dict[str, Any], manifest: dict[str
     entry = ProcessEntry(str(clip_path), 0, 0, float(source_info["fps"] or 30.0))
 
     plugin_map = core.get_processing_plugins(args.resolved_mask_engine, swap_model=args.swap_model)
-    if "restore_ultra" not in plugin_map:
-        raise RuntimeError(f"{args.enhancer} did not register its restore_ultra processor: {plugin_map}")
+    expected_enhancer_key = {"Restore Ultra": "restore_ultra", "GPEN 256": "gpen", "UltraMax": "ultramax"}.get(args.enhancer)
+    if expected_enhancer_key and expected_enhancer_key not in plugin_map:
+        raise RuntimeError(f"{args.enhancer} did not register its {expected_enhancer_key} processor: {plugin_map}")
     if pipeline_globals.selected_enhancer != args.enhancer:
         raise RuntimeError(f"selected enhancer drifted: {pipeline_globals.selected_enhancer!r}")
 
