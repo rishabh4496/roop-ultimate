@@ -15,6 +15,14 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId(HOST_TEST_IDS.viewport)).toBeVisible();
 
+  // Each new scope asks for permission 220 ms after the last change. A quick machine is asked once, a slow one after every step.
+  const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog }).last(); // the one before may still be fading out
+  let asked = 0;
+  await page.addLocatorHandler(consentDialog, async () => {
+    asked += 1;
+    await consentDialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  }, { noWaitAfter: true });
+
   // Add source image
   const sourceInput = page.getByLabel(NAMES.addSourceInputLabel);
   await sourceInput.setInputFiles({ name: 'source.png', mimeType: 'image/png', buffer: PNG_1X1 });
@@ -29,16 +37,19 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await pickBtn.click();
   await expect.poll(() => v3.posted('/api/target/use_face')).toBe(true);
 
-  // Preview consent dialog (TwoStepDialog renders role="alertdialog")
-  const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog });
-  await expect(consentDialog).toBeVisible();
-  await consentDialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
-  await expect(consentDialog).toBeHidden();
-  await expect.poll(() => v3.posted('/api/preview/authorize')).toBe(true);
+  // The picked face is previewed, and only with permission.
+  const timeline = page.getByRole('slider', { name: NAMES.timelineSlider });
+  const lastPost = (path: string) => v3.posts.findLastIndex((p) => p.path === path);
+  await expect(async () => {
+    await expect(timeline).toBeVisible();
+    expect(lastPost('/api/preview')).toBeGreaterThan(lastPost('/api/target/use_face'));
+  }).toPass({ timeout: 20_000 });
+  expect(asked).toBeGreaterThan(0);
+  expect(v3.posted('/api/preview/authorize')).toBe(true);
+  expect(v3.bodiesOf('/api/preview').at(-1)).toMatchObject({ preview_consent_id: 'e2e-v3-preview-consent' });
+  await page.removeLocatorHandler(consentDialog);
 
   // Scrub timeline via guaranteed role="slider" named "Timeline"
-  const timeline = page.getByRole('slider', { name: NAMES.timelineSlider });
-  await expect(timeline).toBeVisible();
   const beforeFrame = Number(await timeline.getAttribute('aria-valuenow'));
   await timeline.focus();
   await page.keyboard.press('ArrowRight');
@@ -71,6 +82,26 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await expect.poll(() => v3.posted('/api/resume')).toBe(true);
   await page.getByRole('button', { name: NAMES.stopRenderButton }).click();
   await expect.poll(() => v3.posted('/api/stop')).toBe(true);
+});
+
+test('a question that follows another at once can be answered', async ({ page, v3 }) => {
+  await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  const add = async (name: string) => {
+    const before = v3.posts.filter((p) => p.path === '/api/source/add').length;
+    await page.getByLabel(NAMES.addSourceInputLabel).setInputFiles({ name, mimeType: 'image/png', buffer: PNG_1X1 });
+    await expect.poll(() => v3.posts.filter((p) => p.path === '/api/source/add').length).toBe(before + 1);
+  };
+  await add('one.png');
+  const question = page.getByRole('alertdialog', { name: NAMES.twoStepDialog }).last();
+  await expect(question).toBeVisible();
+  // The cast changes under the open question, so the same question is asked again when this one is answered.
+  await add('two.png');
+  await page.waitForTimeout(600);
+  await question.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  await expect(question.getByTestId('two-step')).toHaveAttribute('data-state', 'armed');
+  await question.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  await expect(question).toBeHidden();
+  await expect.poll(() => v3.posted('/api/preview')).toBe(true);
 });
 
 test('roto canvas: add, drag, and keyboard-nudge a vertex', async ({ page }) => {
