@@ -26,20 +26,6 @@ import { UPSCALERS } from '../preview/upscalers';
 const isOn = (x) => x === true;
 const startsWith = (prefix) => (x) => String(x || '').startsWith(prefix);
 
-/** 1.0's three restoration tiers (FaceSwap.jsx RESTORATION_TIERS): one click sets the restorer and its mode. */
-export const RESTORATION_TIERS = [
-  { id: 'fast', label: 'Fast', note: '25–60 FPS', hint: 'GPEN-512 / GFPGAN: realtime scrubbing.', patch: { restoration_mode: 'fast', selected_enhancer: 'GPEN' } },
-  { id: 'balanced', label: 'Balanced', note: 'CodeFormer w 0.6', hint: 'CodeFormer at the optimal fidelity weight.', patch: { restoration_mode: 'balanced', selected_enhancer: 'Codeformer', codeformer_fidelity: 0.6 } },
-  { id: 'vfx', label: 'VFX Master', note: '2–6 FPS', hint: 'Tile Diffusion: offline rendering only.', patch: { restoration_mode: 'vfx', selected_enhancer: 'Tile Diffusion Synthesizer' } },
-];
-export function restorationTierOf(enhancer) {
-  const e = String(enhancer || '');
-  if (e === 'GPEN' || e === 'GFPGAN') return 'fast';
-  if (e.toLowerCase().startsWith('codeformer')) return 'balanced';
-  if (e === 'Tile Diffusion Synthesizer' || e === 'Tile Diffusion') return 'vfx';
-  return null;
-}
-
 const TILE_DIFFUSION = (e) => e === 'Tile Diffusion Synthesizer' || e === 'Tile Diffusion';
 const HAS_ENHANCER = (e) => !!e && e !== 'None';
 
@@ -82,22 +68,23 @@ export const FINE_TUNE = [
       { group: 'Hybrid matte', items: [
         ...['occluder_size', 'mask_erode_dilate', 'mask_gaussian_blur',
           'mask_fade_top', 'mask_fade_bottom', 'mask_fade_left', 'mask_fade_right']
-          .map((key) => ({ key, when: hybrid })),
-        ...plateRegions.map((region) => ({ key: `preserve_${region}`, when: hybrid })),
+          .map((key) => ({ key, when: hybrid, ...(key === 'mask_erode_dilate' ? { label: 'Hybrid matte contour adjustment' } : {}) })),
+        ...plateRegions.map((region) => ({ key: `preserve_${region}`, when: hybrid, ...(region === 'inner_mouth' ? { label: 'Keep target inner-mouth pixels' } : {}) })),
       ] },
       { custom: 'parser', keys: ['parser_regions', 'parser_region_grow'], when: (v) => startsWith('Face Parser')(v('mask_engine')) },
       { key: 'mask_clip_text', text: true, label: 'Objects to mask & restore', placeholder: 'cup,hands,hair', when: (v) => v('mask_engine') === 'Clip2Seg' },
       { key: 'sam2_model_size', options: (meta) => meta?.sam2_model_sizes || ['tiny', 'small', 'base_plus', 'large'], when: (v) => v('mask_engine') === 'Segment Anything 2 (tracked)' },
-      { key: 'restore_original_mouth', when: (v) => v('mask_engine') === 'RealityUX' },
+      { custom: 'mouth', keys: ['restore_original_mouth'], when: (v) => v('mask_engine') === 'RealityUX' && v('__video') },
+      { key: 'restore_original_mouth', label: 'Restore target mouth aperture', when: (v) => v('mask_engine') === 'RealityUX' && !v('__video') },
       { key: 'mouth_open_threshold', when: (v) => v('mask_engine') === 'RealityUX' && isOn(v('restore_original_mouth')) },
-      { key: 'enable_xseg_occlusion', when: (v) => isRealityUX(v) && !hybrid(v) },
-      { key: 'occlusion_erosion', when: (v) => isRealityUX(v) && !hybrid(v) && isOn(v('enable_xseg_occlusion')) },
+      { key: 'enable_xseg_occlusion', when: (v) => v('mask_engine') === 'RealityUX' && !hybrid(v) },
+      { key: 'occlusion_erosion', label: 'XSeg occlusion carve radius', when: (v) => v('mask_engine') === 'RealityUX' && !hybrid(v) && isOn(v('enable_xseg_occlusion')) },
       { key: 'glasses_frame_protect' },
       { key: 'show_mask_offsets' },
       { custom: 'padding', keys: ['mask_top', 'mask_bottom', 'mask_left', 'mask_right'] },
       { key: 'mask_edge_mode', options: [{ value: 'gaussian', label: 'Gaussian (default)' }, { value: 'distance', label: 'Distance (soft, constant width)' }] },
       { key: 'boundary_illumination_strength' },
-      { key: 'mask_erode_dilate_radius' },
+      { key: 'mask_erode_dilate_radius', label: 'Legacy face-mask contour adjustment', when: (v) => !hybrid(v) },
       { key: 'swap_model_mask_strength', label: "Swap model's own face mask" },
       { key: 'mask_guided_filter' },
       { group: 'Mouth mask', items: [
@@ -114,14 +101,13 @@ export const FINE_TUNE = [
     title: 'Restoration & colour',
     items: [
       { group: 'Color & camera match', items: ['stage4_lighting_strength', 'dynamic_detail_strength', 'stage4_acuity_strength', 'stage4_grain_strength']
-        .map((key) => ({ key, when: hybrid })) },
+        .map((key) => ({ key, when: hybrid, ...(key === 'stage4_grain_strength' ? { label: 'Hybrid camera grain match' } : {}) })) },
       ...Object.entries({ skin: 'Skin', eyebrows: 'Eyebrows', lips: 'Lips', hair: 'Hair' })
         .map(([region, group]) => ({
           group: `${group} grading`,
           items: gradeChannels.map((channel) => ({ key: `grade_${region}_${channel}`, when: hybrid })),
         })),
       { key: 'num_swap_steps' },
-      { custom: 'tiers', keys: ['restoration_mode', 'selected_enhancer', 'codeformer_fidelity'] },
       { key: 'restore_ultra_frequency_blend', when: (v) => v('selected_enhancer') === 'Restore Ultra' },
       { key: 'restore_ultra_detail_weight', when: (v) => v('selected_enhancer') === 'Restore Ultra' && v('restore_ultra_frequency_blend') !== false },
       { key: 'restore_ultra_inner_only', when: (v) => v('selected_enhancer') === 'Restore Ultra' && v('restore_ultra_frequency_blend') !== false },
@@ -143,7 +129,7 @@ export const FINE_TUNE = [
       { group: 'Texture & grain', items: [
         // The hybrid compositor zeroes it (procmgr_merger.apply_merger_post: grain = 0 if stage4) and uses
         // stage4_grain_strength instead, so it is shown on the legacy path only (Stage 6 audit).
-        { key: 'merger_grain_match', label: 'Grain match', when: (v) => !hybrid(v) },
+        { key: 'merger_grain_match', label: 'Legacy footage grain match', when: (v) => !hybrid(v) },
         { key: 'detail_transfer_strength' },
         { key: 'merger_match_sharpness' },
         { key: 'merger_sharpness_headroom', when: (v) => v('merger_match_sharpness') !== false },
@@ -243,7 +229,7 @@ export const FINE_TUNE = [
     items: [
       { key: 'pupil_gaze_retention' },
       { key: 'micro_expression_restore' },
-      { key: 'inner_mouth_preserve' },
+      { key: 'inner_mouth_preserve', label: 'Protect target teeth on wide-open mouths' },
       { key: 'identity_lock' },
       { key: 'identity_lock_margin', when: (v) => isOn(v('identity_lock')) },
       { key: 'identity_lock_hold', when: (v) => isOn(v('identity_lock')) },
@@ -277,7 +263,7 @@ export const LIPSYNC_ITEMS = [
     { value: 'keep_target_lips', label: 'Keep target lips (matches the original mouth motion)' },
     { value: 'redub_sync', label: 'Re-dub sync (moves mouth and jaw to the new audio)' },
   ] },
-  { key: 'oral_cavity_restore' },
+  { key: 'oral_cavity_restore', label: 'BiSeNet teeth and tongue repair' },
   { key: 'jaw_coarticulation_strength', when: (v) => v('lipsync_coarticulation_mode') === 'redub_sync' },
 ];
 
@@ -297,7 +283,7 @@ export const sectionKeys = (section) => section.items.flatMap(keysOf);
 export const FINE_TUNE_KEYS = Array.from(new Set([...FINE_TUNE.flatMap(sectionKeys), ...LIPSYNC_ITEMS.map((i) => i.key)]));
 
 /** Every label of a section (the Studio's control filter searches these). */
-const CUSTOM_LABELS = { parser: ['Parsed regions to swap', 'Edge growth'], padding: ['Mask padding'], tiers: ['Restoration tier'], temporal: ['Temporal mode'] };
+const CUSTOM_LABELS = { parser: ['Parsed regions to swap', 'Edge growth'], padding: ['Mask padding'], mouth: ['Mouth mode'], temporal: ['Temporal mode'] };
 const labelsOf = (item) => (item.items ? [item.group, ...item.items.flatMap(labelsOf)] : item.custom ? CUSTOM_LABELS[item.custom] || [] : [describe(item).label]);
 export const sectionLabels = (section) => section.items.flatMap(labelsOf);
 

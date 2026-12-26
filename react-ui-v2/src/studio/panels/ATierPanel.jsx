@@ -1,77 +1,29 @@
-// Stage 6: the A-tier engine panel. Four one-click quality presets on top, then the expert controls in
-// collapsible accordions, all rendered from engine/atier/controls.ts (one typed registry: the keys, ranges,
-// gates and presets). Each control writes one engine setting through the store's setSettings (POST
-// /api/settings, debounced, undoable) exactly as every other Studio control does; presets go through
-// engine/presets.js fitToMeta, so an enum value this engine does not offer is dropped, never written.
-import React, { useMemo, useRef, useState } from 'react';
-import { ChevronDown, Images, RotateCcw, ShieldCheck, ShieldAlert, Zap } from 'lucide-react';
+// The A-tier engine controls that do not have a canonical Studio home yet. The registry remains the
+// source of truth for every field; duplicated controls point to their one rendered home instead.
+import React, { useState } from 'react';
+import { ChevronDown, Zap } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
-import { fitToMeta, sameValue } from '../../engine/presets';
+import { sameValue } from '../../engine/presets';
 import {
-  ATIER_PRESETS, FIELDS, SECTIONS as ATIER_SECTIONS, driftOf, fieldOf, gateOpen, hysteresisErrors, patchFor, sliderValue, switchState, switchValue,
+  FIELDS, SECTIONS as ATIER_SECTIONS, gateOpen, hysteresisErrors, patchFor, sliderValue, switchState, switchValue,
 } from '../../engine/atier/controls';
-import { notify } from '../../ui/controls';
 import { Section, RSlider, RSelect, RSwitch, useFilterHits } from './ui';
-import { matchText } from './uiStore';
+import { matchText, useStudioUi } from './uiStore';
 import { valueOf } from './FineTune';
 
-export const ATIER_KEYS = Array.from(new Set(FIELDS.map((f) => f.key)));
+const UNIQUE_KEYS = new Set([
+  'detector_scale_pyramid', 'track_hold_distance', 'occlusion_grace_frames',
+  'prepass_landmark_filter', 'far_cheek_feather',
+]);
+export const ATIER_KEYS = FIELDS.filter((field) => UNIQUE_KEYS.has(field.key)).map((field) => field.key);
 export const ATIER_LABELS = [
-  'A-tier presets', 'Realtime Preview', 'A-Tier Cinema', 'Extreme Angle', 'Heavy Occlusion', 'Ultra Fast Batch',
-  ...ATIER_SECTIONS.map((s) => s.title), ...FIELDS.map((f) => f.label), 'Multi-angle source', 'DFM model', 'TensorRT precision',
+  'A-tier engine', 'Multi-scale detector rescue', 'Hold distance', 'Occlusion grace frames',
+  'Bidirectional pre-pass smoothing', 'Extreme-yaw safeguard', 'Acquire distance',
+  ...FIELDS.filter((field) => !UNIQUE_KEYS.has(field.key)).map((field) => field.label),
+  'Look', 'Pipeline', 'Fine-tune',
 ];
 
 const decimalsOf = (step) => { const s = String(step ?? ''); return s.includes('.') ? s.split('.')[1].length : 0; };
-
-// The preset the user last applied, so later edits read as "changed from it" and can be undone in one click.
-const PRESET_PREF = 'rop2.atier.preset';
-const readChosen = () => { try { return localStorage.getItem(PRESET_PREF) || ''; } catch { return ''; } };
-const writeChosen = (id) => { try { localStorage.setItem(PRESET_PREF, id); } catch { /* private mode: the choice lasts this session */ } };
-const labelOf = (key) => fieldOf(key)?.label || key.replace(/_/g, ' ');
-
-function PresetRow() {
-  const meta = useStudio((s) => s.meta);
-  const settings = useStudio((s) => s.settings);
-  const setSettings = useStudio((s) => s.setSettings);
-  const fitted = useMemo(() => ATIER_PRESETS.map((p) => ({ ...p, ...fitToMeta(p.patch, meta) })), [meta]);
-  const [chosen, setChosen] = useState(readChosen);
-  const current = fitted.find((p) => p.id === chosen);
-  const drift = current && settings ? driftOf(current.patch, (k) => valueOf(settings, k), sameValue) : [];
-  const apply = (p) => {
-    setSettings(p.patch);
-    setChosen(p.id);
-    writeChosen(p.id);
-    const skipped = p.dropped.map((d) => `${d.key} (${d.why})`);
-    notify(`${p.name} applied${skipped.length ? `; skipped ${skipped.join(', ')}` : ''}. Ctrl+Z undoes it.`);
-  };
-  return (
-    <>
-      <div className="st-presets at-presets" role="group" aria-label="A-tier presets" data-testid="atier-presets">
-        {fitted.map((p) => {
-          const active = !!settings && Object.keys(p.patch).length > 0 && driftOf(p.patch, (k) => valueOf(settings, k), sameValue).length === 0;
-          const dirty = p.id === chosen && drift.length > 0;
-          return (
-            <button key={p.id} type="button" className="st-preset" aria-pressed={active} title={p.hint}
-              onClick={() => apply(p)} data-testid={`atier-preset-${p.id}`} data-dirty={dirty ? 'true' : undefined}>
-              <b>{p.name}{p.recommended ? <em className="at-default">default</em> : null}{dirty ? <em className="at-dirty">modified</em> : null}</b>
-              <span>{p.hint}</span>
-            </button>
-          );
-        })}
-      </div>
-      {current && drift.length > 0 && (
-        <div className="st-note st-note-warn mt-2 flex items-center gap-2" role="status" data-testid="atier-preset-dirty">
-          <span className="min-w-0 flex-1" title={drift.map(labelOf).join(', ')}>
-            {drift.length} setting{drift.length === 1 ? '' : 's'} changed from {current.name}: {drift.slice(0, 3).map(labelOf).join(', ')}{drift.length > 3 ? '…' : ''}
-          </span>
-          <button type="button" className="btn btn-sm" onClick={() => apply(current)} data-testid="atier-preset-reset">
-            <RotateCcw size={12} aria-hidden="true" /> Reset to preset
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
 
 /** One registry field bound to its setting. */
 function FieldControl({ field }) {
@@ -100,8 +52,6 @@ function FieldControl({ field }) {
     format={format} onChange={(v) => write(sliderValue(field, v))} changed={changed} onReset={reset} defaultText={def === undefined ? undefined : format(def)} />;
 }
 
-// ── Custom rows ──────────────────────────────────────────────────────────────
-
 /** Similarity readout of the two identity distances, and the hysteresis state. */
 function HysteresisNote() {
   const settings = useStudio((s) => s.settings) || {};
@@ -116,73 +66,64 @@ function HysteresisNote() {
   );
 }
 
-/** The cast's multi-angle uploader (POST /api/source/add-folder): several photos of ONE person -> one pose-binned source. */
-function MultiAngleSource() {
-  const input = useRef(null);
-  const busy = useStudio((s) => s.busy === 'sources');
-  return (
-    <div className="st-ctl" data-testid="atier-multi-angle">
-      <span className="field-label">Multi-angle source</span>
-      <input ref={input} type="file" accept="image/*" multiple hidden aria-label="Multi-angle source photos"
-        onChange={(e) => { useStudio.getState().addSourceSet(Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'))); e.target.value = ''; }} />
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => input.current?.click()}>
-        <Images size={13} aria-hidden="true" /> {busy ? 'Building…' : 'Add angles of one person'}
-      </button>
-      <div className="field-hint">Front, three-quarter and profile photos become ONE cast face with a yaw/pitch bank; map it to a person in People.</div>
-    </div>
-  );
-}
-
-/** `dfm:<name>` swappers from /api/meta (models/dfm/*.dfm). Choosing one sets swap_model; none installed = a note, no control. */
-function DfmSelector() {
-  const models = useStudio((s) => s.meta?.swap_models) || [];
-  const current = useStudio((s) => s.settings?.swap_model);
-  const fallback = useStudio((s) => s.settingsDefaults?.swap_model) || 'realswap';
-  const setSettings = useStudio((s) => s.setSettings);
-  const dfm = models.filter((m) => String(m).startsWith('dfm:'));
-  if (!dfm.length) {
-    return <p className="st-note" data-testid="atier-dfm-none">DFM models: none installed. Import a <code>.dfm</code> file on the Models screen; no restart is needed.</p>;
-  }
-  const isDfm = String(current || '').startsWith('dfm:');
-  const options = [{ value: '', label: `Off (use ${isDfm ? fallback : current || fallback})` }, ...dfm.map((m) => ({ value: m, label: m.slice(4) }))];
-  return <RSelect label="DFM model" value={isDfm ? current : ''} options={options}
-    onChange={(v) => setSettings({ swap_model: v || fallback })} info="A DeepFaceLive model replaces the swapper; it goes through the same tracking, matte, colour and restorers." />;
-}
-
-/** TensorRT precision as the engine reports it: read-only (changing it rebuilds engines on the next launch, in Settings). */
-function TrtIndicator() {
-  const meta = useStudio((s) => s.meta) || {};
-  const precision = useStudio((s) => s.settings?.trt_precision) || 'mixed';
-  const active = !!meta.tensorrt_active;
-  const safe = !active || precision === 'mixed' || precision === 'fp32';
-  const Icon = safe ? ShieldCheck : ShieldAlert;
-  const text = !active
-    ? `TensorRT not active (${meta.active_provider || meta.admitted_provider || 'CUDA / ORT'}${meta.degradation_reason ? `: ${meta.degradation_reason}` : ''}). Precision does not apply.`
-    : precision === 'mixed'
-      ? 'TensorRT mixed precision with FP32 safety islands (normalisation ops, XSeg, landmarks and GPEN 256 locked to FP32; PRECISION_POLICY.md).'
-      : precision === 'fp32' ? 'TensorRT FP32 throughout.' : `TensorRT ${precision}: no FP32 islands. The unguarded FP16 swapper measured 12.8/255 error (Stage 3).`;
-  return (
-    <div className={`at-trt ${safe ? 'ok' : 'warn'}`} role="status" data-testid="atier-trt">
-      <Icon size={13} aria-hidden="true" /> <span>{text}</span>
-    </div>
-  );
-}
-
-const CUSTOM = {
-  detection: [MultiAngleSource, HysteresisNote],
-  geometry: [DfmSelector, TrtIndicator],
+const HOMES = {
+  pipeline: { section: 'pipeline', testId: 'pipeline', label: 'Pipeline' },
+  look: { section: 'look', testId: 'look', label: 'Look' },
+  detection: { section: 'detection', testId: 'ft-detection', label: 'Fine-tune · Detection' },
+  temporal: { section: 'temporal', testId: 'ft-temporal', label: 'Fine-tune · Temporal' },
+  masking: { section: 'masking', testId: 'ft-masking', label: 'Fine-tune · Masking' },
+  restoration: { section: 'restoration', testId: 'ft-restoration', label: 'Fine-tune · Restoration & colour' },
+  face: { section: 'face', testId: 'ft-face', label: 'Fine-tune · Eyes, mouth & expression' },
+  pose: { section: 'pose', testId: 'ft-pose', label: 'Fine-tune · Pose, angle & system' },
 };
+const HOME_BY_KEY = { blend_ratio: 'look', max_face_distance: 'look', stage4_color_mode: 'pipeline' };
+const HOME_BY_REGISTRY_SECTION = {
+  detection: 'detection', temporal: 'temporal', geometry: 'pose', masking: 'masking', color: 'restoration', expression: 'face',
+};
+const homeOf = (field) => HOMES[HOME_BY_KEY[field.key] || HOME_BY_REGISTRY_SECTION[field.section] || 'restoration'];
+
+function SectionJump({ home, count }) {
+  const setOpen = useStudioUi((s) => s.setOpen);
+  return (
+    <button type="button" className="chip !h-6" onClick={() => {
+      setOpen(home.section, true);
+      requestAnimationFrame(() => document.querySelector(`[data-testid="${home.testId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+    }} title={`Open the canonical ${home.label} controls`}>
+      {home.label}{count > 1 ? ` · ${count}` : ''}
+    </button>
+  );
+}
+
+function CanonicalHomes({ fields }) {
+  const grouped = new Map();
+  fields.forEach((field) => {
+    const home = homeOf(field);
+    grouped.set(home.section, { home, count: (grouped.get(home.section)?.count || 0) + 1 });
+  });
+  return (
+    <div className="st-note flex flex-wrap items-center gap-1.5" data-testid="atier-canonical-homes">
+      Duplicate controls live in <span className="sr-only">the canonical panels</span>
+      {[...grouped.values()].map(({ home, count }) => <SectionJump key={home.section} home={home} count={count} />)}
+    </div>
+  );
+}
 
 function Accordion({ section, v }) {
   const [open, setOpen] = useState(false);
   const hits = useFilterHits();
-  const fields = FIELDS.filter((f) => f.section === section.id && gateOpen(f.gate, v));
-  const hidden = FIELDS.filter((f) => f.section === section.id).length - fields.length;
-  const labels = [section.title, ...fields.map((f) => f.label)];
+  const inSection = FIELDS.filter((field) => field.section === section.id);
+  const fields = inSection.filter((field) => UNIQUE_KEYS.has(field.key) && gateOpen(field.gate, v));
+  const duplicates = inSection.filter((field) => !UNIQUE_KEYS.has(field.key) && gateOpen(field.gate, v));
+  const hidden = inSection.filter((field) => UNIQUE_KEYS.has(field.key)).length - fields.length;
+  const homes = [...new Map(duplicates.map((field) => {
+    const home = homeOf(field);
+    return [home.section, home.label];
+  })).values()];
+  const labels = [section.title, ...inSection.map((field) => field.label), ...homes];
   const filtered = !!hits && !hits.titleMatch;
-  if (filtered && !labels.some((l) => matchText(hits.query, l))) return null;
+  if (filtered && !labels.some((label) => matchText(hits.query, label))) return null;
   const shown = open || !!hits;
-  const custom = CUSTOM[section.id] || [];
+  const custom = section.id === 'detection' ? [HysteresisNote] : [];
   return (
     <div className="ft-group" data-open={shown ? 'true' : 'false'} data-testid={`atier-acc-${section.id}`}>
       <button type="button" className="st-subhead" aria-expanded={shown} title={section.hint} onClick={() => setOpen((o) => !o)}>
@@ -190,9 +131,10 @@ function Accordion({ section, v }) {
       </button>
       {shown && (
         <div className="ft-group-body space-y-2.5">
-          {fields.map((f) => <FieldControl key={f.key} field={f} />)}
-          {custom.map((C, i) => <C key={i} />)}
-          {hidden > 0 && <p className="st-note">{hidden} control{hidden === 1 ? ' is' : 's are'} hidden: the current pipeline does not read {hidden === 1 ? 'it' : 'them'}.</p>}
+          {fields.map((field) => <FieldControl key={field.key} field={field} />)}
+          {custom.map((Component) => <Component key="hysteresis" />)}
+          {duplicates.length > 0 && <CanonicalHomes fields={duplicates} />}
+          {hidden > 0 && <p className="st-note">{hidden} A-tier-only control{hidden === 1 ? ' is' : 's are'} hidden because the current pipeline does not read them.</p>}
         </div>
       )}
     </div>
@@ -205,9 +147,8 @@ export default function ATierPanel() {
   return (
     <Section id="atier" title="A-tier engine" keys={ATIER_KEYS} data-testid="atier-panel"
       actions={<Zap size={13} className="text-[var(--fg-dim)]" aria-hidden="true" />}>
-      <PresetRow />
       <div className="mt-3 space-y-1">
-        {ATIER_SECTIONS.map((s) => <Accordion key={s.id} section={s} v={v} />)}
+        {ATIER_SECTIONS.map((section) => <Accordion key={section.id} section={section} v={v} />)}
       </div>
     </Section>
   );

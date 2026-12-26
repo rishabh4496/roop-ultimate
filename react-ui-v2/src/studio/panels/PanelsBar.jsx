@@ -7,6 +7,17 @@ import { DiffDialog, PresetsDrawer, SetupsDrawer } from './Presets';
 import { stepSettings } from './keys';
 import { notify } from '../../ui/controls';
 
+const PRESET_PREF = 'rop2.atier.preset';
+const readChosenPreset = () => {
+  try {
+    const id = localStorage.getItem(PRESET_PREF) || '';
+    return ({ realtime: 'fast', cinema: 'cinematic', extreme: 'occlusion' })[id] || id;
+  } catch { return ''; }
+};
+const writeChosenPreset = (id) => {
+  try { if (id) localStorage.setItem(PRESET_PREF, id); else localStorage.removeItem(PRESET_PREF); } catch { /* storage unavailable */ }
+};
+
 /**
  * The toolbar above the Studio's right column (sticky): filter the controls, fold or open every
  * section, undo / redo the setup, keep two setups to flip between (A / B), and quality presets.
@@ -21,6 +32,7 @@ export default function PanelsBar() {
   const active = useStudio((s) => s.activeSlot);
   const [drawer, setDrawer] = useState(null);     // null | 'presets' | 'setups'
   const [pending, setPending] = useState(null);   // a DiffDialog spec
+  const [chosenPreset, setChosenPreset] = useState(readChosenPreset);
 
   const matches = useMemo(() => FILTERABLE_IDS.filter((id) => sectionHits(query, id)?.any).length, [query]);
   const undoTip = past.length ? `Undo ${describeStep(past[past.length - 1], 'from')} (Ctrl+Z)` : 'Nothing to undo';
@@ -28,6 +40,8 @@ export default function PanelsBar() {
 
   const apply = (spec) => {
     useStudio.getState().setSettings(spec.patch);
+    setChosenPreset(spec.presetId || '');
+    writeChosenPreset(spec.presetId || '');
     setPending(null);
     notify(`${spec.title} applied. Ctrl+Z undoes it`, 'info');
   };
@@ -57,7 +71,7 @@ export default function PanelsBar() {
         </button>
       </div>
       {query && <div className="st-bar-status" role="status">{matches ? `${matches} section${matches === 1 ? '' : 's'} match` : `Nothing matches “${query}”`}</div>}
-      {drawer === 'presets' && <PresetsDrawer onRequest={setPending} />}
+      {drawer === 'presets' && <PresetsDrawer onRequest={setPending} chosenPreset={chosenPreset} />}
       {drawer === 'setups' && <SetupsDrawer />}
       {pending && <DiffDialog spec={pending} onApply={apply} onCancel={() => setPending(null)} />}
     </div>
