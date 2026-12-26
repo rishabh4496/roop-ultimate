@@ -420,6 +420,12 @@ def _render_one(args, stem: str, summary_row: dict[str, Any], manifest: dict[str
     pipeline_globals.CFG.auto_bypass_restorer_native_swap = False
     pipeline_globals.auto_bypass_restorer_native_swap = False
     selection = {"selection_mode": "multi_person", "person_ids": list(groups)}
+    processing_request = {
+        "source_index": min(groups),
+        "source_index_mapping": list(groups),
+        "selection_mode": "multi_person",
+        "person_ids": list(groups),
+    }
     entry = ProcessEntry(str(clip_path), 0, 0, float(source_info["fps"] or 30.0))
 
     plugin_map = core.get_processing_plugins(args.resolved_mask_engine, swap_model=args.swap_model)
@@ -473,6 +479,7 @@ def _render_one(args, stem: str, summary_row: dict[str, Any], manifest: dict[str
                     stabilize_hf_texture_weight=float(getattr(pipeline_globals.CFG, "stabilize_hf_texture_weight", 0.15)),
                     input_facesets=ordered_facesets,
                     selection_state=selection,
+                    processing_request=processing_request,
                 )
     except BaseException as exc:
         error = f"{type(exc).__name__}: {exc}"
