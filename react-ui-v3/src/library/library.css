@@ -1,0 +1,21 @@
+@layer components {
+  .gallery { flex: none; width: 264px; border-right: 1px solid var(--line); }
+  .gallery-faces { --cols: 40px minmax(0, 1fr) 24px; margin: 0; padding: 0; list-style: none; }
+  .gallery-faces .roll-row { height: 56px; }
+  .facesets { --cols: 24px 40px minmax(140px, 1fr) 72px 88px 96px 84px; }
+
+  .portfolio { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
+  .portfolio th { padding: 0 0 2px; color: var(--text-3); font-weight: 400; font-size: 12px; line-height: 16px; vertical-align: bottom; }
+  .portfolio :is(thead th:first-child, tbody th) { width: 40px; }
+  .portfolio tbody th { padding: 0 4px 0 0; text-align: start; vertical-align: middle; }
+  .portfolio tbody td { position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; border-radius: 3px; background: var(--well); }
+  .portfolio img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+  .portfolio td > .figures { position: absolute; right: 2px; bottom: 2px; padding: 0 3px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 88%, transparent); }
+  .portfolio td > .figures:has(.sr-only) { background: none; }
+
+  @media (max-width: 1100px) { .gallery { width: auto; max-height: 45%; border-right: 0; border-bottom: 1px solid var(--line); } }
+  @container (max-width: 700px) {
+    .facesets { --cols: 24px 40px minmax(0, 1fr) 84px; }
+    .facesets .wide { display: none; }
+  }
+}

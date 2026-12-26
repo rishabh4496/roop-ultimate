@@ -1,5 +1,5 @@
 /* The frame around every page: header, page bar, notices, gates. */
-.frame-shell { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; height: 100dvh; min-width: 0; }
+.frame-shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto; height: 100dvh; min-width: 0; }
 .head { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .head-name { display: flex; align-items: center; gap: 8px; color: var(--text); font: 600 13px/20px var(--font-panel); font-stretch: 112%; white-space: nowrap; text-decoration: none; }
 .head-name svg { flex: none; }
@@ -91,4 +91,12 @@ nav > .pages { height: 100%; }
 @media (max-width: 900px) {
   .pages a > span:not(.witness, .count), .head-find > :not(svg) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pages a { padding-inline: 10px; }
+}
+/* A phone: ten icons share the bar, and Terminal is its icon. */
+@media (max-width: 480px) {
+  .barrel-bar { grid-template-columns: minmax(0, 1fr) 40px; }
+  .pages li { flex: 1; min-width: 24px; }
+  .pages a { flex: 1; justify-content: center; gap: 2px; padding-inline: 0; }
+  .barrel-bar .bar-side { padding: 5px 0 0; }
+  .barrel-bar .bar-side .push { width: 40px; padding: 0; gap: 0; font-size: 0; }
 }
