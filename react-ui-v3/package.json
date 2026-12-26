@@ -40,7 +40,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@babel/core": "^8.1.9",
+    "@babel/core": "^7.29.21",
     "@playwright/test": "^1.66.1",
     "@rolldown/plugin-babel": "^0.3.2",
     "@tailwindcss/postcss": "^4.3.5",

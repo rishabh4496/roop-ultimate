@@ -442,6 +442,8 @@ function checkTauriCsp(tauriConfPath, errors) {
       const token = src.trim();
       if (!token) continue;
       if (SAFE_CSP_KEYWORDS.has(token.toLowerCase())) continue;
+      // Tauri's in-process command channel. It never leaves the window.
+      if (name === 'connect-src' && (token === 'ipc:' || token === 'http://ipc.localhost')) continue;
       if (/^'nonce-[^']+'$|^'sha(?:256|384|512)-[^']+'$/i.test(token)) continue;
       if (token === '*' || /^https?:$|^wss?:$/i.test(token)) {
         errors.push(`[tauri-csp] Directive "${name}" allows wildcard/unrestricted scheme "${token}"`);
