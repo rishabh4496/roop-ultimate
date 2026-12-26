@@ -29,6 +29,7 @@ export class ViewportController {
   }
 
   get wipeRatio(): number { return transientStore.getState().wipeRatio; }
+  get scalePercent(): number { return this.fitScale() * this.transform.zoom * 100; }
 
   setFrameSize(width: number, height: number): void {
     this.frameWidth = Math.max(1, width);
@@ -44,10 +45,14 @@ export class ViewportController {
 
   fit(): void { setTransient({ zoom: 1, pan: { x: 0, y: 0 } }); }
 
-  oneToOne(): void {
-    const fit = this.fitScale();
-    setTransient({ zoom: clamp(1 / fit, 0.1, 8), pan: { x: 0, y: 0 } });
+  fill(): void { setTransient({ zoom: clamp(Math.max(this.viewWidth / this.frameWidth, this.viewHeight / this.frameHeight) / this.fitScale(), 0.1, 8), pan: { x: 0, y: 0 } }); }
+
+  setScale(percent: number): void {
+    const zoom = clamp((percent / 100) / this.fitScale(), 0.1, 8);
+    setTransient({ zoom, pan: { x: 0, y: 0 } });
   }
+
+  oneToOne(): void { this.setScale(100); }
 
   zoomAt(screen: Point, factor: number): void {
     const before = this.transform;

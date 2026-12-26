@@ -26,3 +26,6 @@
   .lv-picture { min-height: 180px; max-height: 50vh; }
   .lv-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.lv-source-select { display: flex; min-width: 0; align-items: end; gap: 8px; }
+.lv-source-select > :first-child { min-width: 0; flex: 1; }
+.lv-charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); margin-top: 12px; }

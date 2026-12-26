@@ -1,15 +1,22 @@
 import type { Point, Rect, ViewTransform } from './ViewportController';
 
 export type CanvasViewMode = 'single' | 'compare' | 'quad';
+export type CompareStyle = 'wipe' | 'blend' | 'diff';
+export type ViewBackdrop = 'void' | 'black' | 'grey' | 'checker';
 export interface PresenterOptions extends ViewTransform {
   mode: CanvasViewMode;
   wipeRatio: number;
+  compareStyle?: CompareStyle;
+  blendPct?: number;
+  wipeOrientation?: 'vertical' | 'horizontal';
+  backdrop?: ViewBackdrop;
+  singleSlot?: 0 | 1;
 }
 
 type Backend = 'webgpu' | 'webgl2' | '2d';
 
 const vertexWGSL = `
-struct Params { viewportImage: vec4f, transform: vec4f, mode: vec4u };
+struct Params { viewportImage: vec4f, transform: vec4f, mode: vec4u, extra: vec4f };
 @group(0) @binding(0) var tex0: texture_2d<f32>;
 @group(0) @binding(1) var tex1: texture_2d<f32>;
 @group(0) @binding(2) var tex2: texture_2d<f32>;
@@ -25,6 +32,15 @@ fn sampleImage(which: u32, uv: vec2f) -> vec4f {
   if (which == 1u) { return textureSample(tex1, smp, uv); }
   if (which == 2u) { return textureSample(tex2, smp, uv); }
   return textureSample(tex3, smp, uv);
+}
+fn background(pos: vec2f) -> vec4f {
+  if (p.mode.z == 1u) { return vec4f(0, 0, 0, 1); }
+  if (p.mode.z == 2u) { return vec4f(0.24, 0.24, 0.25, 1); }
+  if (p.mode.z == 3u) {
+    let cell = (u32(pos.x / 16) + u32(pos.y / 16)) % 2u;
+    return select(vec4f(0.10, 0.10, 0.11, 1), vec4f(0.18, 0.18, 0.19, 1), cell == 1u);
+  }
+  return vec4f(0.039, 0.039, 0.043, 1);
 }
 @fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let view = p.viewportImage.xy;
@@ -45,9 +61,20 @@ fn sampleImage(which: u32, uv: vec2f) -> vec4f {
   let scale = min(cellSize.x / image.x, cellSize.y / image.y) * zoom;
   let centre = origin + cellSize * 0.5 + pan;
   let local = (pos.xy - centre + image * scale * 0.5) / (image * scale);
-  if (any(local < vec2f(0, 0)) || any(local > vec2f(1, 1))) { return vec4f(0.039, 0.039, 0.043, 1); }
-  if (p.mode.x == 1u) { which = select(1u, 0u, pos.x < view.x * p.transform.y); }
-  if ((p.mode.y & (1u << which)) == 0u) { return vec4f(0.039, 0.039, 0.043, 1); }
+  if (any(local < vec2f(0, 0)) || any(local > vec2f(1, 1))) { return background(pos.xy); }
+  if (p.mode.x == 1u && p.mode.w == 0u) {
+    let coordinate = select(pos.x / view.x, pos.y / view.y, p.extra.y > 0.5);
+    which = select(1u, 0u, coordinate < p.transform.y);
+  }
+  if ((p.mode.y & (1u << which)) == 0u) { return background(pos.xy); }
+  if (p.mode.x == 1u && p.mode.w == 1u && (p.mode.y & 3u) == 3u) {
+    return mix(sampleImage(0u, local), sampleImage(1u, local), p.extra.x);
+  }
+  if (p.mode.x == 1u && p.mode.w == 2u && (p.mode.y & 3u) == 3u) {
+    let difference = abs(sampleImage(0u, local).rgb - sampleImage(1u, local).rgb);
+    return vec4f(clamp(difference * 4.0, vec3f(0), vec3f(1)), 1);
+  }
+  if (p.mode.x == 0u && p.extra.z > 0.5) { which = 1u; }
   return sampleImage(which, local);
 }
 `;
@@ -70,6 +97,11 @@ uniform vec2 u_image;
 uniform vec2 u_pan;
 uniform float u_zoom;
 uniform float u_wipe;
+uniform float u_blend;
+uniform int u_orient;
+uniform int u_style;
+uniform int u_backdrop;
+uniform int u_slot;
 uniform int u_mode;
 uniform int u_mask;
 void main() {
@@ -85,9 +117,14 @@ void main() {
   }
   float scale = min(cell.x / u_image.x, cell.y / u_image.y) * u_zoom;
   vec2 uv = (pos - (origin + cell * 0.5 + u_pan) + u_image * scale * 0.5) / (u_image * scale);
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { outColor = vec4(0.039,0.039,0.043,1.0); return; }
-  if (u_mode == 1) which = pos.x < u_view.x * u_wipe ? 0 : 1;
-  if ((u_mask & (1 << which)) == 0) { outColor = vec4(0.039,0.039,0.043,1.0); return; }
+  vec4 bg = u_backdrop == 1 ? vec4(0,0,0,1) : u_backdrop == 2 ? vec4(0.24,0.24,0.25,1) : vec4(0.039,0.039,0.043,1);
+  if (u_backdrop == 3) { float c = mod(floor(pos.x/16.0)+floor(pos.y/16.0),2.0); bg = mix(vec4(0.10,0.10,0.11,1),vec4(0.18,0.18,0.19,1),c); }
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { outColor = bg; return; }
+  if (u_mode == 1 && u_style == 0) which = (u_orient == 0 ? pos.x / u_view.x : pos.y / u_view.y) < u_wipe ? 0 : 1;
+  if ((u_mask & (1 << which)) == 0) { outColor = bg; return; }
+  if (u_mode == 1 && u_style == 1 && (u_mask & 3) == 3) { outColor = mix(texture(u_tex[0], vec2(uv.x, 1.0-uv.y)), texture(u_tex[1], vec2(uv.x,1.0-uv.y)), u_blend); return; }
+  if (u_mode == 1 && u_style == 2 && (u_mask & 3) == 3) { vec3 d = abs(texture(u_tex[0], vec2(uv.x,1.0-uv.y)).rgb - texture(u_tex[1], vec2(uv.x,1.0-uv.y)).rgb); outColor = vec4(clamp(d*4.0,0.0,1.0),1.0); return; }
+  if (u_mode == 0) which = u_slot;
   outColor = texture(u_tex[which], vec2(uv.x, 1.0 - uv.y));
 }`;
 
@@ -181,6 +218,15 @@ export class GpuFramePresenter {
     return { width: sample.width, height: sample.height, data: pixels.data };
   }
 
+  async captureSourcePixels(slot: number): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
+    const source = this.sources[slot] ?? this.sources[0];
+    if (!source) throw new Error('The requested frame is unavailable');
+    const context = source.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Pixel sampling is unavailable');
+    const pixels = context.getImageData(0, 0, source.width, source.height);
+    return { width: source.width, height: source.height, data: pixels.data };
+  }
+
   dispose(): void {
     this.disposed = true;
     this.resizeObserver.disconnect();
@@ -208,7 +254,7 @@ export class GpuFramePresenter {
           fragment: { module: device.createShaderModule({ code: vertexWGSL }), entryPoint: 'fs', targets: [{ format }] },
           primitive: { topology: 'triangle-list' },
         });
-        this.gpuUniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        this.gpuUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         this.backend = 'webgpu';
         void device.lost.then(() => { if (this.device === device) void this.advanceBackend(1); });
         this.resize();
@@ -319,7 +365,7 @@ export class GpuFramePresenter {
     const fallback = this.gpuTextures[0].createView();
     while (views.length < 4) views.push(fallback);
     const dims = this.dimensions();
-    const data = new ArrayBuffer(48);
+    const data = new ArrayBuffer(64);
     const floats = new Float32Array(data);
     floats.set([this.canvas.width, this.canvas.height, dims.width, dims.height], 0);
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -327,6 +373,10 @@ export class GpuFramePresenter {
     const modeWords = new Uint32Array(data, 32, 4);
     modeWords[0] = this.options.mode === 'compare' ? 1 : this.options.mode === 'quad' ? 2 : 0;
     modeWords[1] = this.slotMask();
+    modeWords[2] = ({ void: 0, black: 1, grey: 2, checker: 3 } as const)[this.options.backdrop ?? 'void'];
+    modeWords[3] = ({ wipe: 0, blend: 1, diff: 2 } as const)[this.options.compareStyle ?? 'wipe'];
+    floats.set([(this.options.blendPct ?? 50) / 100, this.options.wipeOrientation === 'horizontal' ? 1 : 0], 12);
+    floats[14] = this.options.singleSlot === 1 ? 1 : 0;
     device.queue.writeBuffer(uniform, 0, data);
     const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
       { binding: 0, resource: views[0] }, { binding: 1, resource: views[1] },
@@ -369,6 +419,11 @@ export class GpuFramePresenter {
     gl.uniform2f(gl.getUniformLocation(program, 'u_pan'), this.options.pan.x * Math.min(window.devicePixelRatio || 1, 2), this.options.pan.y * Math.min(window.devicePixelRatio || 1, 2));
     gl.uniform1f(gl.getUniformLocation(program, 'u_zoom'), this.options.zoom);
     gl.uniform1f(gl.getUniformLocation(program, 'u_wipe'), this.options.wipeRatio);
+    gl.uniform1f(gl.getUniformLocation(program, 'u_blend'), (this.options.blendPct ?? 50) / 100);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_orient'), this.options.wipeOrientation === 'horizontal' ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_style'), ({ wipe: 0, blend: 1, diff: 2 } as const)[this.options.compareStyle ?? 'wipe']);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_backdrop'), ({ void: 0, black: 1, grey: 2, checker: 3 } as const)[this.options.backdrop ?? 'void']);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_slot'), this.options.singleSlot ?? 0);
     gl.uniform1i(gl.getUniformLocation(program, 'u_mode'), this.options.mode === 'compare' ? 1 : this.options.mode === 'quad' ? 2 : 0);
     gl.uniform1i(gl.getUniformLocation(program, 'u_mask'), this.slotMask());
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -384,6 +439,13 @@ export class GpuFramePresenter {
     const pan: Point = { x: this.options.pan.x * ratio, y: this.options.pan.y * ratio };
     const well = getComputedStyle(this.host).getPropertyValue('--well');
     if (well) context.fillStyle = well;
+    if (this.options.backdrop === 'black') context.fillStyle = '#000';
+    if (this.options.backdrop === 'grey') context.fillStyle = '#3d3d40';
+    if (this.options.backdrop === 'checker') {
+      context.fillStyle = '#1b1b1d'; context.fillRect(0, 0, width, height);
+      context.fillStyle = '#303033';
+      for (let y = 0; y < height; y += 32) for (let x = (y / 32 % 2) * 16; x < width; x += 32) context.fillRect(x, y, 16, 16);
+    }
     context.fillRect(0, 0, width, height);
     const imageRect = (slotWidth: number, slotHeight: number, cx: number, cy: number): Rect => {
       const scale = Math.min(slotWidth / dims.width, slotHeight / dims.height) * this.options.zoom;
@@ -399,21 +461,30 @@ export class GpuFramePresenter {
       return;
     }
     const rect = imageRect(width, height, width / 2, height / 2);
-    const first = this.sources[0];
+    const first = this.sources[this.options.singleSlot ?? 0] ?? this.sources[0];
     if (first) context.drawImage(first, rect.left, rect.top, rect.width, rect.height);
     if (this.options.mode === 'compare' && this.sources[1]) {
       const split = width * this.options.wipeRatio;
       context.save();
       context.beginPath();
-      context.rect(split, Math.max(0, rect.top), Math.max(0, width - split), height);
+      if (this.options.compareStyle === 'wipe' || !this.options.compareStyle) context.rect(this.options.wipeOrientation === 'horizontal' ? 0 : split, this.options.wipeOrientation === 'horizontal' ? height * this.options.wipeRatio : 0, this.options.wipeOrientation === 'horizontal' ? width : Math.max(0, width - split), this.options.wipeOrientation === 'horizontal' ? Math.max(0, height * (1 - this.options.wipeRatio)) : height);
+      else context.rect(0, 0, width, height);
       context.clip();
-      context.drawImage(this.sources[1], rect.left, rect.top, rect.width, rect.height);
+      if (this.options.compareStyle === 'blend') {
+        context.globalAlpha = Math.max(0, Math.min(100, this.options.blendPct ?? 50)) / 100;
+        context.drawImage(this.sources[1], rect.left, rect.top, rect.width, rect.height);
+        context.globalAlpha = 1;
+      } else if (this.options.compareStyle === 'diff') {
+        context.globalCompositeOperation = 'difference';
+        context.drawImage(this.sources[1], rect.left, rect.top, rect.width, rect.height);
+        context.globalCompositeOperation = 'source-over';
+      } else context.drawImage(this.sources[1], rect.left, rect.top, rect.width, rect.height);
       context.restore();
     }
   }
 
   private slotMask(): number {
-    const slots = this.options.mode === 'quad' ? 4 : this.options.mode === 'compare' ? 2 : 1;
+    const slots = this.options.mode === 'quad' ? 4 : this.options.mode === 'compare' || this.options.singleSlot === 1 ? 2 : 1;
     let mask = 0;
     for (let i = 0; i < slots; i += 1) {
       if (this.sources[i]) mask |= 1 << i;

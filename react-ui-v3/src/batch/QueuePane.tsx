@@ -107,7 +107,7 @@ export function QueuePane({ q, read, openId, onOpen, onAdd }: { q: Queue; read: 
                 }}
                 onDrop={(e) => { e.preventDefault(); if (drag && over) move(drag, over.id, over.after); setDrag(null); setOver(null); }}>
                 <span className="flex items-center gap-2">
-                  <CheckBox label={<span className="sr-only">Select {jobName(job)}</span>} checked={sel.has(job.id)} onChange={() => sel.toggle(job.id)} />
+                  <label className="tick"><input type="checkbox" aria-label={`Select ${jobName(job)}`} checked={sel.has(job.id)} onChange={() => {}} onClick={(event) => { event.stopPropagation(); sel.toggle(job.id, { shift: event.shiftKey }); }} /><span className="sr-only">Select {jobName(job)}</span></label>
                   <GripVertical aria-hidden="true" className={active || whyFixed ? 'invisible' : 'text-text-3'} />
                 </span>
                 <span className="count num">{jobs.indexOf(job) + 1}</span>
