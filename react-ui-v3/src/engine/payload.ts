@@ -230,6 +230,16 @@ export function planBlocked(s: StudioInput, plan: RenderPlan): string | null {
   return null;
 }
 
+/** A request as text, without the ids that are new on every build: equal text asks for the same picture. */
+export const requestStamp = (body: unknown): string => JSON.stringify(body, (key, value: unknown) => (key === 'request_id' || key === 'preview_consent_id' ? undefined : value));
+/** The same as a short cache key (FNV-1a). */
+export function requestKey(body: unknown): string {
+  const str = requestStamp(body);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+}
+
 /**
  * The /api/preview body for `frame` (1-based). `swap: false` asks for the untouched frame + face boxes.
  * `override` is applied AFTER the scene override and curves: the viewport grid varies one setting per pane

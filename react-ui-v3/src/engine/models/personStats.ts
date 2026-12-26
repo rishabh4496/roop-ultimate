@@ -3,8 +3,7 @@
 // far inside the match distance their sampled detections sit (identity_confidence: 1 = identical,
 // 0 = at the threshold; amber = close to the threshold or barely ahead of the next person).
 // Both are SAMPLED estimates (the Face Bank looks every `sample_stride` frames), and are labelled so.
-import { useEffect, useMemo, useState } from 'react';
-import { getJSON } from '../api';
+import { useTimelineTracks } from '@state/queries/clip';
 import type { TimelineTracks } from '../types';
 import type { Person } from './people';
 import { useStudio, currentTarget, isVideoTarget } from '../studio';
@@ -55,24 +54,12 @@ export function personStats(tracks: TimelineTracks | null | undefined, people: P
   return out;
 }
 
-/** Fetches the timeline tracks when the people, clip or match distance change (debounced) and derives the stats. */
+/** Reads the timeline tracks of the open clip and derives the stats. */
 export function usePersonStats(people: Person[]): Record<string, PersonStat> {
   const target = useStudio(currentTarget);
   const mediaId = useStudio((s) => s.targetMediaId);
-  const threshold = useStudio((s) => s.settings?.max_face_distance);
-  const video = isVideoTarget(target);
-  const ids = people.map((p) => p.id).join('|');
-  const [tracks, setTracks] = useState<TimelineTracks | null>(null);
-  useEffect(() => {
-    if (!video || !mediaId || !ids) { setTracks(null); return undefined; }
-    let alive = true;
-    const t = setTimeout(() => {
-      const q = Number(threshold) > 0 ? `&threshold=${Number(threshold)}` : '';
-      getJSON<TimelineTracks>(`/api/target/timeline_tracks?media_id=${encodeURIComponent(mediaId)}${q}`, { timeout: 8000 })
-        .then((r) => { if (alive) setTracks(r); }).catch(() => { if (alive) setTracks(null); });
-    }, 600);
-    return () => { alive = false; clearTimeout(t); };
-  }, [video, mediaId, ids, threshold]);
+  const threshold = Number(useStudio((s) => s.settings?.max_face_distance));
+  const { data } = useTimelineTracks(isVideoTarget(target) && people.length ? mediaId : null, threshold > 0 ? threshold : undefined);
   const { a, b } = inOutOf(target);
-  return useMemo(() => personStats(tracks, people, { a, b }), [tracks, people, a, b]);
+  return personStats(data, people, { a, b });
 }

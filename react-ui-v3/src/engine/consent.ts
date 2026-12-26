@@ -1,4 +1,4 @@
-import { postJSON } from './api';
+import { isEngineError, postJSON } from './api';
 import { peopleOf } from './models/people';
 import { confirmFirst } from '@state/ask';
 import type { FaceMapping, StudioInput, SwapPayload } from './types';
@@ -131,7 +131,8 @@ async function flushRevocations(): Promise<void> {
   if (flushingRevocations) return flushingRevocations;
   const task = (async () => {
     for (const id of revocations) {
-      await postJSON('/api/preview/consent/revoke', { preview_consent_id: id });
+      // 404: it is gone already (the engine restarted, or its project's permission was revoked).
+      await postJSON('/api/preview/consent/revoke', { preview_consent_id: id }).catch((e: unknown) => { if (!isEngineError(e) || e.status !== 404) throw e; });
       revocations.delete(id);
     }
   })();
@@ -146,6 +147,11 @@ export async function revokePreviewAuthorization(): Promise<void> {
   if (activePreviewConsent?.id) revocations.add(activePreviewConsent.id);
   activePreviewConsent = null;
   await flushRevocations();
+}
+
+/** After a swapped preview failed: a permission the engine no longer takes is let go, so the next preview asks again. */
+export function dropRefusedAuthorization(e: unknown): void {
+  if (isEngineError(e) && e.status === 403 && e.body?.consent_required) activePreviewConsent = null;
 }
 
 /** Ask once for this target/person/source scope and reuse its in-memory backend token. */

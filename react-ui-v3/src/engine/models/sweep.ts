@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { isAbort, isEngineError, messageOf, postJSON } from '../api';
 import type { EngineMeta, Settings, StudioInput } from '../types';
-import { buildPreviewPayload } from '../payload';
-import { authorizePreview } from '../consent';
+import { buildPreviewPayload, requestKey } from '../payload';
+import { authorizePreview, dropRefusedAuthorization } from '../consent';
 import { useStudio } from '../studio';
 
 // ── The 3x3 parameter sweep (1.0's "Parameter Sweep (3×3 Grid)") ────────────
@@ -130,11 +130,6 @@ export function recipeOf(tile: Pick<SweepTile, 'x_value' | 'y_value'>, x: Pick<S
 
 const CACHE_MAX = 6;
 const cache = new Map<string, { result: SweepResult; ms: number }>();
-function fnv(str: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return (h >>> 0).toString(36);
-}
 const errorText = (e: unknown): string => {
   const body = isEngineError(e) ? e.body : null;
   if (isEngineError(e) && e.status === 409 && body?.render_active) return 'a render is running - the sweep waits for it';
@@ -183,7 +178,7 @@ export function useSweep({ enabled, frame, deps }: { enabled: boolean; frame: nu
       // of the key, or applying a tile (which sets exactly those) would re-run nine identical swaps.
       const keyBody = { ...body };
       for (const p of [paramOf(x.id)!, paramOf(y.id)!]) { delete keyBody[p.id]; delete keyBody[wireOf(p)]; }
-      const key = fnv(JSON.stringify(keyBody));
+      const key = requestKey(keyBody);
       const hit = forced ? undefined : cache.get(key);
       if (hit) {
         setSt({ result: hit.result, loading: false, startedAt: 0, error: null, ms: hit.ms, cached: true });
@@ -202,6 +197,7 @@ export function useSweep({ enabled, frame, deps }: { enabled: boolean; frame: nu
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
         setSt({ result, loading: false, startedAt: 0, error: null, ms, cached: false });
       } catch (e) {
+        dropRefusedAuthorization(e);
         if (!live() || isAbort(e)) return;
         setSt((p) => ({ ...p, loading: false, error: errorText(e) }));
       }

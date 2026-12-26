@@ -41,7 +41,7 @@ async function load(): Promise<void> {
   const studio = useStudio.getState();
   try {
     if (!studio.booted) await studio.boot();
-    else { await studio.flushSettings(); await studio.refresh(); }
+    else { await studio.settle(); await studio.syncSettings(); await studio.refresh(); }
   } catch (e) {
     termLog(`engine: ${messageOf(e)}`, 'error', 'net');
     useRun.setState({ online: false }); // the offline banner asks again

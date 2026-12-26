@@ -30,6 +30,9 @@ export default async function () {
   ok('loading a faceset changes the cast, not the library', names('/api/faceset/library/load') === '');
   ok('a joined split', names('/api/queue/segments/join').includes(keys.segments.join('/')) && names('/api/queue/segments/join').includes(keys.outputs.join('/')));
   ok('a project write', names('/api/projects/ab-1/discard').includes(keys.projects.join('/')));
+  ok('a faceset built from faces lands in the outputs', names('/api/facemgr/build') === keys.outputs.join('/'));
+  ok('settings change what the engine reports about itself', names('/api/settings').includes(keys.meta.join('/')) && names('/api/autotune/revert').includes(keys.meta.join('/')));
+  ok('a cleared cache', names('/api/trt_cache/clear') === keys.trtCache.join('/'));
   ok('a preview changes nothing', names('/api/preview') === '');
   ok('the storage scan takes minutes, so no write starts one', !['/api/storage/delete', '/api/output/delete', '/api/trt_cache/clear'].some((p) => names(p).includes(keys.storage.join('/'))));
 

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { isEngineError, messageOf, postJSON } from '../api';
 import type { EngineMeta, PreviewPayload, StudioInput } from '../types';
-import { buildPreviewPayload } from '../payload';
-import { authorizePreview } from '../consent';
+import { buildPreviewPayload, requestKey } from '../payload';
+import { authorizePreview, dropRefusedAuthorization } from '../consent';
 import { useStudio } from '../studio';
 import { UPSCALERS } from './upscalers';
 
@@ -113,11 +113,6 @@ const remember = (k: string, v: { src: string; ms: number }) => {
   cache.set(k, v);
   while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
 };
-function fnv(str: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return (h >>> 0).toString(36);
-}
 // The upscale panes key on the base picture. Hashing a megabyte data URL per pane per render is waste:
 // the base gets a serial number the first time it is seen instead.
 let lastBase: string | null = null;
@@ -136,7 +131,7 @@ export function paneRequest(kind: GridKind, value: string, s: StudioInput, frame
   const body = buildPreviewPayload(s, { frame, swap: !!s.sources?.length && !(stages && value === 'original'), override: stages ? undefined : { [kind.key!]: value } });
   if (stages && (value === 'swap' || value === 'restore')) body.solo_stage = value;
   if (previewConsentId) body.preview_consent_id = previewConsentId;
-  return { path: '/api/preview', body, key: `p|${kind.id}|${value}|${fnv(JSON.stringify(body))}` };
+  return { path: '/api/preview', body, key: `p|${kind.id}|${value}|${requestKey(body)}` };
 }
 
 const errorText = (e: unknown) => (isEngineError(e) && e.status === 409 && e.body?.render_active ? 'render running' : messageOf(e) || 'failed');
@@ -179,9 +174,10 @@ export function useGridPanes({ enabled, kind, values, frame, deps, base }: GridP
         return;
       }
       const scopePayload = buildPreviewPayload(studio, { frame, swap: true });
+      const swaps = kind.id === 'upscale' || (studio.sources.length > 0 && !(kind.id === 'stages' && values.every((v) => v === 'original')));
       let previewConsentId: string | null = null;
       try {
-        if (kind.id === 'upscale' || studio.sources.length > 0) {
+        if (swaps) {
           previewConsentId = await authorizePreview(scopePayload, studio);
         }
       } catch (e) {
@@ -191,7 +187,7 @@ export function useGridPanes({ enabled, kind, values, frame, deps, base }: GridP
         return;
       }
       if (!live()) return;
-      if ((kind.id === 'upscale' || studio.sources.length > 0) && !previewConsentId) {
+      if (swaps && !previewConsentId) {
         setPanes((p) => Object.fromEntries(values.map((value) => [value, {
           ...p[value], loading: false, error: 'Preview authorization cancelled', waiting: false,
         }])));
@@ -223,6 +219,7 @@ export function useGridPanes({ enabled, kind, values, frame, deps, base }: GridP
             setPanes((p) => ({ ...p, [value]: { ...p[value], loading: false, error: res?.message || 'no picture returned' } }));
           }
         } catch (e) {
+          dropRefusedAuthorization(e);
           if (!live()) return;
           // One pane failing is normal (a swapper model may be unavailable, SAM2-tracked masking needs a
           // video pre-pass): it says so in its own pane and the others carry on.

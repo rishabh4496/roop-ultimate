@@ -8,20 +8,27 @@ import { keys } from './keys';
 export interface CatalogRequest { video_path: string; fps: number; min_run_length?: number; drop_frame?: boolean }
 export interface PreflightRequest { max_frames: number; codec?: string; selected_enhancer?: string }
 
+/** Dragging a slider or an in point asks once, when it stops: a query nobody reads any more is aborted. */
+async function pause(signal: AbortSignal): Promise<void> {
+  await new Promise((resolve) => { setTimeout(resolve, 500); });
+  signal.throwIfAborted();
+}
+
 export const clipQueries = {
   /** `threshold` is the match distance; the engine uses its own when it is left out. */
   timelineTracks: (mediaId: string, threshold?: number) => queryOptions({
     queryKey: [...keys.timelineTracks, mediaId, threshold ?? null],
-    queryFn: () => getJSON<TimelineTracks>(`/api/target/timeline_tracks?media_id=${encodeURIComponent(mediaId)}${Number(threshold) > 0 ? `&threshold=${threshold}` : ''}`, { timeout: 8000 }),
+    queryFn: async ({ signal }) => {
+      await pause(signal);
+      return getJSON<TimelineTracks>(`/api/target/timeline_tracks?media_id=${encodeURIComponent(mediaId)}${Number(threshold) > 0 ? `&threshold=${threshold}` : ''}`, { timeout: 8000 });
+    },
   }),
   timelineCatalog: (body: CatalogRequest) => queryOptions({ queryKey: [...keys.timelineCatalog, body], queryFn: () => postJSON<TimelineCatalog>('/api/timeline/catalog', body) }),
   /** The engine measures the captured faces itself, so no face size is sent. Advice only: Start is never blocked by it. */
   preflight: (body: PreflightRequest, faces?: string | number) => queryOptions({
     queryKey: [...keys.preflight, body, faces ?? null],
     queryFn: async ({ signal }) => {
-      // Dragging an in or out point asks once, when it stops: a query nobody reads any more is aborted.
-      await new Promise((resolve) => { setTimeout(resolve, 500); });
-      signal.throwIfAborted();
+      await pause(signal);
       return postJSON<PreflightReply>('/api/render/preflight', { batch_count: 1, ...body });
     },
   }),

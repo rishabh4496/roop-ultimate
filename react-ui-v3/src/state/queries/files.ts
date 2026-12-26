@@ -89,7 +89,9 @@ async function runProjectAction({ id, action, ...body }: ProjectWrite): Promise<
   if (action === 'consent/revoke') forgetAuthorizations();
   if (replaces) {
     // The engine replaced the media, sources and settings: re-read all of them.
-    await useStudio.getState().boot().catch(() => {});
+    try { await useStudio.getState().boot(); }
+    // Without it the clip on screen is still the old one, and the project's tools would be saved over that clip's.
+    catch { throw new Error('The engine opened the project, but it could not be read back. Open it again.'); }
     // After the re-read: the clip's tools are kept by the media id the engine just gave it.
     if (action === 'load') restoreClip(res);
   }

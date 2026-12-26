@@ -11,8 +11,8 @@ import { termLog } from '@state/termFeed';
 import type { ViewMode, ViewTool } from '@state/contracts';
 import { getJSON, isAbort, isEngineError, messageOf, postFiles, postJSON } from './api';
 import { EMPTY_BLEND, nextSelectionVersion, normalizeBlend, remapSourceMappingAfterMove, remapSourceMappingAfterRemoval } from './legacy';
-import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf, automaticJobFor, buildQueueJob, needsPerson, readiness } from './payload';
-import { authorizePreview, revokePreviewAuthorization } from './consent';
+import { buildPreviewPayload, requestStamp, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf, automaticJobFor, buildQueueJob, needsPerson, readiness } from './payload';
+import { authorizePreview, dropRefusedAuthorization, revokePreviewAuthorization } from './consent';
 import { previewKey, previewIsCurrent } from './transactions';
 import { recordChange, stepBack, stepForward, EMPTY_HISTORY, snapshotOf, otherSlot, isHistoryKey, pick } from './presets';
 import type { HistoryEntry, SettingsHistory, SetupSlot, SlotId } from './presets';
@@ -879,6 +879,7 @@ export const useStudio = create<StudioState>()((set, get) => ({
         },
       });
     } catch (e) {
+      dropRefusedAuthorization(e);
       if (isAbort(e) || dropped()) return;
       const failed = isEngineError(e) ? e : null;
       // 409 render_active: the engine refuses a preview beside a running render (it would share the GPU).
@@ -901,11 +902,11 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 }));
 
-/** What the engine is asked to draw, without the ids that change on every build. */
+/** What the engine is asked to draw. */
 function previewStamp(s: StudioState) {
   const swap = previewSwaps(s);
   const body = s.settings ? buildPreviewPayload(s, { frame: s.frame, swap }) : null;
-  return previewKey(s, JSON.stringify([body, s.diagView], (key, value) => (key === 'request_id' ? undefined : value)));
+  return previewKey(s, requestStamp([body, s.diagView]));
 }
 
 /** True when the clip an action ran on is no longer open: its answer describes that clip, not the one on screen. */
