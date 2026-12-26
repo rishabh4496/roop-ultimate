@@ -381,7 +381,7 @@ def _render_one(args, stem: str, summary_row: dict[str, Any], manifest: dict[str
             tee = _Tee(sys.stdout, log)
             with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
                 core.batch_process_regular(
-                    None, [entry], args.resolved_mask_engine, "", False, None, False, 1, None,
+                    None, [entry], args.resolved_mask_engine, "", True, None, False, 1, None,
                     selected_index=min(groups), use_source_bank=bool(pipeline_globals.CFG.use_source_bank),
                     use_frontalization=bool(getattr(pipeline_globals.CFG, "use_frontalization", False)),
                     frontalization_threshold=float(getattr(pipeline_globals.CFG, "frontalization_threshold", 25.0)),
@@ -551,8 +551,8 @@ def main(argv: list[str] | None = None) -> int:
         args.telemetry_dir = args.telemetry_dir.resolve() if args.telemetry_dir else None
         if args.threads < 1:
             raise ValueError("--threads must be positive")
-        if args.enhancer != "Restore Ultra":
-            raise ValueError("Step 2 baselines require --enhancer \"Restore Ultra\"")
+        if args.enhancer not in ("Restore Ultra", "GPEN 256", "UltraMax"):
+            raise ValueError(f"unsupported benchmark enhancer: {args.enhancer!r}")
 
         # The cluster summary is deliberately the first data file read.
         summary_rows = _load_summary(args.cluster_dir, clips)
