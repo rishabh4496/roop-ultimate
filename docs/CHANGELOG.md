@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-26
 
+- **Settings say what they do.** The tracking and occlusion help text was wrong in places: `causal` does not turn the two-way placement off, `ultra` needs about
+  3.1 GB, and the motion model for lost faces also runs with the classic engine (UI 2.0 hid it there, and showed six settings that do nothing). UI 2.0 no longer
+  offers choices that cannot run on a standard install (SAM 2 small, `nvof`, `depth_anything_v2`), shows help under number fields, and has a list for the
+  who-is-in-front estimator instead of a free-text box. The live render view is back on the Outputs screen; the last clean-up had removed its only place. The engine refuses invalid occlusion values instead of storing them. No default and no render code changed.
 - **Occlusion upgrade, review fixes (CPU tests only; no render, no swap-quality or speed measurement).** Overlapping face boxes with one centre are one face again;
   overlapping faces are still matched by appearance; a turned face is no longer reported as covered; the occluder mask engine now also feeds the covered-crop fill;
   a covered or turned (over 30 degrees) face blends a `.fsz3d` set's views by pose; a detection gap over 10 frames is filled only where optical flow verified it

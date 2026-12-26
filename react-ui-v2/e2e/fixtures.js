@@ -127,8 +127,9 @@ export const SCREENS = [
   { route: 'history', root: 'history' },
   { route: 'settings', root: 'settings' },
   { route: 'live', root: 'live' },
-  { route: 'model-center', root: 'models' },
+  { route: 'model-center', root: 'models', dock: false },     // an old link: it opens Models → Readiness
 ];
+export const DOCK_SCREENS = SCREENS.filter((s) => s.dock !== false);
 const rootOf = (route) => SCREENS.find((s) => s.route === route)?.root || route;
 
 export async function openScreen(page, route = 'studio') {

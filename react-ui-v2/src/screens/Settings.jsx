@@ -35,15 +35,25 @@ const OPTIONS = {
   tracking_engine: ['samurai_sentry_tapnext', 'classic'],
   tracking_speed_mode: ['off', 'adaptive_fast', 'full_shot', 'ultra'],
   temporal_smoother_mode: ['bidirectional_rts', 'causal'],
-  sam2_tracker_model: ['sam2.1_hiera_tiny', 'sam2.1_hiera_small', 'off'],
-  flow_backend: ['neuflow_v2', 'cv', 'torch', 'auto', 'nvof'],
+  // Not offered: sam2.1_hiera_small (its weights do not ship) and flow nvof (needs a CUDA build of OpenCV). Both still work from config.yaml.
+  sam2_tracker_model: ['sam2.1_hiera_tiny', 'off'],
+  flow_backend: ['neuflow_v2', 'cv', 'torch', 'auto'],
+  // depth_anything_v2 is left out for the same reason: no weights ship.
+  occlusion_depth_backend: ['auto', 'geometry', 'off'],
 };
 const HELP = {
-  tracking_engine: 'samurai_sentry_tapnext follows people through covers, blur and hugs, and places every swapped face from the frames before and after it. classic is the older frame-by-frame tracking; the other tracking settings then do nothing.',
-  tracking_speed_mode: 'adaptive_fast: 24 face points on covered, blurred or fast-turning frames, and SAM 2 where someone comes near a swapped face or the finder lost it. full_shot: every frame, much slower. ultra: like adaptive_fast with a wider view around the face, slower there, about 2.7 GB of video memory.',
-  temporal_smoother_mode: 'bidirectional_rts smooths each shot forward and backward, so the swap does not trail a fast head. causal only looks back. Live mode always uses its own fast filter.',
-  sam2_tracker_model: 'tiny is fast. small is more exact and slower; if its weights are missing or not approved, tiny is used and the log says so. off: people are not followed and nobody is cut out of a swap.',
-  flow_backend: 'What carries a face the finder lost. If neuflow_v2 cannot run, the CPU method cv does it and the log says so. nvof is the NVIDIA optical-flow chip: it needs a CUDA build of OpenCV, which the standard install lacks, and it is not verified on hardware.',
+  tracking_engine: 'samurai_sentry_tapnext follows people through covers, blur and hugs, and places every swapped face from the frames before and after it. classic is the older frame-by-frame tracking; the settings that then do nothing are hidden.',
+  tracking_speed_mode: 'adaptive_fast: 24 face points on covered, blurred or fast-turning frames, and SAM 2 where someone comes near a swapped face or the finder lost it. full_shot: every frame, much slower. ultra: like adaptive_fast with a wider view around the face, slower there, needs about 3.1 GB of free video memory. off: neither.',
+  temporal_smoother_mode: 'bidirectional_rts smooths each shot forward and backward, so the swap does not trail a fast head. causal only changes the filter of the first scan; the final placement is still smoothed both ways.',
+  sam2_tracker_model: 'off: people are not followed, so nobody found that way is cut out of a swap. A separate mask engine still works.',
+  occlusion_gated_identity: 'A covered, blurred, turned-away (over 55 degrees) or overlapping face stays swapped while it is on the track it was followed on, even if it does not look like itself on that frame. A track that jumps to the wrong person can therefore stay wrong until the face is clear.',
+  bystander_foreground_cutout: 'Cuts people who are not swapped out of a swap they stand in front of. It does not see hands or objects, and does nothing while following people is off.',
+  occlusion_safe_color_lock: 'Has no effect with the RealityUX mask engine and multiband blending, which match colour themselves.',
+  source_angle_hysteresis_deg: 'How far the head must turn before another source photo is used. 0 turns it off.',
+  flow_backend: 'What carries a face the finder lost. neuflow_v2 is a GPU model that needs its approved weights; without them the CPU method cv does it and the log says so. torch is the same method as cv on the graphics card and was much slower in our test. auto takes the first one that can run.',
+  occlusion_gap_bridge_max: 'The longest stretch, in frames, a fully hidden face keeps its track and source.',
+  occlusion_depth_backend: 'How the paint order of touching faces is judged. off: by size on screen.',
+  occlusion_seam_ema_alpha: 'Weight of the current frame at a layer edge. Lower is smoother; 0 turns it off.',
   restore_original_mouth: 'The same setting as Studio → Audio & mouth → Mouth mode, which also sets lip-sync. Change it there.',
 };
 const choicesFor = (item, meta) => {
@@ -56,7 +66,10 @@ const choicesFor = (item, meta) => {
 // Gradio-only (app/ui is frozen) or read by nothing on the React path. The keys stay in settings.py.
 const LEGACY_HIDDEN = new Set(['server_name', 'server_port', 'server_share', 'use_os_temp_folder', 'output_show_video']);
 // Under tracking_engine = classic the engine ignores these, so they are hidden rather than shown as live controls.
-const TRACKING_CHILDREN = new Set(['tracking_speed_mode', 'temporal_smoother_mode', 'sam2_tracker_model', 'flow_backend']);
+// Same list as tracking_config.current(). flow_backend is not in it: the pre-pass uses it with either engine.
+const TRACKING_CHILDREN = new Set(['tracking_speed_mode', 'temporal_smoother_mode', 'sam2_tracker_model', 'occlusion_gated_identity',
+  'bystander_foreground_cutout', 'contact_zorder_solver', 'occlusion_safe_color_lock', 'velocity_matched_motion_blur',
+  'continuous_enhancer_attenuation', 'source_angle_hysteresis_deg']);
 // Collapsed behind an "Advanced / Developer" disclosure: whole sections, then single keys inside a section.
 const ADVANCED_SECTIONS = new Set(['Advanced performance']);
 const ADVANCED_KEYS = new Set(['swap_quantization', 'occlusion_soft_nms', 'occlusion_gap_bridge_max', 'occlusion_weighted_alignment',
@@ -110,14 +123,16 @@ function Control({ item, value, meta, onChange, q }) {
       return (
         <div>
           <div className="flex items-baseline justify-between">{label}<span className="font-mono text-[11.5px] text-[var(--accent-2)] tnum">{v.toFixed(2)}</span></div>
-          <input id={id} type="range" className="range" min={0} max={1} step={0.01} value={v} style={{ '--fill': `${v * 100}%` }} onChange={(e) => onChange(Number(e.target.value))} />
+          <input id={id} type="range" className="range" min={0} max={1} step={0.01} value={v} style={{ '--fill': `${v * 100}%` }} aria-describedby={HELP[item.key] && `${id}-help`} onChange={(e) => onChange(Number(e.target.value))} />
+          {help}
         </div>
       );
     }
     return (
       <div>{label}
-        <input id={id} type="number" className="input tnum" min={item.minimum} max={item.maximum} step={item.step ?? (item.type === 'int' ? 1 : 0.01)} value={value ?? ''}
+        <input id={id} type="number" className="input tnum" aria-describedby={HELP[item.key] && `${id}-help`} min={item.minimum} max={item.maximum} step={item.step ?? (item.type === 'int' ? 1 : 0.01)} value={value ?? ''}
           onChange={(e) => { const n = e.target.value === '' ? null : Number(e.target.value); if (n === null || Number.isFinite(n)) onChange(item.type === 'int' && n !== null ? Math.round(n) : n); }} />
+        {help}
       </div>
     );
   }

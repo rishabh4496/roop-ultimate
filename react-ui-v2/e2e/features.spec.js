@@ -98,6 +98,19 @@ test('settings: the output codec and the tristate flags are dropdowns of the val
   expect(v2.errors).toEqual([]);
 });
 
+test('settings: the classic engine hides exactly the settings it ignores, and number fields show their help', async ({ page, v2 }) => {
+  await openScreen(page, 'settings');
+  const row = (key) => page.locator(`[data-sb-row="${key}"]`);
+  await expect(page.locator('#set-source_angle_hysteresis_deg-help')).toBeVisible();
+  await expect(page.locator('#set-occlusion_depth_backend')).toHaveJSProperty('tagName', 'SELECT');
+  await expect(row('contact_zorder_solver')).toBeVisible();
+  await page.locator('#set-tracking_engine').selectOption('classic');
+  await expect(row('contact_zorder_solver')).toHaveCount(0);
+  await expect(row('source_angle_hysteresis_deg')).toHaveCount(0);
+  await expect(row('flow_backend')).toBeVisible();                     // the pre-pass uses it with either engine
+  expect(v2.errors).toEqual([]);
+});
+
 test('settings: reset all puts every changed setting back to the default, after a confirmation', async ({ page, v2 }) => {
   await openScreen(page, 'settings');
   const defaults = await page.evaluate(() => fetch('/api/settings/defaults').then((r) => r.json()));

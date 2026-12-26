@@ -1,7 +1,7 @@
 // The twelve workstation styles: twelve layouts of the same page. Every screen works in every style, a switch keeps
 // what the user was doing, and the engine is sent the same thing whatever the look.
 //   ROOP_STYLE_SHOTS=<folder outside the repository>  also saves a picture of every cell for a person to look at.
-import { test, expect, SCREENS, openScreen, readyStudio, stopEverything } from './fixtures.js';
+import { test, expect, DOCK_SCREENS, openScreen, readyStudio, stopEverything } from './fixtures.js';
 import { textContrast } from './contrast.js';
 import { join } from 'node:path';
 
@@ -63,7 +63,7 @@ for (const id of IDS) {
     await openScreen(page);
     const outside = [];
     page.on('request', (r) => { const u = new URL(r.url()); if (/^https?:$/.test(u.protocol) && u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') outside.push(u.href); });
-    for (const { route, root } of SCREENS) {
+    for (const { route, root } of DOCK_SCREENS) {
       await page.locator(`[data-testid="dock-${route}"], [data-testid="rail-${route}"]`).click();
       await expect(page.getByTestId(root)).toBeVisible();
       await page.waitForTimeout(500);

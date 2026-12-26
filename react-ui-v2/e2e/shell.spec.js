@@ -1,5 +1,5 @@
 // The shell: boot, every screen, the terminal, widths, and 2.0's independence from 1.0.
-import { test, expect, openScreen, SCREENS } from './fixtures.js';
+import { test, expect, openScreen, SCREENS, DOCK_SCREENS } from './fixtures.js';
 
 test('boots straight into the studio with one React and no 1.0 markup', async ({ page, v2 }) => {
   await openScreen(page, 'studio');
@@ -12,7 +12,7 @@ test('boots straight into the studio with one React and no 1.0 markup', async ({
 
 test('every screen opens from the dock, settles with no transform, and reports no error', async ({ page, v2 }) => {
   await openScreen(page, 'studio');
-  for (const { route: screen, root } of SCREENS) {
+  for (const { route: screen, root } of DOCK_SCREENS) {
     await page.getByTestId(`dock-${screen}`).click();
     await expect(page.getByTestId(root), `${screen} renders`).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(new RegExp(`#/${screen}$`));
@@ -80,7 +80,7 @@ test('all dock actions remain on screen at phone width', async ({ page }) => {
       return { id: button.dataset.testid, left, right, width };
     }),
   );
-  expect(bounds.map((b) => b.id)).toEqual([...SCREENS.map(({ route }) => `dock-${route}`), 'dock-terminal']);
+  expect(bounds.map((b) => b.id)).toEqual([...DOCK_SCREENS.map(({ route }) => `dock-${route}`), 'dock-terminal']);
   for (const { id, left, right, width } of bounds) {
     expect(left, `${id} left`).toBeGreaterThanOrEqual(0);
     expect(right, `${id} right`).toBeLessThanOrEqual(390);

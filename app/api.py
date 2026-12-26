@@ -1967,6 +1967,9 @@ _SETTINGS_FLOAT_RANGES = {
     "far_cheek_feather": (0.0, 1.0),
     "occlusion_seam_ema_alpha": (0.0, 1.0),
 }
+_OCCLUSION_BOOLS = ("occlusion_soft_nms", "occlusion_weighted_alignment", "occlusion_crop_fill",
+                    "occlusion_rgba_layers", "occlusion_pose_emb_interp", "occlusion_damped_enhance")
+_OCCLUSION_DEPTH_BACKENDS = ("auto", "geometry", "off", "depth_anything_v2")
 
 
 def _validate_settings_payload(values: dict):
@@ -1990,6 +1993,11 @@ def _validate_settings_payload(values: dict):
         value = values[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= float(value) <= hi:
             return f"{key} must be a number between {lo} and {hi}"
+    for key in _OCCLUSION_BOOLS:
+        if key in values and not isinstance(values[key], bool):
+            return f"{key} must be a boolean"
+    if values.get("occlusion_depth_backend", "auto") not in _OCCLUSION_DEPTH_BACKENDS:
+        return f"occlusion_depth_backend must be one of {', '.join(_OCCLUSION_DEPTH_BACKENDS)}"
     if "ultramax_local_color" in values and not isinstance(values["ultramax_local_color"], bool):
         return "ultramax_local_color must be a boolean"
     # Hysteresis (A-tier spec SwapPipelineConfig): the distance that GIVES UP an
@@ -5471,14 +5479,11 @@ def _apply_surgical_settings(payload):
             "occlusion_erosion", getattr(cfg, "occlusion_erosion", 3)))))
     except (TypeError, ValueError):
         roop_globals.occlusion_erosion = 3
-    for key in ("occlusion_soft_nms", "occlusion_gap_bridge_max", "occlusion_weighted_alignment",
-                "occlusion_crop_fill", "occlusion_rgba_layers", "occlusion_depth_backend",
-                "occlusion_pose_emb_interp", "occlusion_damped_enhance", "occlusion_seam_ema_alpha"):
-        default = getattr(roop_globals, key)
-        try:
-            value = type(default)(payload.get(key, getattr(cfg, key, default)))
-        except (TypeError, ValueError):
-            value = default
+    # A request value the settings route would refuse is ignored: bool("false") is True, and nothing clamped the numbers.
+    for key in (*_OCCLUSION_BOOLS, "occlusion_gap_bridge_max", "occlusion_depth_backend", "occlusion_seam_ema_alpha"):
+        value = getattr(cfg, key, getattr(roop_globals, key))
+        if key in payload and _validate_settings_payload({key: payload[key]}) is None:
+            value = payload[key]
         setattr(roop_globals, key, value)
 
 

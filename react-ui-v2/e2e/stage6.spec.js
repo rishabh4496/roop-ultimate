@@ -9,21 +9,21 @@ test('A-tier presets, accordions, diagnostic overlays and scene keyframe markers
   await readyStudio(page, v2);
 
   await test.step('a preset writes its patch to /api/settings', async () => {
-    const head = page.getByTestId('section-toggle-atier');
-    await head.scrollIntoViewIfNeeded();
-    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
-    await page.getByTestId('atier-preset-extreme').click();
+    await page.getByTestId('presets-toggle').click();
+    await page.getByTestId('preset-builtin-occlusion').click();
+    await page.getByTestId('preset-diff-apply').click();
     await expect.poll(() => v2.bodiesOf('/api/settings').some((b) => b && b.occlusion_grace_frames === 30 && b.track_hold_distance === 1.05)).toBe(true);
   });
 
   await test.step('an accordion opens and its controls write the engine keys', async () => {
+    const head = page.getByTestId('section-toggle-atier');
+    await head.scrollIntoViewIfNeeded();
+    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
     const acc = page.getByTestId('atier-acc-detection');
     await acc.getByRole('button').first().click();
     await expect(acc).toContainText('Occlusion grace');
     await expect(page.getByTestId('atier-hysteresis')).toBeVisible();
-    await expect(page.getByTestId('atier-multi-angle')).toBeVisible();
-    await page.getByTestId('atier-acc-geometry').getByRole('button').first().click();
-    await expect(page.getByTestId('atier-trt')).toBeVisible();
+    await expect(acc.getByTestId('atier-canonical-homes')).toBeVisible();   // controls that live in another panel are linked, not repeated
   });
 
   await test.step('Mask overlay: diagnostics requested and drawn', async () => {

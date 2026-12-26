@@ -317,7 +317,7 @@ test('fine-tune: 1.0\'s Inspector settings are in the Studio, write the engine\'
   await pipeline.getByLabel('Mask', { exact: true }).selectOption('RealityUX');
   await page.getByTestId('section-toggle-masking').click();
   const masking = page.getByTestId('ft-masking');
-  await expect(masking.getByText('Restore original mouth aperture (MAR gated)')).toBeVisible();
+  await expect(masking.getByText(/target[- ]mouth/i).first()).toBeVisible();   // a video points to Mouth mode, a picture has the switch
   await expect(masking.getByTestId('ft-parser')).toHaveCount(0);
   await pipeline.getByLabel('Mask', { exact: true }).selectOption('Face Parser (BiSeNet)');
   await masking.getByTestId('ft-region-hair').click();
@@ -326,13 +326,13 @@ test('fine-tune: 1.0\'s Inspector settings are in the Studio, write the engine\'
   await masking.getByTestId('ft-padding').getByRole('slider').press('ArrowRight');
   await posted((b) => b.mask_top > 0 && b.mask_top === b.mask_bottom && b.mask_left === b.mask_right && b.mask_top === b.mask_left);
 
-  // Restoration: UltraMax shows its own detail controls; a tier switches the restorer.
+  // Restoration: UltraMax shows its own detail controls, Codeformer its fidelity.
   await pipeline.getByLabel('Restorer', { exact: true }).selectOption('UltraMax');
   await page.getByTestId('section-toggle-restoration').click();
   const restoration = page.getByTestId('ft-restoration');
   await expect(restoration.getByText('UltraMax detail', { exact: true })).toBeVisible();
-  await restoration.getByTestId('ft-tier-balanced').click();
-  await posted((b) => b.selected_enhancer === 'Codeformer' && b.codeformer_fidelity === 0.6 && b.restoration_mode === 'balanced');
+  await pipeline.getByLabel('Restorer', { exact: true }).selectOption('Codeformer');
+  await posted((b) => b.selected_enhancer === 'Codeformer');
   await expect(restoration.getByText('CodeFormer fidelity weight')).toBeVisible();
   await expect(restoration.getByText('UltraMax detail', { exact: true })).toHaveCount(0);
 

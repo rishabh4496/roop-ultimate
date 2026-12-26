@@ -242,3 +242,22 @@ def test_surgical_settings_reach_roop_globals(monkeypatch):
 
     api._apply_surgical_settings({"mouth_open_threshold": "junk", "occlusion_erosion": None})
     assert (g.mouth_open_threshold, g.occlusion_erosion) == (0.18, 3)
+
+
+def test_occlusion_settings_refuse_bad_values(monkeypatch):
+    """bool("false") is True, and a request could set a seam weight of 9: both now keep the configured value."""
+    import types
+    import api
+    import roop.globals as g
+    good = {"occlusion_rgba_layers": False, "occlusion_gap_bridge_max": 20,
+            "occlusion_depth_backend": "off", "occlusion_seam_ema_alpha": 0.6}
+    monkeypatch.setattr(g, "CFG", types.SimpleNamespace(**good), raising=False)
+    for key in (*api._OCCLUSION_BOOLS, *good):
+        monkeypatch.setattr(g, key, getattr(g, key))
+    for key, bad in (("occlusion_rgba_layers", "false"), ("occlusion_gap_bridge_max", 500),
+                     ("occlusion_depth_backend", "typo"), ("occlusion_seam_ema_alpha", 9)):
+        assert api._validate_settings_payload({key: bad})
+        api._apply_surgical_settings({key: bad})
+        assert getattr(g, key) == good[key]
+    api._apply_surgical_settings({"occlusion_rgba_layers": True, "occlusion_gap_bridge_max": 30})
+    assert (g.occlusion_rgba_layers, g.occlusion_gap_bridge_max) == (True, 30)

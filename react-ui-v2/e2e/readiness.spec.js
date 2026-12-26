@@ -5,21 +5,27 @@ import { test, expect, openScreen, readyStudio, PNG_1X1 } from './fixtures.js';
 
 test('a preset reports what changed since it was applied, and Reset puts it back', async ({ page, v2 }) => {
   await readyStudio(page, v2);
+  await page.getByTestId('presets-toggle').click();
+  await page.getByTestId('preset-builtin-occlusion').click();
+  await page.getByTestId('preset-diff-apply').click();
+  await expect(page.getByTestId('preset-diff')).toHaveCount(0);
+  await expect(page.getByTestId('preset-builtin-dirty')).toHaveCount(0);
+
   const head = page.getByTestId('section-toggle-atier');
   await head.scrollIntoViewIfNeeded();
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
-  await page.getByTestId('atier-preset-extreme').click();
-  await expect(page.getByTestId('atier-preset-dirty')).toHaveCount(0);
-
   const acc = page.getByTestId('atier-acc-detection');
   await acc.getByRole('button').first().click();
-  await acc.getByRole('switch', { name: 'Pose-matched source angle' }).click();
-  await expect(page.getByTestId('atier-preset-dirty')).toContainText('Pose-matched source angle');
-  await expect(page.getByTestId('atier-preset-extreme')).toHaveAttribute('data-dirty', 'true');
+  const grace = acc.getByRole('slider', { name: /Occlusion grace/ });
+  await expect(grace).toHaveValue('30');
+  await grace.press('ArrowRight');
+  await expect(page.getByTestId('preset-builtin-dirty')).toContainText(/Occlusion grace/i);
+  await expect(page.getByTestId('preset-builtin-occlusion')).toHaveAttribute('data-dirty', 'true');
 
-  await page.getByTestId('atier-preset-reset').click();
-  await expect(page.getByTestId('atier-preset-dirty')).toHaveCount(0);
-  await expect(acc.getByRole('switch', { name: 'Pose-matched source angle' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('preset-builtin-reset').click();
+  await page.getByTestId('preset-diff-apply').click();
+  await expect(page.getByTestId('preset-builtin-dirty')).toHaveCount(0);
+  await expect(grace).toHaveValue('30');
 });
 
 test('compare offers blend and difference, the loupe 3.5x, and B toggles the mask brush', async ({ page, v2 }) => {
