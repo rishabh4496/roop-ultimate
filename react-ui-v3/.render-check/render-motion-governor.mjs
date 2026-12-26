@@ -56,6 +56,14 @@ try {
     wsSend({ event: 'hello', processing: false });
   });
 
+  // Track three-3d chunk requests to prove Contract F at runtime (0 on initial boot, loaded on hover).
+  const threeRequests = [];
+  page.on('request', (req) => {
+    if (/\/assets\/three-3d(?:[-.].+)?\.js(?:\?|$)/i.test(req.url())) {
+      threeRequests.push(req.url());
+    }
+  });
+
   // Serve an empty Studio state so the cold-start guide (.st-guide) renders, then hover to lazy-mount KineticStage3D.
   await page.route((u) => u.pathname === '/api/state', (route) =>
     route.fulfill({ json: { sources: [], sources_info: [], targets: [], selected_target: 0, target_person_ids: [], face_mapping: {} } }),
@@ -63,10 +71,16 @@ try {
   await page.goto(`${baseUrl}#/studio`, { waitUntil: 'domcontentloaded' });
   const guide = page.locator('.st-guide');
   await guide.waitFor({ state: 'visible', timeout: 15_000 });
+  await page.waitForTimeout(300);
+  const failures = [];
+  if (threeRequests.length !== 0) {
+    failures.push(`three-3d lazy boot: expected 0 requests before hovering .st-guide, got ${threeRequests.length} (${threeRequests.join(', ')})`);
+  }
   await guide.hover();
   await page.getByTestId('KineticStage3D').waitFor({ state: 'visible', timeout: 15_000 });
-
-  const failures = [];
+  if (threeRequests.length === 0) {
+    failures.push('three-3d lazy load: expected three-3d chunk to load after hovering .st-guide, got 0 requests');
+  }
 
   // 1) Idle + visible: ticks must grow.
   const idleStart = await readTicks(page);
@@ -140,7 +154,7 @@ try {
     process.exitCode = 1;
   } else {
     console.log(
-      `PASS render-motion-governor: idle +${idleEnd - idleStart}, renderActive +0, reducedMotion +0, resume +${resumedEnd - resumedStart}, hidden +0`,
+      `PASS render-motion-governor: three-3d boot 0 -> hover ${threeRequests.length}, idle +${idleEnd - idleStart}, renderActive +0, reducedMotion +0, resume +${resumedEnd - resumedStart}, hidden +0`,
     );
   }
 } finally {

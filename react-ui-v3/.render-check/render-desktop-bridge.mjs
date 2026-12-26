@@ -72,21 +72,28 @@ async function checkMockedTauriRuntime(browserObj, url) {
 
   await page.addInitScript(() => {
     const calls = [];
-    window.__MOCK_TAURI_CALLS__ = calls;
+    const notifications = [];
     const listeners = new Map();
+    const unlistened = [];
+    window.__MOCK_TAURI_CALLS__ = calls;
+    window.__MOCK_TAURI_NOTIFICATIONS__ = notifications;
+    window.__MOCK_TAURI_LISTENERS__ = listeners;
+    window.__MOCK_TAURI_UNLISTENED__ = unlistened;
     const invoke = async (cmd, args) => {
       calls.push({ cmd, args: args ?? null });
       // The names of desktop-tauri/src-tauri/src/lib.rs, exactly: a renamed command must fail here.
       if (cmd === 'pick_media_files') return ['C:/media/clip.mp4'];
       if (cmd === 'reveal_in_explorer') return true;
       if (cmd === 'get_backend_info') return { running: true, url: 'http://127.0.0.1:8001', pid: 4242 };
-      if (/listen/i.test(cmd)) {
-        const id = calls.length;
-        listeners.set(id, args?.event);
-        return id;
-      }
-      if (/unlisten/i.test(cmd)) return undefined;
-      return null;
+      throw new Error(`unexpected mocked Tauri command: ${cmd}`);
+    };
+    const listen = async (event, handler) => {
+      calls.push({ cmd: 'event.listen', args: { event } });
+      listeners.set(event, handler);
+      return () => {
+        unlistened.push(event);
+        listeners.delete(event);
+      };
     };
     window.__TAURI_INTERNALS__ = {
       invoke,
@@ -97,7 +104,14 @@ async function checkMockedTauriRuntime(browserObj, url) {
       },
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
     };
-    window.__TAURI__ = { core: { invoke } };
+    window.__TAURI__ = {
+      core: { invoke },
+      event: { listen },
+      notification: {
+        isPermissionGranted: async () => true,
+        sendNotification: async (opts) => { notifications.push(opts); },
+      },
+    };
   });
 
   await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -110,7 +124,12 @@ async function checkMockedTauriRuntime(browserObj, url) {
     const revealed = await b.revealInExplorer('C:/media/clip.mp4');
     await b.notify('Roop', 'Ready');
     const status = await b.getBackendStatus();
-    const unsub = b.onNativeFileDrop(() => {});
+    const dropped = [];
+    const unsub = b.onNativeFileDrop((paths) => dropped.push(paths));
+    await Promise.resolve();
+    await Promise.resolve();
+    const handler = window.__MOCK_TAURI_LISTENERS__.get('roop://native-file-drop');
+    if (handler) handler({ payload: { paths: ['C:/media/drop.mp4', ''] } });
     const unsubIsFn = typeof unsub === 'function';
     if (unsubIsFn) unsub();
     return {
@@ -121,8 +140,11 @@ async function checkMockedTauriRuntime(browserObj, url) {
       picked,
       revealed,
       status,
+      dropped,
       unsubIsFn,
       calls: window.__MOCK_TAURI_CALLS__,
+      notifications: window.__MOCK_TAURI_NOTIFICATIONS__,
+      unlistened: window.__MOCK_TAURI_UNLISTENED__,
     };
   });
   await ctx.close();
@@ -132,11 +154,29 @@ async function checkMockedTauriRuntime(browserObj, url) {
   else {
     if (result.isDesktop !== true) failures.push(`tauri: expected isDesktop=true, got ${result.isDesktop}`);
     if (result.runtime !== 'tauri-v2') failures.push(`tauri: expected runtime='tauri-v2', got ${result.runtime}`);
-    if (!Array.isArray(result.picked) || result.picked.length === 0) failures.push(`tauri: expected pickFiles() to return mocked paths, got ${JSON.stringify(result.picked)}`);
+    if (!Array.isArray(result.picked) || result.picked.length !== 1 || result.picked[0] !== 'C:/media/clip.mp4') {
+      failures.push(`tauri: expected pickFiles() to return ['C:/media/clip.mp4'], got ${JSON.stringify(result.picked)}`);
+    }
     if (result.revealed !== true) failures.push(`tauri: expected revealInExplorer()=true, got ${result.revealed}`);
-    if (!result.status || result.status.running !== true) failures.push(`tauri: expected getBackendStatus().running=true, got ${JSON.stringify(result.status)}`);
+    if (!result.status || result.status.running !== true || result.status.pid !== 4242) {
+      failures.push(`tauri: expected getBackendStatus()={running:true,pid:4242}, got ${JSON.stringify(result.status)}`);
+    }
     if (!result.unsubIsFn) failures.push('tauri: onNativeFileDrop() must return an unsubscribe function');
-    if (!Array.isArray(result.calls) || result.calls.length === 0) failures.push('tauri: bridge made zero __TAURI_INTERNALS__.invoke calls');
+    if (JSON.stringify(result.dropped) !== JSON.stringify([['C:/media/drop.mp4']])) {
+      failures.push(`tauri: expected onNativeFileDrop to filter and deliver ['C:/media/drop.mp4'], got ${JSON.stringify(result.dropped)}`);
+    }
+    if (!Array.isArray(result.unlistened) || !result.unlistened.includes('roop://native-file-drop')) {
+      failures.push(`tauri: expected unsubscribe to detach roop://native-file-drop listener, got ${JSON.stringify(result.unlistened)}`);
+    }
+    if (!Array.isArray(result.notifications) || result.notifications.length !== 1 || result.notifications[0]?.title !== 'Roop') {
+      failures.push(`tauri: expected notify() to call mocked Tauri notification API, got ${JSON.stringify(result.notifications)}`);
+    }
+    const calledCmds = new Set((result.calls || []).map((c) => c.cmd));
+    for (const requiredCmd of ['pick_media_files', 'reveal_in_explorer', 'get_backend_info', 'event.listen']) {
+      if (!calledCmds.has(requiredCmd)) {
+        failures.push(`tauri: expected bridge to invoke '${requiredCmd}', saw ${JSON.stringify([...calledCmds])}`);
+      }
+    }
   }
   if (errors.length > 0) failures.push(`tauri page errors:\n  ${errors.join('\n  ')}`);
   return failures;
