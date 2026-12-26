@@ -36,7 +36,7 @@ export default function Library() {
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState('');
   const [view, setView] = usePref<'grid' | 'list'>('library.view', 'grid', oneOf('grid', 'list'));
-  const [size, setSize] = usePref('library.size', 160, numIn(120, 280));
+  const [size, setSize] = usePref('library.size', 190, numIn(120, 320));
   const [order, setOrder] = usePref<Order>('library.sort', 'name', oneOf(...ORDERS.map((o) => o.value)));
   const [open, setOpen] = useState('');
   const [loading, setLoading] = useState('');
@@ -97,7 +97,7 @@ export default function Library() {
           {tags.all.length > 0 && <Select label="Tag" hideLabel className="w-32" value={tag} options={[{ value: '', label: 'Any tag' }, ...tags.all.map((t) => ({ value: t, label: t }))]} onChange={setTag} />}
           <span className="count">{lib.entries && (shown.length === lib.entries.length ? `${shown.length} saved` : `${shown.length} of ${lib.entries.length}`)}</span>
           <span className="ml-auto flex items-center gap-1">
-            {view === 'grid' && <Slider label="Picture size" hideLabel className="w-28 @max-4xl:hidden" min={120} max={280} step={20} value={size} onCommit={setSize} />}
+            {view === 'grid' && <Slider label="Picture size" hideLabel className="w-28 @max-4xl:hidden" min={120} max={320} step={20} value={size} onCommit={setSize} />}
             <IconButton icon={LayoutGrid} label="Show as pictures" pressed={view === 'grid'} onClick={() => setView('grid')} />
             <IconButton icon={List} label="Show as a list" pressed={view === 'list'} onClick={() => setView('list')} />
             <Button icon={Upload} onClick={() => picker.current?.click()}>Import</Button>

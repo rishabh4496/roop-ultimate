@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Copy, Download, FolderOpen, Gauge, Maximize2, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useExportPresets, writes } from '@state/queries';
+import { notify } from '@state/notices';
 import { messageOf, type HistoryEntry, type OutputFile, type ProvenanceCheck, type QualityReport } from '../engine';
 import { bytes, clock, dur, when } from '../engine/models/format';
 import { getDuration, useDurations } from '../engine/models/durations';
@@ -19,7 +20,7 @@ export function FileDetails({ file, run, onView, onDelete, reload }: { file: Out
   useDurations();
   const { data: presets } = useExportPresets();
   const [busy, setBusy] = useState('');
-  const during = async (what: string, work: () => Promise<unknown>) => { setBusy(what); await work(); setBusy(''); };
+  const during = async (what: string, work: () => Promise<unknown>) => { setBusy(what); try { await work(); } catch (e) { notify(messageOf(e), 'error'); } setBusy(''); };
   const kind = kindOf(file);
   const length = getDuration(file);
   const receipt = receiptOf(file.provenance_status);

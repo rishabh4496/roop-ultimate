@@ -5,12 +5,15 @@ import { useStore } from 'zustand';
 import schema from '@schema';
 import { askFirst } from '@state/ask';
 import { notify } from '@state/notices';
-import { machineWrites, refreshHardware, refreshUpdateCheck, tuningWrites, useAutotune, useBenchmarkProgress, useBenchmarkPrompt, useBenchmarkResult, useHardware, useSettingsDefaults, useStorageReview, useTerms, useUpdateCheck, useMeta, useRuntimeReport } from '@state/queries';
-import type { EngineMeta } from '../engine';
+import { machineWrites, refreshHardware, refreshUpdateCheck, tuningWrites, useAutotune, useBenchmarkProgress, useBenchmarkPrompt, useBenchmarkProfiles, useBenchmarkResult, useHardware, useSettingsDefaults, useStorageReview, useTerms, useUpdateCheck, useMeta, useRuntimeReport } from '@state/queries';
+import type { EngineMeta, SavedProfile } from '../engine';
 import { messageOf } from '../engine';
 import { useStudio } from '../engine/studio';
 import { copyText } from '../engine/models/outputActions';
+import { buildHealthChecks } from '../engine/models/settingsHealth';
+import { refreshSystemTelemetry, useSystemTelemetry } from '../engine/models/telemetry';
 import { differsFromDefault, exportDoc, matches, parseImport, type SettingItem } from '../engine/models/settingsModel';
+import { oneOf, usePref } from '../engine/models/prefs';
 import { motionStore, setMotionTier, type MotionTier } from '../motion3d/motionGovernor';
 import { setChassis, useShell, type Chassis } from '../shell/shellStore';
 import { useCommands, useShortcuts, type Command, type ShortcutGroup } from '../shell/commands';
@@ -40,7 +43,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 const SHORTCUTS: ShortcutGroup[] = [{ title: 'Settings', items: [
-  { keys: ['Ctrl', 'F'], label: 'Search engine settings' }, { keys: ['Alt', 'R'], label: 'Open reset and defaults' },
+  { keys: ['Ctrl', 'F'], label: 'Search engine settings' }, { keys: ['Ctrl', 'S'], label: 'Save staged settings' }, { keys: ['Alt', 'R'], label: 'Open reset and defaults' },
 ] }];
 const pretty = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v ?? ''));
 const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } => {
@@ -61,8 +64,8 @@ function Editor({ item, value, options, changed, reset, onChange }: { item: Sett
   if (item.type === 'bool') return <Switch {...common} label={item.label} checked={value === true} onChange={onChange} />;
   if ((item.type === 'int' || item.type === 'float') && typeof value === 'number') return <NumberInput {...common} label={item.label} value={value} min={spec.minimum} max={spec.maximum} step={spec.step ?? (item.type === 'int' ? 1 : 0.01)} onCommit={onChange} />;
   if (options.length) return <Select {...common} label={item.label} value={String(value ?? '')} options={options.map((v) => ({ value: v, label: v }))} onChange={onChange} />;
-  if (item.type === 'list' || item.type === 'dict') return <TextInput {...common} label={item.label} value={pretty(value)} figures onCommit={(text) => { const parsed = parseJson(text); if (parsed.ok) onChange(parsed.value); else notify(`Could not parse ${item.label}`, 'error'); }} />;
-  return <TextInput {...common} label={item.label} value={String(value ?? '')} onCommit={onChange} figures={item.key.includes('path') || item.key.includes('template')} />;
+  if (item.type === 'list' || item.type === 'dict') return <TextInput {...common} layout="row" label={item.label} value={pretty(value)} figures onCommit={(text) => { const parsed = parseJson(text); if (parsed.ok) onChange(parsed.value); else notify(`Could not parse ${item.label}`, 'error'); }} />;
+  return <TextInput {...common} layout="row" label={item.label} value={String(value ?? '')} onCommit={onChange} figures={item.key.includes('path') || item.key.includes('template')} />;
 }
 
 function Configuration() {
@@ -72,27 +75,40 @@ function Configuration() {
   const [search, setSearch] = useState('');
   const [section, setSection] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [auto, setAuto] = usePref('settings.autoApply', false, oneOf(true, false));
   const defaults = defaultsQuery.data ?? studio.defaults;
-  const items = SETTING_ITEMS.filter((item) => (!section || item.section === section) && matches(item, search) && (!changedOnly || differsFromDefault(item, studio.settings?.[item.key], defaults)));
-  const countChanged = SETTING_ITEMS.filter((item) => differsFromDefault(item, studio.settings?.[item.key], defaults)).length;
+  const values = { ...studio.settings, ...draft };
+  const dirty = Object.keys(draft).length;
+  const items = SETTING_ITEMS.filter((item) => (!section || item.section === section) && matches(item, search) && (!changedOnly || differsFromDefault(item, values[item.key], defaults)));
+  const countChanged = SETTING_ITEMS.filter((item) => differsFromDefault(item, values[item.key], defaults)).length;
+  const sectionChanged = SETTING_ITEMS.some((item) => item.section === section && differsFromDefault(item, values[item.key], defaults));
+  const applyChanges = async (patch: Record<string, unknown>) => { if (auto) await studio.setSettings(patch); else setDraft((current) => ({ ...current, ...patch })); };
+  const saveDraft = async () => { if (!dirty) return; try { await studio.setSettings(draft); setDraft({}); } catch (e) { notify(`Could not save settings: ${messageOf(e)}`, 'error'); } };
+  const resetSection = (name: string) => {
+    if (!defaults) return;
+    const patch = Object.fromEntries(SETTING_ITEMS.filter((item) => item.section === name && Object.hasOwn(defaults, item.key) && differsFromDefault(item, values[item.key], defaults)).map((item) => [item.key, defaults[item.key]]));
+    if (!Object.keys(patch).length) return;
+    askFirst({ title: `Reset ${name}?`, facts: [`${Object.keys(patch).length} settings will return to this machine’s defaults.`], verb: 'Reset', digest: () => JSON.stringify(patch), run: async () => { await applyChanges(patch); } });
+  };
   const resetItem = (item: SettingItem) => askFirst({
-    title: `Reset “${item.label}” to this machine’s default?`, facts: [`Current: ${pretty(studio.settings?.[item.key])}`, `Default: ${pretty(defaults?.[item.key])}`], verb: 'Reset',
-    digest: () => JSON.stringify(studio.settings?.[item.key]), run: async () => { await studio.setSettings({ [item.key]: defaults?.[item.key] }, { confirm: true }); },
+    title: `Reset “${item.label}” to this machine’s default?`, facts: [`Current: ${pretty(values[item.key])}`, `Default: ${pretty(defaults?.[item.key])}`], verb: 'Reset',
+    digest: () => JSON.stringify(values[item.key]), run: async () => { await applyChanges({ [item.key]: defaults?.[item.key] }); },
   });
   const resetAll = () => {
     if (!defaults) return;
-    const patch = Object.fromEntries(SETTING_ITEMS.filter((item) => Object.hasOwn(defaults, item.key) && differsFromDefault(item, studio.settings?.[item.key], defaults)).map((item) => [item.key, defaults[item.key]]));
+    const patch = Object.fromEntries(SETTING_ITEMS.filter((item) => Object.hasOwn(defaults, item.key) && differsFromDefault(item, values[item.key], defaults)).map((item) => [item.key, defaults[item.key]]));
     if (!Object.keys(patch).length) { notify('All settings are already at this machine’s defaults', 'info'); return; }
     const labels = SETTING_ITEMS.filter((item) => item.key in patch).map((item) => item.label);
     askFirst({ title: `Reset ${labels.length} engine settings?`, facts: [labels.slice(0, 8).join(', '), `${labels.length} setting${labels.length === 1 ? '' : 's'} will be saved to this machine’s defaults.`], verb: 'Reset all',
       digest: () => JSON.stringify(SETTING_ITEMS.map((item) => [item.key, studio.settings?.[item.key]])),
-      run: async () => { await studio.setSettings(patch, { confirm: true }); notify(`Reset ${labels.length} settings to default`); },
+      run: async () => { await applyChanges(patch); notify(`Reset ${labels.length} settings to default`); },
     });
   };
-  useCommands([{ id: 'settings.reset', label: 'Reset engine settings to defaults', group: 'Settings', run: resetAll, disabled: defaults && countChanged ? undefined : 'No known setting differs from its defaults' }]);
+  useCommands([{ id: 'settings.reset', label: 'Reset engine settings to defaults', group: 'Settings', run: resetAll, disabled: defaults && countChanged ? undefined : 'No known setting differs from its defaults' }, { id: 'settings.save', label: 'Save staged settings', group: 'Settings', hint: 'Ctrl S', run: () => { void saveDraft(); }, disabled: dirty ? undefined : 'No staged settings to save' }]);
   const exportSettings = () => {
     if (!studio.settings) return;
-    const doc = exportDoc(SETTING_ITEMS, studio.settings, schema.schema_version);
+    const doc = exportDoc(SETTING_ITEMS, values, schema.schema_version);
     const href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = href; link.download = 'roop-ultimate-settings.json'; link.click(); URL.revokeObjectURL(href);
   };
@@ -100,13 +116,13 @@ function Configuration() {
     if (!studio.settings) return;
     const read = await file.text().then((text) => ({ text }), (error: unknown) => ({ error }));
     if ('error' in read) { notify(`Could not read ${file.name}: ${messageOf(read.error)}`, 'error'); return; }
-    const plan = parseImport(read.text, SETTING_ITEMS, (key) => studio.settings?.[key], (item) => optionsFor(item, meta), schema.schema_version);
+    const plan = parseImport(read.text, SETTING_ITEMS, (key) => values[key], (item) => optionsFor(item, meta), schema.schema_version);
     if ('error' in plan) { notify(plan.error, 'error'); return; }
     if (!plan.changes.length) { notify(`${plan.unchanged} setting${plan.unchanged === 1 ? '' : 's'} already match; ${plan.rejected.length + plan.unknown.length} skipped`); return; }
     const changes = plan.changes;
     askFirst({ title: `Apply ${changes.length} settings from ${file.name}?`, facts: [changes.slice(0, 8).map(({ item }) => item.label).join(', '), `${plan.rejected.length + plan.unknown.length} unknown or invalid values will be skipped.`], verb: 'Apply settings',
       digest: () => JSON.stringify(changes.map(({ item }) => [item.key, studio.settings?.[item.key]])),
-      run: async () => { await studio.setSettings(Object.fromEntries(changes.map(({ item, to }) => [item.key, to])), { confirm: true }); notify(`Applied ${changes.length} settings`); },
+      run: async () => { await applyChanges(Object.fromEntries(changes.map(({ item, to }) => [item.key, to]))); notify(`${auto ? 'Applied' : 'Staged'} ${changes.length} settings`); },
     });
   };
   if (!studio.settings) return <Empty title="Engine settings are not available">Start or reconnect the engine to read its schema values.</Empty>;
@@ -115,18 +131,21 @@ function Configuration() {
       <div className="settings-toolbar">
         <SearchBox label="Search settings" value={search} onChange={setSearch} />
         <Select label="Section" value={section} options={[{ value: '', label: 'All sections' }, ...SECTION_OPTIONS]} onChange={setSection} />
+        <Button disabled={!section || !defaults || !sectionChanged} why="Choose a section that differs from its defaults" onClick={() => resetSection(section)}>Reset section</Button>
         <Button pressed={changedOnly} onClick={() => setChangedOnly((v) => !v)}>Changed · {countChanged}</Button>
+        <Button pressed={auto} onClick={() => setAuto((value) => !value)}>Apply as I change</Button>
         <span className="count">{items.length} shown</span>
         <span className="ml-auto flex flex-wrap gap-2"><Button onClick={exportSettings}>Export</Button><label className="push" data-variant="plain" data-size="md">Import<input className="sr-only" type="file" accept="application/json,.json" aria-label="Import settings file" onChange={(e) => { const file = e.target.files?.[0]; e.currentTarget.value = ''; if (file) void importSettings(file); }} /></label><Button variant="danger" disabled={!defaults || countChanged === 0} why="Nothing differs from the machine defaults" onClick={resetAll}>Reset defaults</Button></span>
       </div>
       {defaultsQuery.isError && <p className="settings-note" role="status">Machine defaults are unavailable; changed marks and reset are hidden until they can be read.</p>}
       {!items.length ? <Empty title="No settings match" /> : <div className="settings-values">
         {items.map((item) => {
-          const value = studio.settings?.[item.key] ?? fields[item.key].default;
-          const changed = differsFromDefault(item, studio.settings?.[item.key], defaults);
-          return <Editor key={item.key} item={item} value={value} options={optionsFor(item, meta)} changed={changed} reset={() => { void resetItem(item); }} onChange={(next) => { void studio.setSettings({ [item.key]: next }); }} />;
+          const value = values[item.key] ?? fields[item.key].default;
+          const changed = differsFromDefault(item, value, defaults);
+          return <Editor key={item.key} item={item} value={value} options={optionsFor(item, meta)} changed={changed} reset={() => { void resetItem(item); }} onChange={(next) => { void applyChanges({ [item.key]: next }); }} />;
         })}
       </div>}
+      {dirty > 0 && <div className="settings-subhead" role="region" aria-label="Unsaved settings"><span aria-live="polite">{dirty} staged change{dirty === 1 ? '' : 's'}</span><div className="flex gap-2"><Button variant="quiet" onClick={() => setDraft({})}>Discard</Button><Button variant="key" onClick={() => { void saveDraft(); }}>Save settings · Ctrl+S</Button></div></div>}
     </div>
   );
 }
@@ -146,7 +165,7 @@ function StoragePanel() {
   const deleteItem = (item: (typeof items)[number]) => askFirst({
     title: `Delete ${item.relative_path}?`, facts: [item.reason, `${item.size_bytes.toLocaleString()} bytes · ${item.classification.replaceAll('_', ' ').toLowerCase()}`, item.referenced ? `Referenced ${item.reference_count} time${item.reference_count === 1 ? '' : 's'}` : 'No current reference'], verb: 'Delete permanently',
     digest: () => `${item.id}:${item.size_bytes}:${item.classification}:${item.referenced}`,
-    blocked: () => item.classification === 'PROTECTED' ? 'The engine marks this item as protected' : storage.data?.active_work ? 'Storage cannot be changed during active work' : null,
+    blocked: () => item.classification !== 'SAFE_TO_DELETE' ? 'Only items marked safe to delete can be removed here' : storage.data?.active_work ? 'Storage cannot be changed during active work' : null,
     run: async () => { await remove.mutateAsync(item.id); },
   });
   useCommands([{ id: 'settings.scan-storage', label: 'Scan storage for review', group: 'Settings', run: () => { setScanned(true); }, state: scanned ? 'review visible' : undefined }]);
@@ -158,8 +177,8 @@ function StoragePanel() {
           : storage.isError ? <ErrorState title="Storage could not be reviewed" error={storage.error} onRetry={() => { void storage.refetch(); }} />
             : <>
               {storage.data.active_work && <p className="settings-note" role="status">Deletion is paused during active work: {storage.data.active_reasons.join(', ') || 'the engine is using storage'}.</p>}
-              <div className="settings-table" role="table" aria-label="Storage items"><div role="row" className="settings-table-head"><span>Item</span><span>Class</span><span>Size</span><span>Why</span><span /></div>
-                {items.map((item) => <div role="row" key={item.id}><span><strong>{item.relative_path}</strong><small>{item.category}</small></span><Tally state={item.classification === 'SAFE_TO_DELETE' ? 'ready' : item.classification === 'PROTECTED' ? 'caution' : 'idle'}>{item.classification.replaceAll('_', ' ').toLowerCase()}</Tally><span className="figures">{item.size_bytes.toLocaleString()} B</span><span>{item.reason}</span><Button variant="danger" size="sm" disabled={item.classification === 'PROTECTED' || storage.data.active_work} why={item.classification === 'PROTECTED' ? 'Protected by the engine' : 'Active work is using storage'} busy={remove.isPending && remove.variables === item.id} onClick={() => deleteItem(item)}>Delete</Button></div>)}
+              <div className="settings-table" role="table" aria-label="Storage items"><div role="row" className="settings-table-head"><span role="columnheader">Item</span><span role="columnheader">Class</span><span role="columnheader">Size</span><span role="columnheader">Why</span><span role="columnheader" aria-label="Actions" /></div>
+                {items.map((item) => <div role="row" key={item.id}><span role="cell"><strong>{item.relative_path}</strong><small>{item.category}</small></span><span role="cell"><Tally state={item.classification === 'SAFE_TO_DELETE' ? 'ready' : item.classification === 'PROTECTED' ? 'caution' : 'idle'}>{item.classification.replaceAll('_', ' ').toLowerCase()}</Tally></span><span role="cell" className="figures">{item.size_bytes.toLocaleString()} B</span><span role="cell">{item.reason}</span><span role="cell"><Button variant="danger" size="sm" disabled={item.classification !== 'SAFE_TO_DELETE' || storage.data.active_work} why={item.classification !== 'SAFE_TO_DELETE' ? 'Only items marked safe to delete can be removed' : 'Active work is using storage'} busy={remove.isPending && remove.variables === item.id} onClick={() => deleteItem(item)}>Delete</Button></span></div>)}
               </div>
               {!items.length && <Empty title="No storage items returned" />}
             </>}
@@ -192,7 +211,9 @@ function MachinePanel() {
   const tune = useAutotune();
   const update = useUpdateCheck();
   const terms = useTerms();
+  const profiles = useBenchmarkProfiles();
   const benchmark = useMutation(tuningWrites.startBenchmark);
+  const applyProfile = useMutation(tuningWrites.applyBenchmarkProfile);
   const cancelBench = useMutation(tuningWrites.cancelBenchmark);
   const autotune = useMutation(tuningWrites.startAutotune);
   const cancelTune = useMutation(tuningWrites.cancelAutotune);
@@ -219,6 +240,7 @@ function MachinePanel() {
           ['RAM available', showValue(h.ram_available_gb ?? h.ram_free_gb) && `${showValue(h.ram_available_gb ?? h.ram_free_gb)} GB`], ['CUDA', h.cuda_version], ['TensorRT', h.tensorrt_version], ['ONNX Runtime', h.onnxruntime_version], ['Platform', h.platform],
         ]} /> : <Empty title="Hardware facts are not available">{h?.message ?? 'The engine did not return this machine’s hardware profile.'}</Empty>}
       </section>
+      <HealthChecks hardware={h} />
       <RuntimeReport />
       <section className="settings-block" aria-labelledby="benchmark-title"><header className="settings-subhead"><div><h2 id="benchmark-title">Benchmark</h2><p>Run the engine’s selected workload and keep its measured result.</p></div></header>
         {prompt.isPending ? <Skeleton lines={2} label="Loading benchmark choices" /> : prompt.isError ? <ErrorState title="Benchmark choices are unavailable" error={prompt.error} onRetry={() => { void prompt.refetch(); }} /> : <>
@@ -229,6 +251,8 @@ function MachinePanel() {
             ['Score', result.data.score], ['Average FPS', result.data.average_fps], ['Low FPS', result.data.p1_low_fps], ['Peak VRAM', `${Math.round(result.data.peak_vram_mb)} MB`],
             ['Frames measured', result.data.frames_processed], ['Bottleneck', result.data.bottleneck], ['Result', result.data.badge],
           ]} />}
+          <BenchmarkProfiles rows={profiles.data ?? []} busy={applyProfile.isPending} onApply={(profile) => askFirst({ title: `Apply settings from benchmark ${profile.run_id}?`, facts: ['This changes settings recommended for the device that ran this benchmark.'], verb: 'Apply', digest: () => profile.run_id, run: async () => { await applyProfile.mutateAsync({ run_id: profile.run_id, recommended_settings: profile.recommended_settings }); notify(`Applied benchmark profile ${profile.run_id}`); } })} />
+          {profiles.isError && <p className="settings-note" role="status">Benchmark history is unavailable: {messageOf(profiles.error)}</p>}
           {benchmark.isError && <p className="settings-note" role="alert">Could not start benchmark: {messageOf(benchmark.error)}</p>}
           {cancelBench.isError && <p className="settings-note" role="alert">Could not cancel benchmark: {messageOf(cancelBench.error)}</p>}
           {result.isError && <p className="settings-note" role="status">No benchmark report could be read: {messageOf(result.error)}</p>}
@@ -249,6 +273,24 @@ function MachinePanel() {
       </section>
     </div>
   );
+}
+
+function HealthChecks({ hardware }: { hardware: ReturnType<typeof useHardware>['data'] }) {
+  const client = useQueryClient();
+  const meta = useMeta();
+  const runtime = useRuntimeReport();
+  const telemetry = useSystemTelemetry();
+  const checks = buildHealthChecks({ hardware, system: telemetry.last, meta: meta.data, runtime: runtime.data });
+  const state = (status: string) => status === 'ok' ? 'ready' : status === 'bad' ? 'program' : status === 'warn' ? 'caution' : 'idle';
+  return <section className="settings-block" aria-labelledby="health-title"><header className="settings-subhead"><div><h2 id="health-title">Health checks</h2><p>Provider, hardware headroom, fallbacks and the latest runtime warnings.</p></div><Button busy={runtime.isFetching} onClick={() => { void refreshHardware(client).catch((e) => notify(messageOf(e), 'error')); void runtime.refetch(); void refreshSystemTelemetry(); }}>Check again</Button></header>
+    <div className="settings-table" role="table" aria-label="Machine health checks"><div role="row" className="settings-table-head"><span role="columnheader">Check</span><span role="columnheader">State</span><span role="columnheader" aria-label="Spacer" /><span role="columnheader">Reported details</span><span role="columnheader" aria-label="Spacer" /></div>{checks.map((check) => <div role="row" key={check.id}><span role="cell">{check.label}</span><span role="cell"><Tally state={state(check.status)}>{check.status}</Tally></span><span role="cell" aria-hidden="true" /><span role="cell">{check.detail}</span><span role="cell" aria-hidden="true" /></div>)}</div>
+    {telemetry.error && <p className="settings-note" role="status">Live system telemetry is unavailable: {telemetry.error}</p>}
+  </section>;
+}
+
+function BenchmarkProfiles({ rows, busy, onApply }: { rows: SavedProfile[]; busy: boolean; onApply: (profile: SavedProfile) => void }) {
+  if (!rows.length) return null;
+  return <details className="settings-block" data-testid="benchmark-profiles"><summary className="cursor-pointer font-semibold">Benchmark history · {rows.length} runs</summary><ul className="mt-2 space-y-1">{rows.map((row) => <li key={row.run_id} className="settings-actions"><span>{row.timestamp.replace('T', ' ').slice(0, 16)}</span><span>{row.workload}</span><span>Score {row.score}</span><span>{row.avg_fps.toFixed(1)} fps</span>{row.applied && <Tally state="ready">Applied</Tally>}<Button size="sm" disabled={busy} onClick={() => onApply(row)}>Apply</Button></li>)}</ul></details>;
 }
 const numberText = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(1) : '—');
 const showValue = (value: unknown): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value) : null);
