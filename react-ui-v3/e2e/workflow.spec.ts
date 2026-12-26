@@ -15,18 +15,16 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId(HOST_TEST_IDS.viewport)).toBeVisible();
 
-  // A scope change may ask for consent during the next click. Do not click a second time while its first authorization is working.
+  // Each new scope asks for permission 220 ms after the last change, so on a slow machine one question can follow another at once.
+  // Answer only one that waits for an answer, never wait for "no question", and let the blocked click come back here for the next.
   const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog }).last(); // the one before may still be fading out
+  const waiting = consentDialog.filter({ has: page.locator('[data-testid="two-step"][data-state="armed"]') });
   let asked = 0;
-  await page.addLocatorHandler(consentDialog, async (dialog) => {
-    asked += 1;
-    const state = await dialog.evaluateAll((elements) =>
-      elements[0]?.querySelector('[data-testid="two-step"]')?.getAttribute('data-state') ?? null,
-    );
-    if (state === null || state === 'working') return;
-    expect(state).toBe('armed');
-    await dialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
-  });
+  await page.addLocatorHandler(consentDialog, async () => {
+    if (!(await waiting.count())) return;
+    const answered = await waiting.getByRole('button', { name: NAMES.twoStepConfirmButton }).click({ timeout: 2000 }).then(() => true, () => false);
+    if (answered) asked += 1;
+  }, { noWaitAfter: true });
 
   // Add source image
   const sourceInput = page.getByLabel(NAMES.addSourceInputLabel);
