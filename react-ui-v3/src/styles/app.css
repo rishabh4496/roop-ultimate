@@ -2,6 +2,55 @@
 @import '@fontsource-variable/archivo/wdth.css';
 @import '@fontsource-variable/geist/wght.css';
 @import '@fontsource-variable/jetbrains-mono/wght.css';
+@import './controls.css' layer(components);
+@import './shell.css' layer(components);
+
+/* The tokens as utilities: bg-panel, text-text-2, border-line, text-label, rounded-card. Tailwind's own palette and type scale are
+   switched off, so nothing outside docs/UI_V3_DESIGN_SYSTEM.md can be typed by accident. */
+@theme inline reference {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-chassis: var(--chassis);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-lifted: var(--lifted);
+  --color-well: var(--well);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-edge: var(--edge);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-engrave: var(--engrave);
+  --color-on-engrave: var(--on-engrave);
+  --color-key: var(--key);
+  --color-on-key: var(--on-key);
+  --color-program: var(--tally-program);
+  --color-ready: var(--tally-ready);
+  --color-caution: var(--caution);
+  --text-*: initial;
+  --text-tick: 11px;
+  --text-tick--line-height: 16px;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
+  --text-lead: 15px;
+  --text-lead--line-height: 20px;
+  --text-title: 18px;
+  --text-title--line-height: 24px;
+  --text-display: 24px;
+  --text-display--line-height: 32px;
+  --font-*: initial;
+  --font-ui: var(--font-ui);
+  --font-panel: var(--font-panel);
+  --font-mono: var(--font-mono);
+  --radius-*: initial;
+  --radius-control: var(--radius-control);
+  --radius-card: var(--radius-card);
+  --radius-sheet: var(--radius-sheet);
+}
 
 /* Tokens. docs/UI_V3_DESIGN_SYSTEM.md says what each is for. Canvases read these with getComputedStyle. */
 :root {
@@ -12,6 +61,7 @@
   --well: #0a0a0b;
   --line: rgb(236 236 232 / 0.09);
   --line-strong: rgb(236 236 232 / 0.2);
+  --edge: rgb(236 236 232 / 0.4);
   --text: #ecece8;
   --text-2: #b8b8b2;
   --text-3: #94948e;
@@ -23,8 +73,8 @@
   --tally-ready: #63c486;
   --caution: #e8a04a;
   --series-1: #e8c33c;
-  --series-2: #8fb4cc;
-  --series-3: #b8b8b2;
+  --series-2: #6aa9d8;
+  --series-3: #8a8a84;
   --font-ui: 'Geist Variable', system-ui, sans-serif;
   --font-panel: 'Archivo Variable', 'Geist Variable', sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
@@ -46,10 +96,45 @@
   --well: #232323;
   --line: rgb(255 255 255 / 0.12);
   --line-strong: rgb(255 255 255 / 0.28);
+  --edge: rgb(255 255 255 / 0.48);
   --text: #f4f4f1;
   --text-2: #d0d0ca;
   --text-3: #bcbcb6;
   --tally-program: #ff9f96;
   --tally-ready: #82d9a2;
   --caution: #f0b467;
+  --series-3: #a8a8a2;
 }
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--chassis);
+    color: var(--text);
+    font: 400 13px/18px var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    overflow-wrap: anywhere;
+  }
+  * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  h1, h2, h3 { font-family: var(--font-panel); font-stretch: 112%; font-weight: 600; }
+  h1 { font-size: 18px; line-height: 24px; }
+  h2 { font-size: 13px; line-height: 20px; }
+  h3 { font-size: 13px; line-height: 18px; }
+  code, kbd, pre, samp { font-family: var(--font-mono); font-size: 12px; }
+  svg.lucide { width: 16px; height: 16px; flex: none; stroke-width: 1.5; }
+  button, label, summary, [role='tab'], [role='menuitem'] { user-select: none; }
+  button, select, label, summary, a { cursor: default; }
+  ::selection { background: var(--engrave); color: var(--on-engrave); }
+  :focus-visible { outline: 2px solid var(--engrave); outline-offset: 2px; }
+  :is(main, dialog):focus-visible { outline: none; }
+}
+
+@layer utilities {
+  /* Numbers, timecode, ids and paths. */
+  .figures { font: 400 12px/16px var(--font-mono); font-variant-numeric: tabular-nums; }
+}
+
+/* Lite, or a system that asks for less: the same interface, standing still. */
+:root[data-motion='lite'] :is(*, *::before, *::after, ::backdrop) { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; }
