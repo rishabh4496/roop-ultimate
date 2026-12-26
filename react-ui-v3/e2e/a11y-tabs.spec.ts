@@ -62,7 +62,7 @@ for (const chassis of ['carbon', 'surround'] as const) {
     await dismissAutoConsent(page);
 
     for (const btnName of ['People and angles', 'Face pairs', 'Faceset builder', 'Blend identities']) {
-      await page.getByRole('button', { name: btnName }).click();
+      await page.getByRole('tab', { name: btnName }).click();
       await page.waitForTimeout(200);
       expect.soft(await severeViolations(page), `${chassis}/faces/${btnName}`).toEqual([]);
     }
@@ -74,12 +74,11 @@ for (const chassis of ['carbon', 'surround'] as const) {
   });
 
   test(`Face Manager populated builder passes axe (${chassis})`, async ({ page }) => {
-    test.fail(true, 'FaceManager.tsx:203 buttons visible text "−1"/"+1" does not match aria-label "Previous frame"/"Next frame" (label-content-name-mismatch)');
     await page.goto('#/faces', { waitUntil: 'domcontentloaded' });
     await setChassis(page, chassis);
     await dismissAutoConsent(page);
 
-    await page.getByRole('button', { name: 'Faceset builder' }).click();
+    await page.getByRole('tab', { name: 'Faceset builder' }).click();
     const dlg = page.locator('dialog[open][role="alertdialog"]').last();
     await page.getByLabel('Add face images or a clip').setInputFiles({ name: 'walk.mp4', mimeType: 'video/mp4', buffer: PNG_1X1 });
     await dlg.waitFor({ state: 'visible', timeout: 2000 });
@@ -129,7 +128,6 @@ for (const chassis of ['carbon', 'surround'] as const) {
   });
 
   test(`Settings scanned storage table passes axe (${chassis})`, async ({ page }) => {
-    test.fail(true, 'Settings.tsx:161-162 role="table" rows lack role="columnheader"/role="cell" children (aria-required-children)');
     await page.goto('#/settings', { waitUntil: 'domcontentloaded' });
     await setChassis(page, chassis);
     await dismissAutoConsent(page);

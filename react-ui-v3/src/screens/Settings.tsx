@@ -1,7 +1,7 @@
 // Engine settings come from the generated schema. Machine actions use the typed query ports; visual preferences stay local.
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useStore } from 'zustand';
+import { create, useStore } from 'zustand';
 import schema from '@schema';
 import { askFirst } from '@state/ask';
 import { notify } from '@state/notices';
@@ -12,7 +12,7 @@ import { useStudio } from '../engine/studio';
 import { copyText } from '../engine/models/outputActions';
 import { buildHealthChecks } from '../engine/models/settingsHealth';
 import { refreshSystemTelemetry, useSystemTelemetry } from '../engine/models/telemetry';
-import { differsFromDefault, exportDoc, matches, parseImport, type SettingItem } from '../engine/models/settingsModel';
+import { differsFromDefault, exportDoc, matches, parseImport, sameValue, type SettingItem } from '../engine/models/settingsModel';
 import { oneOf, usePref } from '../engine/models/prefs';
 import { motionStore, setMotionTier, type MotionTier } from '../motion3d/motionGovernor';
 import { setChassis, useShell, type Chassis } from '../shell/shellStore';
@@ -43,7 +43,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 const SHORTCUTS: ShortcutGroup[] = [{ title: 'Settings', items: [
-  { keys: ['Ctrl', 'F'], label: 'Search engine settings' }, { keys: ['Ctrl', 'S'], label: 'Save staged settings' }, { keys: ['Alt', 'R'], label: 'Open reset and defaults' },
+  { keys: ['Ctrl', 'F'], label: 'Search engine settings' }, { keys: ['Ctrl', 'S'], label: 'Save staged settings' }, { keys: ['Alt', 'R'], label: 'Reset all to this machine’s defaults' },
 ] }];
 const pretty = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v ?? ''));
 const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } => {
@@ -68,6 +68,22 @@ function Editor({ item, value, options, changed, reset, onChange }: { item: Sett
   return <TextInput {...common} layout="row" label={item.label} value={String(value ?? '')} onCommit={onChange} figures={item.key.includes('path') || item.key.includes('template')} />;
 }
 
+/** Edits waiting for Save. Kept outside the screen, so another tab or page does not throw them away. */
+const useDraft = create<{ draft: Record<string, unknown> }>()(() => ({ draft: {} }));
+const setDraft = (draft: Record<string, unknown>) => useDraft.setState({ draft });
+function stage(patch: Record<string, unknown>) {
+  const saved = useStudio.getState().settings ?? {};
+  setDraft(Object.fromEntries(Object.entries({ ...useDraft.getState().draft, ...patch }).filter(([key, value]) => !sameValue(value, saved[key]))));
+}
+/** Clears only what the engine accepted: a refused save, or an edit made meanwhile, stays staged. */
+async function saveDraft() {
+  const { draft } = useDraft.getState();
+  const n = Object.keys(draft).length;
+  if (!n) return;
+  try { await useStudio.getState().setSettings(draft, { confirm: true }); stage({}); notify(`Saved ${n} setting${n === 1 ? '' : 's'}`); }
+  catch (e) { notify(`Could not save settings: ${messageOf(e)}`, 'error'); }
+}
+
 function Configuration() {
   const studio = useStudioSettings();
   const defaultsQuery = useSettingsDefaults();
@@ -75,7 +91,8 @@ function Configuration() {
   const [search, setSearch] = useState('');
   const [section, setSection] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
-  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const draft = useDraft((s) => s.draft);
+  const panel = useRef<HTMLDivElement>(null);
   const [auto, setAuto] = usePref('settings.autoApply', false, oneOf(true, false));
   const defaults = defaultsQuery.data ?? studio.defaults;
   const values = { ...studio.settings, ...draft };
@@ -83,8 +100,7 @@ function Configuration() {
   const items = SETTING_ITEMS.filter((item) => (!section || item.section === section) && matches(item, search) && (!changedOnly || differsFromDefault(item, values[item.key], defaults)));
   const countChanged = SETTING_ITEMS.filter((item) => differsFromDefault(item, values[item.key], defaults)).length;
   const sectionChanged = SETTING_ITEMS.some((item) => item.section === section && differsFromDefault(item, values[item.key], defaults));
-  const applyChanges = async (patch: Record<string, unknown>) => { if (auto) await studio.setSettings(patch); else setDraft((current) => ({ ...current, ...patch })); };
-  const saveDraft = async () => { if (!dirty) return; try { await studio.setSettings(draft); setDraft({}); } catch (e) { notify(`Could not save settings: ${messageOf(e)}`, 'error'); } };
+  const applyChanges = async (patch: Record<string, unknown>) => { if (auto) await studio.setSettings(patch, { confirm: true }); else stage(patch); };
   const resetSection = (name: string) => {
     if (!defaults) return;
     const patch = Object.fromEntries(SETTING_ITEMS.filter((item) => item.section === name && Object.hasOwn(defaults, item.key) && differsFromDefault(item, values[item.key], defaults)).map((item) => [item.key, defaults[item.key]]));
@@ -100,9 +116,9 @@ function Configuration() {
     const patch = Object.fromEntries(SETTING_ITEMS.filter((item) => Object.hasOwn(defaults, item.key) && differsFromDefault(item, values[item.key], defaults)).map((item) => [item.key, defaults[item.key]]));
     if (!Object.keys(patch).length) { notify('All settings are already at this machine’s defaults', 'info'); return; }
     const labels = SETTING_ITEMS.filter((item) => item.key in patch).map((item) => item.label);
-    askFirst({ title: `Reset ${labels.length} engine settings?`, facts: [labels.slice(0, 8).join(', '), `${labels.length} setting${labels.length === 1 ? '' : 's'} will be saved to this machine’s defaults.`], verb: 'Reset all',
+    askFirst({ title: `Reset ${labels.length} engine settings?`, facts: [labels.slice(0, 8).join(', '), `${labels.length} setting${labels.length === 1 ? '' : 's'} will return to this machine’s defaults.`], verb: 'Reset all',
       digest: () => JSON.stringify(SETTING_ITEMS.map((item) => [item.key, studio.settings?.[item.key]])),
-      run: async () => { await applyChanges(patch); notify(`Reset ${labels.length} settings to default`); },
+      run: async () => { await applyChanges(patch); notify(`${auto ? 'Reset' : 'Staged'} ${labels.length} settings to default`); },
     });
   };
   useCommands([{ id: 'settings.reset', label: 'Reset engine settings to defaults', group: 'Settings', run: resetAll, disabled: defaults && countChanged ? undefined : 'No known setting differs from its defaults' }, { id: 'settings.save', label: 'Save staged settings', group: 'Settings', hint: 'Ctrl S', run: () => { void saveDraft(); }, disabled: dirty ? undefined : 'No staged settings to save' }]);
@@ -125,15 +141,32 @@ function Configuration() {
       run: async () => { await applyChanges(Object.fromEntries(changes.map(({ item, to }) => [item.key, to]))); notify(`${auto ? 'Applied' : 'Staged'} ${changes.length} settings`); },
     });
   };
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.shiftKey || document.querySelector('dialog[open]')) return;
+    const key = e.key.toLowerCase();
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (ctrl && key === 's') {
+      e.preventDefault();
+      // A text field hands its value over when it loses focus.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      void saveDraft();
+    } else if (ctrl && key === 'f') { e.preventDefault(); panel.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); }
+    else if (e.altKey && !e.ctrlKey && key === 'r') { e.preventDefault(); resetAll(); }
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
   if (!studio.settings) return <Empty title="Engine settings are not available">Start or reconnect the engine to read its schema values.</Empty>;
   return (
-    <div className="settings-panel">
+    <div ref={panel} className="settings-panel">
       <div className="settings-toolbar">
         <SearchBox label="Search settings" value={search} onChange={setSearch} />
         <Select label="Section" value={section} options={[{ value: '', label: 'All sections' }, ...SECTION_OPTIONS]} onChange={setSection} />
         <Button disabled={!section || !defaults || !sectionChanged} why="Choose a section that differs from its defaults" onClick={() => resetSection(section)}>Reset section</Button>
         <Button pressed={changedOnly} onClick={() => setChangedOnly((v) => !v)}>Changed · {countChanged}</Button>
-        <Button pressed={auto} onClick={() => setAuto((value) => !value)}>Apply as I change</Button>
+        <Button pressed={auto} onClick={() => { if (!auto) void saveDraft(); setAuto(!auto); }}>Apply as I change</Button>
         <span className="count">{items.length} shown</span>
         <span className="ml-auto flex flex-wrap gap-2"><Button onClick={exportSettings}>Export</Button><label className="push" data-variant="plain" data-size="md">Import<input className="sr-only" type="file" accept="application/json,.json" aria-label="Import settings file" onChange={(e) => { const file = e.target.files?.[0]; e.currentTarget.value = ''; if (file) void importSettings(file); }} /></label><Button variant="danger" disabled={!defaults || countChanged === 0} why="Nothing differs from the machine defaults" onClick={resetAll}>Reset defaults</Button></span>
       </div>
@@ -142,10 +175,10 @@ function Configuration() {
         {items.map((item) => {
           const value = values[item.key] ?? fields[item.key].default;
           const changed = differsFromDefault(item, value, defaults);
-          return <Editor key={item.key} item={item} value={value} options={optionsFor(item, meta)} changed={changed} reset={() => { void resetItem(item); }} onChange={(next) => { void applyChanges({ [item.key]: next }); }} />;
+          return <Editor key={item.key} item={item} value={value} options={optionsFor(item, meta)} changed={changed} reset={() => { void resetItem(item); }} onChange={(next) => { if (auto) void studio.setSettings({ [item.key]: next }); else stage({ [item.key]: next }); }} />;
         })}
       </div>}
-      {dirty > 0 && <div className="settings-subhead" role="region" aria-label="Unsaved settings"><span aria-live="polite">{dirty} staged change{dirty === 1 ? '' : 's'}</span><div className="flex gap-2"><Button variant="quiet" onClick={() => setDraft({})}>Discard</Button><Button variant="key" onClick={() => { void saveDraft(); }}>Save settings · Ctrl+S</Button></div></div>}
+      {dirty > 0 && <div className="settings-subhead" role="region" aria-label="Unsaved settings"><span aria-live="polite">{dirty} staged change{dirty === 1 ? '' : 's'}</span><div className="flex gap-2"><Button variant="quiet" onClick={() => { setDraft({}); notify('Discarded the unsaved changes', 'info'); }}>Discard</Button><Button variant="key" onClick={() => { void saveDraft(); }}>Save settings · Ctrl+S</Button></div></div>}
     </div>
   );
 }

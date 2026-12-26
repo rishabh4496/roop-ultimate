@@ -24,11 +24,24 @@ function BuilderFacePreview({ face, index, score, faceSize, frontality }: { face
   const drag = useRef<{ pointer: number; x: number; y: number; startX: number; startY: number } | null>(null);
   const dragged = useRef(false);
   const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
-  const reset = () => setView({ scale: 1, x: 0, y: 0 });
-  const zoomBy = (factor: number) => setView((current) => {
+  const zoomBy = useCallback((factor: number) => setView((current) => {
     const scale = Math.max(1, Math.min(8, current.scale * factor));
     return scale === 1 ? { scale, x: 0, y: 0 } : { ...current, scale };
-  });
+  }), []);
+  const reset = () => setView({ scale: 1, x: 0, y: 0 });
+  const panTo = (x: number, y: number) => {
+    const maxX = (surface.current?.clientWidth ?? 0) * (view.scale - 1) / 2;
+    const maxY = (surface.current?.clientHeight ?? 0) * (view.scale - 1) / 2;
+    setView((current) => ({ ...current, x: Math.max(-maxX, Math.min(maxX, x)), y: Math.max(-maxY, Math.min(maxY, y)) }));
+  };
+  // React listens to the wheel passively, and this one has to keep the page from zooming.
+  useEffect(() => {
+    const el = surface.current;
+    if (!el) return;
+    const roll = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015)); } };
+    el.addEventListener('wheel', roll, { passive: false });
+    return () => el.removeEventListener('wheel', roll);
+  }, [zoomBy]);
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || view.scale <= 1) return;
     dragged.current = false;
@@ -39,10 +52,7 @@ function BuilderFacePreview({ face, index, score, faceSize, frontality }: { face
     const start = drag.current;
     if (!start || start.pointer !== e.pointerId) return;
     if (Math.abs(e.clientX - start.startX) > 3 || Math.abs(e.clientY - start.startY) > 3) dragged.current = true;
-    const box = surface.current;
-    const maxX = (box?.clientWidth ?? 0) * (view.scale - 1) / 2;
-    const maxY = (box?.clientHeight ?? 0) * (view.scale - 1) / 2;
-    setView((current) => ({ ...current, x: Math.max(-maxX, Math.min(maxX, start.x + e.clientX - start.startX)), y: Math.max(-maxY, Math.min(maxY, start.y + e.clientY - start.startY)) }));
+    panTo(start.x + e.clientX - start.startX, start.y + e.clientY - start.startY);
   };
   const finishPan = () => { drag.current = null; };
   const onKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -52,12 +62,12 @@ function BuilderFacePreview({ face, index, score, faceSize, frontality }: { face
     else if (view.scale > 1 && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const step = e.shiftKey ? 120 : 30;
-      setView((current) => ({ ...current, x: current.x + (e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0), y: current.y + (e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0) }));
+      panTo(view.x + (e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0), view.y + (e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0));
     }
   };
   return <section className="fm-face-preview" aria-label={`Selected builder face ${index + 1}`}>
     <header><strong>Face {index + 1} of builder</strong><div className="flex items-center gap-1"><Button size="sm" aria-label="Zoom out" disabled={view.scale <= 1} onClick={() => zoomBy(0.8)}><ZoomOut aria-hidden="true" /></Button><Button size="sm" aria-label="Fit to view" onClick={reset}>{Math.round(view.scale * 100)}%</Button><Button size="sm" aria-label="Zoom in" onClick={() => zoomBy(1.25)}><ZoomIn aria-hidden="true" /></Button></div></header>
-    <button ref={surface} type="button" className="fm-face-preview-surface" aria-label={`Selected face ${index + 1}. Click to toggle zoom, Ctrl+wheel, or drag to pan when zoomed.`} onClick={() => { if (dragged.current) { dragged.current = false; return; } if (view.scale > 1) reset(); else zoomBy(2.5); }} onKeyDown={onKeyDown} onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015)); } }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishPan} onPointerCancel={finishPan}>
+    <button ref={surface} type="button" className="fm-face-preview-surface" aria-label={`Selected face ${index + 1}. Click to toggle zoom, Ctrl+wheel, or drag to pan when zoomed.`} onClick={() => { if (dragged.current) { dragged.current = false; return; } if (view.scale > 1) reset(); else zoomBy(2.5); }} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishPan} onPointerCancel={finishPan}>
       <img src={face} alt="" draggable={false} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }} />
     </button>
     <dl><div><dt>Quality</dt><dd>{typeof score === 'number' ? `${(score * 100).toFixed(0)}%` : 'Not reported'}</dd></div><div><dt>Face size</dt><dd>{typeof faceSize === 'number' ? `${faceSize}px` : 'Not reported'}</dd></div><div><dt>Frontality</dt><dd>{typeof frontality === 'number' ? `${Math.round(frontality * 100)}%` : 'Not reported'}</dd></div></dl>
@@ -247,14 +257,12 @@ function Builder() {
   const removeMany = async (indices: number[]) => {
     const valid = [...new Set(indices)].filter((index) => index >= 0 && index < state.faces.length).sort((a, b) => b - a);
     if (!valid.length || busy) return;
-    if (valid.length > 1 && !await confirmFirst({ title: `Remove ${valid.length} selected faces?`, verb: 'Remove' })) return;
+    if (!await confirmFirst({ title: valid.length === 1 ? `Remove face ${valid[0]! + 1}?` : `Remove ${valid.length} faces?`, verb: 'Remove' })) return;
     setBusy('remove'); setError('');
-    let removing = Promise.resolve<BuilderReply | undefined>(undefined);
-    for (const index of valid) removing = removing.then(() => postJSON<BuilderReply>('/api/facemgr/remove', { index }, { timeout: 0 }));
-    void removing.then((reply) => {
-      if (reply) take(reply);
-      setPicked(new Set());
-    }).catch((e: unknown) => setError(messageOf(e))).then(() => setBusy(''));
+    // Every answer is shown at once: if a later one fails, the numbers on screen still match the engine's.
+    let removing = Promise.resolve();
+    for (const index of valid) removing = removing.then(() => postJSON<BuilderReply>('/api/facemgr/remove', { index }, { timeout: 0 })).then(take);
+    void removing.catch((e: unknown) => setError(messageOf(e))).then(() => { setPicked(new Set()); setBusy(''); });
   };
   const build = () => {
     if (!state.faces.length || busy) return;

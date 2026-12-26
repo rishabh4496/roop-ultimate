@@ -1,5 +1,5 @@
 // Completed runs, what changed between them, and the stage measurements each one recorded.
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { FileJson, FileSpreadsheet, FolderOpen, GitCompare, History as HistoryIcon, Pin, RotateCcw, Trash2, X } from 'lucide-react';
 import { notify } from '@state/notices';
@@ -135,6 +135,17 @@ export default function History() {
   ];
   useCommands(commands);
   useShortcuts(SHORTCUTS);
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!selected || e.key.toLowerCase() !== 'r' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+    if (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable="true"],dialog[open]')) return;
+    e.preventDefault();
+    void queueRun(selected);
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
   const detail: Side | null = selected ? { title: pair.length === 2 ? 'Run comparison' : runName(selected), padded: true,
     body: <RunDetails key={`${selected.id}:${pair.map((r) => r.id).join(':')}`} run={selected} pair={pair} current={current} files={outputs.data?.files ?? []} presets={presets.data ?? []} onExport={(name, preset) => { void exportOutput(name, preset); }} /> } : null;
   return (

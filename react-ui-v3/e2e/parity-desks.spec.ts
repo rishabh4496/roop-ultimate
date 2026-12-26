@@ -90,3 +90,57 @@ test('Settings only enables storage deletion for items the engine marks safe', a
   await expect(review.getByRole('button', { name: 'Delete' })).toBeDisabled();
   expect(v3.errors).toEqual([]);
 });
+
+test('Settings keep staged edits across tabs and after a refused save; Ctrl+S saves', async ({ page, v3 }) => {
+  let refuse = true;
+  await page.route((u) => u.pathname === '/api/settings', (r) => (r.request().method() === 'POST' && refuse ? r.fulfill({ status: 422, json: { detail: 'max_threads is out of range' } }) : r.fallback()));
+  await page.goto('#/settings', { waitUntil: 'domcontentloaded' });
+  const threads = page.getByRole('spinbutton', { name: 'Max threads' });
+  await threads.fill('17');
+  await threads.press('Enter');
+  await page.getByRole('tab', { name: 'Machine' }).click();
+  await page.getByRole('tab', { name: 'Configuration' }).click();
+  await expect(threads).toHaveValue('17');
+  await page.getByRole('button', { name: /Save settings/ }).click();
+  await expect(page.getByText(/Could not save settings/).first()).toBeVisible();
+  await expect(page.getByText('1 staged change')).toBeVisible();
+  refuse = false;
+  const saved = page.waitForRequest((r) => r.url().endsWith('/api/settings') && r.method() === 'POST');
+  await page.keyboard.press('Control+s');
+  expect((await saved).postDataJSON()).toMatchObject({ max_threads: 17 });
+  await expect(page.getByText('1 staged change')).toHaveCount(0);
+  await page.keyboard.press('Control+f');
+  await expect(page.getByLabel('Search settings')).toBeFocused();
+  // The refused save is the only error allowed.
+  expect(v3.errors.splice(0).filter((e) => !e.includes('status of 422'))).toEqual([]);
+});
+
+test('Face Manager shows what is left when removing several faces fails half way', async ({ page, v3 }) => {
+  const face = `data:image/png;base64,${PNG_1X1.toString('base64')}`;
+  let left = 3;
+  await page.route((u) => u.pathname === '/api/facemgr/remove', (r) => {
+    if ((r.request().postDataJSON() as { index: number }).index >= 0) {
+      if (left === 2) return r.fulfill({ status: 500, json: { detail: 'stopped' } });
+      left -= 1;
+    }
+    return r.fulfill({ json: { faces: Array(left).fill(face), scores: Array(left).fill(0.9), meta: Array(left).fill({}) } });
+  });
+  await page.goto('#/faces', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('tab', { name: 'Faceset builder' }).click();
+  await page.getByRole('button', { name: 'Select all' }).click();
+  await page.getByRole('button', { name: 'Remove selected' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText(/Face set operation failed/)).toBeVisible();
+  await expect(page.getByAltText(/^Builder face/)).toHaveCount(2);
+  expect(v3.errors.splice(0).filter((e) => !e.includes('status of 500'))).toEqual([]);
+});
+
+test('History queues a re-render of the open run with R', async ({ page, v3 }) => {
+  await page.goto('#/history', { waitUntil: 'domcontentloaded' });
+  await page.locator('.history-row button').first().click();
+  const queued = page.waitForRequest((r) => r.url().endsWith('/api/queue/add'), { timeout: 10_000 });
+  await page.keyboard.press('r');
+  await queued;
+  await expect(page.getByText(/Queued “/).first()).toBeVisible();
+  expect(v3.errors).toEqual([]);
+});
