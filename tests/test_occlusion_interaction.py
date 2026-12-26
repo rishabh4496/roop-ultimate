@@ -39,8 +39,10 @@ import occlusion_gates as gates      # noqa: E402
 def metrics(tmp_path_factory):
     import occlusion_interaction as oi
     import synthetic_scenes as sc
-    if not all(os.path.isfile(sc.faceset_png(n)) for n in (sc.TARGET, sc.BYSTANDER, sc.SOURCE)):
-        pytest.skip('no local facesets; name three in ROOP_TEST_FACESETS')
+    required = (sc.faceset_png(sc.TARGET), sc.faceset_png(sc.BYSTANDER),
+                os.path.join(sc.APP, 'facesets', f'{sc.SOURCE}.fsz'))
+    if not all(os.path.isfile(path) for path in required):
+        pytest.skip('needs local target/bystander PNGs and a source .fsz; set ROOP_TEST_FACESETS')
     return oi.run_all(str(tmp_path_factory.mktemp('s19')))
 
 
