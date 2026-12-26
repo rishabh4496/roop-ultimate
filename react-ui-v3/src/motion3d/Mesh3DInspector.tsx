@@ -219,7 +219,7 @@ export default function Mesh3DInspector({ onClose }: MeshInspectorProps) {
           onPointerMove={(event) => { const active = dragging.current; if (!active || active.id !== event.pointerId) return; orbit((event.clientX - active.x) * 0.007, (event.clientY - active.y) * 0.007); active.x = event.clientX; active.y = event.clientY; }}
           onPointerUp={(event) => { if (dragging.current?.id === event.pointerId) dragging.current = null; }}
           onPointerCancel={(event) => { if (dragging.current?.id === event.pointerId) dragging.current = null; }} />
-        <div className="mesh-inspector__axes" aria-label="Yaw pitch and roll axes">Yaw ↻ · Pitch ↕ · Roll ⟳<output ref={outputRef} /></div>
+        <output ref={outputRef} className="mesh-inspector__axes" aria-label="Yaw, pitch and roll" />
         <div className="mesh-inspector__message" role="status">{mesh.mode === 'fallback' ? 'Built-in fallback head · no published live 3DMM state' : 'Live 3DMM mesh'} · {mesh.sourceHash.slice(0, 12)}</div>
       </>}
       {webglError && <div className="mesh-inspector__loading" role="status">{webglError}</div>}

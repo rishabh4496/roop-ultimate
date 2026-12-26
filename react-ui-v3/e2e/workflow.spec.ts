@@ -72,6 +72,9 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await renderConsent.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
   await expect(renderConsent).toBeHidden();
   await expect.poll(() => v3.posted('/api/swap')).toBe(true);
+  await page.getByRole('tab', { name: 'Render' }).click();
+  await page.getByRole('button', { name: 'Head angles' }).click();
+  await expect(page.getByText('Turned').first()).toBeVisible();
   await page.getByRole('button', { name: NAMES.pauseRenderButton }).click();
   await expect.poll(() => v3.posted('/api/pause')).toBe(true);
   await page.getByRole('button', { name: NAMES.resumeRenderButton }).click();
@@ -133,6 +136,7 @@ test('3D inspector opens on demand', async ({ page }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: NAMES.open3dInspectorButton }).click();
   await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toBeVisible();
+  await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toContainText('Built-in fallback head');
 });
 
 test('upscale grid and parameter sweep trigger engine requests', async ({ page, v3 }) => {

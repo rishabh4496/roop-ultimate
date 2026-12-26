@@ -39,6 +39,14 @@ const SHORTCUTS: ShortcutGroup[] = [{
     { keys: ['M'], label: 'Split the scene here' },
     { keys: ['[', ']'], label: 'Previous or next scene' },
     { keys: ['B'], label: 'Mask brush' },
+    { keys: ['0'], label: 'Fit the picture' },
+    { keys: ['9'], label: 'Fill the viewport' },
+    { keys: ['1', '2', '4'], label: 'Set 100%, 200% or 400% zoom' },
+    { keys: ['+', '−'], label: 'Zoom in or out' },
+    { keys: ['L'], label: 'Toggle the pixel loupe' },
+    { keys: ['G'], label: 'Toggle picture guides' },
+    { keys: ['Shift', 'F'], label: 'Toggle fullscreen' },
+    { keys: ['\\'], label: 'Hold to peek at the original' },
   ],
 }];
 

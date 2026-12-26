@@ -10,6 +10,7 @@
 .lv-picture-pane, .lv-pane { min-width: 0; background: var(--panel); }
 .lv-picture { display: grid; place-items: center; min-height: 220px; max-height: 70vh; aspect-ratio: 16 / 9; overflow: hidden; background: var(--well); }
 .lv-picture > .viewport-host, .lv-picture > [data-testid='LiveViewportHost'] { width: 100%; height: 100%; }
+.lv-picture .viewport-grid__label { top: auto; bottom: 8px; right: 8px; }
 .lv-controls { display: grid; align-content: start; min-width: 0; gap: 1px; background: var(--line); }
 .lv-fields { display: grid; gap: 8px; }
 .lv-controls .pane-body { display: grid; gap: 12px; }
@@ -26,3 +27,6 @@
   .lv-picture { min-height: 180px; max-height: 50vh; }
   .lv-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.lv-source-select { display: flex; min-width: 0; align-items: end; gap: 8px; }
+.lv-source-select > :first-child { min-width: 0; flex: 1; }
+.lv-charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); margin-top: 12px; }

@@ -1,11 +1,16 @@
 // Completed runs, what changed between them, and the stage measurements each one recorded.
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { GitCompare, History as HistoryIcon, RotateCcw, Trash2, X } from 'lucide-react';
-import { useHistory, useOutputs, writes } from '@state/queries';
+import { FileJson, FileSpreadsheet, FolderOpen, GitCompare, History as HistoryIcon, Pin, RotateCcw, Trash2, X } from 'lucide-react';
+import { notify } from '@state/notices';
+import { useExportPresets, useHistory, useOutputs, writes } from '@state/queries';
 import { askFirst } from '@state/ask';
-import type { HistoryEntry, OutputFile, StageReport } from '../engine';
-import { diffSettings, facesPerSec, facesSwapped, filterRuns, hydrateRun, runName, runSettings, runStatus, show, sortRuns, timeOf } from '../engine/models/historyModel';
+import type { ExportPreset, HistoryEntry, OutputFile, StageReport } from '../engine';
+import { messageOf } from '../engine/api';
+import { diffSettings, facesPerSec, facesSwapped, filterRuns, hydrateRun, runName, runSettings, runStatus, show, sortRuns, timeOf, toCsv } from '../engine/models/historyModel';
+import { downloadText } from '../engine/models/format';
+import { reveal } from '../engine/models/outputActions';
+import { usePref } from '../engine/models/prefs';
 import { queueRun, applyRun } from '../history/reuse';
 import { useCommands, useShortcuts, type Command, type ShortcutGroup } from '../shell/commands';
 import { go, useRoute } from '../shell/router';
@@ -33,8 +38,10 @@ const stageRows = (run: HistoryEntry) => Object.entries(run.report?.stages ?? {}
 });
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) || path;
 
-function RunDetails({ run, pair, current, files }: { run: HistoryEntry; pair: HistoryEntry[]; current: Record<string, unknown>; files: OutputFile[] }) {
+function RunDetails({ run, pair, current, files, presets, onExport }: { run: HistoryEntry; pair: HistoryEntry[]; current: Record<string, unknown>; files: OutputFile[]; presets: ExportPreset[]; onExport: (name: string, preset: string) => void }) {
   const [at, setAt] = useState(0);
+  const [preset, setPreset] = useState('');
+  const presetKey = presets.some((p) => p.key === preset) ? preset : presets[0]?.key ?? '';
   const stages = stageRows(run);
   const focus = stages[Math.min(at, Math.max(0, stages.length - 1))];
   const a = pair[0];
@@ -76,7 +83,7 @@ function RunDetails({ run, pair, current, files }: { run: HistoryEntry; pair: Hi
       <section className="run-detail-section" aria-labelledby="run-provenance-title">
         <h3 id="run-provenance-title">Provenance log</h3>
         {!outputs.length ? <p className="text-text-3">No output was recorded for this run.</p> : <ul className="provenance-list">
-          {outputs.map(({ name, file }) => <li key={name}><span className="min-w-0 truncate">{fileName(name)}</span><span className="count">{file?.provenance_status ?? 'Unknown'}</span><span className="count">{file ? (file.content_verified ? 'Content verified' : 'Content not verified') : 'Output unavailable'}</span></li>)}
+          {outputs.map(({ name, file }) => <li key={name}><span className="min-w-0 truncate">{fileName(name)}</span><span className="count">{file?.provenance_status ?? 'Unknown'}</span><span className="count">{file ? (file.content_verified ? 'Content verified' : 'Content not verified') : 'Output unavailable'}</span>{file && <><Button size="sm" icon={FolderOpen} aria-label={`Show ${file.name} in folder`} onClick={() => { void reveal(file.absolute_path); }} />{presets.length > 0 && <div className="flex gap-1"><Select label={`Export preset for ${file.name}`} value={presetKey} options={presets.map((p) => ({ value: p.key, label: p.label }))} onChange={setPreset} /><Button size="sm" disabled={!presetKey} onClick={() => onExport(file.name, presetKey)}>Export</Button></div>}</>}</li>)}
         </ul>}
       </section>
     </div>
@@ -87,19 +94,26 @@ export default function History() {
   const { query } = useRoute();
   const history = useHistory();
   const outputs = useOutputs();
+  const presets = useExportPresets();
   const current = useStudio((s) => s.settings) ?? {};
   const del = useMutation(writes.deleteHistory);
+  const exportMutation = useMutation(writes.exportOutput);
   const [search, setSearch] = useState('');
   const [model, setModel] = useState('');
   const [enhancer, setEnhancer] = useState('');
   const [sort, setSort] = useState('time:desc');
   const [compare, setCompare] = useState<string[]>([]);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [status, setStatus] = useState<'' | 'pinned' | 'verified' | 'problems' | 'unverified'>('');
+  const [pinList, setPinList] = usePref<string[]>('history.pins', [], (v) => Array.isArray(v) && v.length <= 1000 && v.every((id) => typeof id === 'string'));
+  const pins = new Set(pinList);
   const [open, setOpen] = useState(query.run ?? '');
   const entries = (history.data ?? []).map(hydrateRun).filter((r): r is NonNullable<typeof r> => r !== null);
   const models = [...new Set(entries.map((r) => r.settings.swap_model).filter((v) => v != null).map(String))].sort();
   const enhancers = [...new Set(entries.map((r) => r.settings.selected_enhancer).filter((v) => v != null).map(String))].sort();
   const [sortKey, sortDir] = sort.split(':') as [SortKey, 'asc' | 'desc'];
-  const rows = sortRuns(filterRuns(entries, { query: search, model, enhancer }, new Set()), { key: sortKey, dir: sortDir });
+  const rows = sortRuns(filterRuns(entries, { query: search, model, enhancer, from, to, status }, pins), { key: sortKey, dir: sortDir });
   const pair = compare.map((id) => entries.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r);
   const selected = entries.find((r) => r.id === open) ?? pair.at(-1) ?? null;
   const totals = rows.reduce((sum, r) => ({ frames: sum.frames + (r.frames ?? 0), seconds: sum.seconds + (r.duration_s ?? 0) }), { frames: 0, seconds: 0 });
@@ -107,8 +121,12 @@ export default function History() {
   const remove = (run: HistoryEntry) => askFirst({
     title: `Delete “${runName(run)}” from history?`, facts: ['Its saved settings and run record will be removed.', 'The output files remain in Outputs.'], verb: 'Delete',
     digest: () => `${run.id}:${run.time}:${(run.outputs ?? []).join('|')}`,
-    run: async () => { await del.mutateAsync(run.id); setOpen((id) => id === run.id ? '' : id); setCompare((ids) => ids.filter((id) => id !== run.id)); },
+    run: async () => { await del.mutateAsync(run.id); setOpen((id) => id === run.id ? '' : id); setCompare((ids) => ids.filter((id) => id !== run.id)); setPinList((ids) => ids.filter((id) => id !== run.id)); },
   });
+  const exportOutput = async (name: string, preset: string) => {
+    try { const result = await exportMutation.mutateAsync({ source: name, preset }); notify(`Exported ${result.name}`); }
+    catch (e) { notify(messageOf(e), 'error'); }
+  };
   const commands: Command[] = [
     { id: 'history.refresh', label: 'Refresh run history', group: 'History', run: () => { void history.refetch(); } },
     { id: 'history.apply', label: 'Apply the open run to Studio', group: 'History', run: () => { if (selected) void applyRun(selected); }, disabled: selected ? undefined : 'Open a run first' },
@@ -117,8 +135,19 @@ export default function History() {
   ];
   useCommands(commands);
   useShortcuts(SHORTCUTS);
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!selected || e.key.toLowerCase() !== 'r' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+    if (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable="true"],dialog[open]')) return;
+    e.preventDefault();
+    void queueRun(selected);
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
   const detail: Side | null = selected ? { title: pair.length === 2 ? 'Run comparison' : runName(selected), padded: true,
-    body: <RunDetails key={`${selected.id}:${pair.map((r) => r.id).join(':')}`} run={selected} pair={pair} current={current} files={outputs.data?.files ?? []} /> } : null;
+    body: <RunDetails key={`${selected.id}:${pair.map((r) => r.id).join(':')}`} run={selected} pair={pair} current={current} files={outputs.data?.files ?? []} presets={presets.data ?? []} onExport={(name, preset) => { void exportOutput(name, preset); }} /> } : null;
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
       <h1 className="sr-only">History</h1>
@@ -126,12 +155,19 @@ export default function History() {
         <div><h2>Render history</h2><p>{history.data ? `${rows.length} runs · ${totals.frames.toLocaleString()} frames · ${duration(totals.seconds)} total render time` : 'Recorded runs and stage telemetry'}</p></div>
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox label="Search runs" value={search} onChange={setSearch} />
-          <Select label="Swapper" value={model} options={[{ value: '', label: 'All swappers' }, ...models.map((v) => ({ value: v, label: v }))]} onChange={setModel} />
-          <Select label="Restorer" value={enhancer} options={[{ value: '', label: 'All restorers' }, ...enhancers.map((v) => ({ value: v, label: v }))]} onChange={setEnhancer} />
-          <Select label="Sort runs" value={sort} options={SORTS} onChange={setSort} />
+          <Select hideLabel label="Swapper" value={model} options={[{ value: '', label: 'All swappers' }, ...models.map((v) => ({ value: v, label: v }))]} onChange={setModel} />
+          <Select hideLabel label="Restorer" value={enhancer} options={[{ value: '', label: 'All restorers' }, ...enhancers.map((v) => ({ value: v, label: v }))]} onChange={setEnhancer} />
+          <label className="history-date">From <input aria-label="From date" type="date" className="slot" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="history-date">To <input aria-label="To date" type="date" className="slot" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
+          <Select hideLabel label="Run status" value={status} options={[{ value: '', label: 'Any status' }, { value: 'pinned', label: 'Pinned' }, { value: 'verified', label: 'Verified' }, { value: 'problems', label: 'Has problems' }, { value: 'unverified', label: 'No report' }]} onChange={(value) => setStatus(value as typeof status)} />
+          <Select hideLabel label="Sort runs" value={sort} options={SORTS} onChange={setSort} />
+          <Button disabled={!rows.length} onClick={() => downloadText('roop-history.csv', toCsv(rows, pins), 'text/csv')}><FileSpreadsheet aria-hidden="true" /> CSV</Button>
+          <Button disabled={!rows.length} onClick={() => downloadText('roop-history.json', JSON.stringify(rows, null, 2), 'application/json')}><FileJson aria-hidden="true" /> JSON</Button>
+          {(from || to || status || search || model || enhancer) && <Button size="sm" variant="quiet" icon={X} onClick={() => { setFrom(''); setTo(''); setStatus(''); setSearch(''); setModel(''); setEnhancer(''); }}>Clear filters</Button>}
           <Button onClick={() => go('outputs')}>Outputs</Button>
         </div>
       </header>
+      {entries.length > 1 && <details className="history-note"><summary className="cursor-pointer">Run trends · {rows.length} visible</summary><LineChart label="Recorded speed, render time and faces per second by run" series={[{ name: 'FPS', values: [...rows].reverse().map((r) => r.fps ?? null) }, { name: 'Render seconds', values: [...rows].reverse().map((r) => r.duration_s ?? null) }, { name: 'Faces/s', values: [...rows].reverse().map((r) => facesPerSec(r)) }]} xLabel={(i) => String(i + 1)} format={(v) => number(v, 2)} height={150} /></details>}
       <Bench id="history" side={detail} onClose={() => { setOpen(''); setCompare([]); }} width={460}>
         {history.isPending ? <div className="p-3"><Skeleton lines={5} height={44} label="Loading run history" /></div>
           : history.isError ? <ErrorState title="Run history is unavailable" error={history.error} onRetry={() => { void history.refetch(); }} />
@@ -146,6 +182,7 @@ export default function History() {
                     </button>
                     <span className="figures">{String(run.settings.swap_model ?? '—')}</span><span className="figures">{number(run.frames, 0)}</span><span className="figures">{number(run.fps, 2)}</span><span className="figures">{duration(run.duration_s)}</span>
                     <Tally state={runStatus(run) === 'verified' ? 'ready' : runStatus(run) === 'problems' ? 'program' : 'caution'}>{runStatus(run)}</Tally>
+                    <Button size="sm" variant="quiet" icon={Pin} aria-label={`${pins.has(run.id) ? 'Unpin' : 'Pin'} run ${runName(run)}`} pressed={pins.has(run.id)} onClick={() => setPinList((ids) => ids.includes(run.id) ? ids.filter((id) => id !== run.id) : [...ids, run.id])} />
                     <Button size="sm" variant="quiet" icon={Trash2} aria-label={`Delete run ${runName(run)}`} busy={del.isPending && del.variables === run.id} onClick={() => remove(run)} />
                   </div>
                 )} />

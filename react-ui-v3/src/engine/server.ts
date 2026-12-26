@@ -249,4 +249,18 @@ export interface TrajectoryPose {
   faces?: Array<{ track: number; yaw: number | null; pitch: number | null; roll: number | null; flags: number; bbox: number[]; scale: number; state: string; opacity: number | null; visible_anchor_ratio: number | null; cutout: boolean }>;
 }
 
+/** A file a tool made (/api/extras/*). */
+export interface EditedFile { path: string; url: string; name: string; absolute_path: string; kind: 'image' | 'video' }
+export interface FaceRadar {
+  buckets: Record<string, { label: string; count: number }>; bucket_order: string[]; missing: string[]; total: number;
+  /** Degrees: + yaw is turned to the viewer's right, + pitch is tilted down. */
+  faces: Array<{ index: number; yaw: number; pitch: number; bucket: string; sharpness: number; score: number }>;
+  prune_preview: { remove: Array<{ index: number; reason: 'blurry' | 'duplicate' }> } | null;
+}
+export interface MorphCandidate { id: string; kind: 'source' | 'library' | 'facemgr'; label: string; thumb: string; faces?: number | null; available: boolean; reason: string | null }
+export interface MorphRequest { components: Array<{ id: string; weight: number }>; mode: 'slerp' | 'linear'; deidentify: { enabled: boolean; references: string[]; max_cosine?: number } }
+/** The new identity itself is not sent, only how close it is to each part. */
+export interface MorphSummary { components: Array<{ id: string; label: string }>; cosine_to_each: number[]; warning: string | null; deidentify: { satisfied: boolean; reason: string | null } | null }
+export interface RuntimeReport { sections?: Record<string, { status?: string; values?: Record<string, unknown> }> }
+
 export type { BlendDiagnostics, QueueJob, QueueSnapshot, Settings, TargetFaceInfo };

@@ -1,8 +1,9 @@
 // The running render in figures, and the report of the last one. Every number comes from the engine.
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
-import { useStageProfile, useTracking } from '@state/queries';
-import { engineTextOf, framesOf, fpsBasisWord, selectRenderProgress, useTelemetryStore, videoIoTextOf, type StageId } from '../engine';
+import { useQuery } from '@tanstack/react-query';
+import { queries, useStageProfile, useTracking } from '@state/queries';
+import { engineTextOf, framesOf, fpsBasisWord, headPoseModel, selectRenderProgress, useTelemetryStore, videoIoTextOf, type StageId } from '../engine';
 import { clock, downloadText, dur } from '../engine/models/format';
 import { boundHint, useSystemTelemetry } from '../engine/models/telemetry';
 import { STAGE_NAME, stageStatus } from '../engine/models/stageStatus';
@@ -81,6 +82,21 @@ export function LastRun() {
   );
 }
 
+const frameNow = () => Math.max(0, Math.floor(useTelemetryStore.getState().run.current_frame || 0));
+
+/** How the heads near the frame being rendered are turned: the angles the swap works with, not a second guess. */
+function HeadPose() {
+  const pose = useQuery(queries.headPose(frameNow));
+  const view = headPoseModel(pose.isError ? { available: false, reason: 'The head angles could not be read.' } : pose.data);
+  return (
+    <>
+      {view.faces.map((f) => <dl key={f.track} className="st-facts" aria-label={f.label}><dt>{f.label}</dt><dd>{f.note || 'seen'}</dd>{f.dials.map((d) => <div key={d.name} className="contents"><dt>{POSE_WORDS[d.name]}</dt><dd className="figures">{d.text}</dd></div>)}</dl>)}
+      <p className="st-note">{view.caption}{view.faces.length > 0 && ' + is to your right, down, or clockwise.'}</p>
+    </>
+  );
+}
+const POSE_WORDS = { yaw: 'Turned', pitch: 'Tilted', roll: 'Leaning' };
+
 /** Where the time of a frame goes, what the tracker did, and a report file to share when a render is slow. */
 export function Timing() {
   const windows = useFrameTiming((s) => s.windows);
@@ -104,6 +120,7 @@ export function Timing() {
         {profile.data?.enabled && profile.data.stages.slice(0, 8).map((s) => <Meter key={s.stage} label={s.stage} value={s.share} max={1} text={`${s.ms_per_call.toFixed(1)} ms`} />)}
         <Button size="sm" icon={Download} disabled={!stats.length} why="Nothing measured yet" onClick={share}>Save the timing report</Button>
       </Section>
+      {processing && <Section title="Head angles" defaultOpen={false}><HeadPose /></Section>}
       {rows.length > 0 && <Section title="Tracking" defaultOpen={false}><dl className="st-facts">{rows.map(([k, v]) => <div key={k} className="contents"><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Section>}
     </>
   );

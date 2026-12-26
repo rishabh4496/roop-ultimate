@@ -1,7 +1,7 @@
 // What the engine knows about the open clip and the running job: people along the timeline, pre-flight, LUTs, camera, tracking.
 import { mutationOptions, queryOptions, useQuery } from '@tanstack/react-query';
 import { getJSON, postFile, postJSON } from '../../engine/api';
-import type { AudioDevice, CaptureSources, LiveStatus, Lut, PreflightReply, TimelineCatalog, TrackingReport } from '../../engine/server';
+import type { AudioDevice, CaptureSources, LiveStatus, Lut, PreflightReply, TimelineCatalog, TrackingReport, TrajectoryPose } from '../../engine/server';
 import type { TimelineTracks } from '../../engine/types';
 import { keys } from './keys';
 
@@ -15,6 +15,7 @@ async function pause(signal: AbortSignal): Promise<void> {
 }
 
 const TIMELINE_TRACKS_PATH = '/api/target/timeline_tracks';
+const HEAD_POSE_PATH = '/api/trajectory/pose';
 
 export const clipQueries = {
   /** `threshold` is the match distance; the engine uses its own when it is left out. */
@@ -40,6 +41,16 @@ export const clipQueries = {
   liveSources: () => queryOptions({ queryKey: keys.liveSources, queryFn: () => getJSON<CaptureSources>('/api/livecam/sources', { timeout: 20000 }) }),
   liveAudio: () => queryOptions({ queryKey: keys.liveAudio, queryFn: async () => (await getJSON<{ devices?: AudioDevice[] }>('/api/livecam/audio/devices')).devices || [] }),
   tracking: () => queryOptions({ queryKey: keys.tracking, queryFn: () => getJSON<TrackingReport>('/api/trajectory/tracking', { timeout: 6000 }) }),
+  /** The heads near the frame being rendered. Asked again only when that frame has moved. */
+  headPose: (frameNow: () => number) => queryOptions({
+    queryKey: keys.headPose,
+    queryFn: ({ client }) => {
+      const frame = frameNow();
+      const held = client.getQueryData<TrajectoryPose>(keys.headPose);
+      return held?.available && held.requested === frame ? held : getJSON<TrajectoryPose>(`${HEAD_POSE_PATH}?frame=${frame}`, { timeout: 5000 });
+    },
+    refetchInterval: 500,
+  }),
 };
 
 export const useTimelineTracks = (mediaId: string | null, threshold?: number) => useQuery({ ...clipQueries.timelineTracks(mediaId ?? '', threshold), enabled: !!mediaId });

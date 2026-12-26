@@ -7,6 +7,7 @@
 .ed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ed-choose { padding: 12px; border-bottom: 1px solid var(--line); }
 .ed-choose > .field { flex: 1 1 240px; min-width: 0; }
+.ed-choose > .field[data-layout='row'] { grid-template-columns: auto auto minmax(0, 1fr); }
 .ed-compare { min-width: 0; padding: 12px; }
 .ed-viewrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .ed-viewrow > .field { flex: 1 1 320px; min-width: 0; }
@@ -14,8 +15,8 @@
 .ed-control { display: flex; flex: 1 1 180px; align-items: center; gap: 8px; min-height: 28px; color: var(--text-2); }
 .ed-control > span:first-child { flex: none; }
 .ed-control output { min-width: 40px; text-align: end; }
-.ed-range, .ed-frame { flex: 1; min-width: 64px; accent-color: var(--engrave); }
-.ed-stage { position: relative; display: grid; place-items: center; min-height: 200px; max-height: 62vh; aspect-ratio: 16 / 9; overflow: hidden; background: var(--well); }
+.ed-range, .ed-frame { flex: 1; min-width: 64px; min-height: 24px; accent-color: var(--engrave); }
+.ed-stage { position: relative; display: grid; place-items: center; min-height: 200px; max-height: min(56vh, 520px); aspect-ratio: 16 / 9; margin-inline: auto; overflow: hidden; background: var(--well); }
 .ed-stage [data-ed-media], .ed-base, .ed-layer, .ed-diff, .ed-split { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ed-base, .ed-layer, .ed-diff { display: grid; place-items: center; }
 .ed-layer { clip-path: inset(0 50% 0 0); }
@@ -25,7 +26,7 @@
 .ed-stage[data-view='split'] { aspect-ratio: auto; min-height: 220px; }
 .ed-split { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line-strong); }
 .ed-split > .ed-picture { min-width: 0; background: var(--well); }
-.ed-tag { position: absolute; top: 8px; z-index: 2; padding: 2px 6px; border-radius: var(--radius-control); background: var(--panel); color: var(--text); font-size: 12px; }
+.ed-tag { position: absolute; top: 8px; z-index: 2; padding: 2px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--panel); color: var(--text); font-size: 12px; }
 .ed-tag-source { left: 8px; }
 .ed-tag-output { right: 8px; }
 .ed-scope-float { position: absolute; right: 8px; bottom: 8px; z-index: 3; width: min(256px, 48%); aspect-ratio: 1; border: 1px solid var(--line-strong); background: var(--well); }
@@ -35,6 +36,9 @@
 .ed-frame { max-width: 100%; }
 .ed-interchange { display: grid; gap: 12px; }
 .ed-interchange .field { flex: 1 1 150px; min-width: 0; }
+.ed-import .field[data-layout='row'] { flex: 0 1 auto; grid-template-columns: auto auto auto; }
+.ed-import .pick { min-width: 160px; }
+.ed-import input[type='number'] { width: 92px; }
 .ed-interchange .push[data-variant] { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .ed-result { margin: 0; color: var(--text-2); }
 .ed-error { color: var(--tally-program); }
@@ -68,8 +72,19 @@
 .ed-recovery-row > div { flex: 1; min-width: 220px; }
 .ed-recovery-row h3, .ed-recovery-row p { margin: 0; }
 .ed-recovery-row p { color: var(--text-2); }
+.ed-tools { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); outline: none; }
+.ed-tool-form { display: grid; align-content: start; gap: 12px; padding: 12px; border-right: 1px solid var(--line); }
+.ed-tool-stage { min-width: 0; padding: 12px; }
+.ed-file { min-width: 0; overflow-wrap: anywhere; }
+.ed-saved { margin-top: 8px; }
+.ed-saved > .figures { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .ed-tools { grid-template-columns: minmax(0, 1fr); }
+  .ed-tool-form { border-right: 0; border-bottom: 1px solid var(--line); }
+}
 @media (max-width: 700px) {
   .screen-editor { padding: 10px; }
+  .ed-choose > .field[data-layout='row'], .ed-import .field[data-layout='row'] { grid-template-columns: minmax(0, 1fr); }
   .ed-head { align-items: center; }
   .ed-stage { min-height: 180px; max-height: 42vh; }
   .ed-split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }

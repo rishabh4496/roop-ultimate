@@ -117,14 +117,19 @@ export default async function runDesktopUnitChecks(): Promise<void> {
   stopDrop();
   assert.equal(unlistened, true);
 
-  // 3. Minimal window.__TAURI_INTERNALS__ detection
+  // 3. Minimal window.__TAURI_INTERNALS__ detection + plugin:notification IPC fallback
+  const pluginCalls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
   const internalsWin: DesktopWindowLike = {
     location: { origin: 'http://127.0.0.1:8123' },
     __TAURI_INTERNALS__: {
-      invoke: async <T,>(cmd: string): Promise<T> => {
+      invoke: async <T,>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+        pluginCalls.push({ cmd, args });
         if (cmd === 'get_backend_info') {
           return { running: true, url: 'http://127.0.0.1:8123', attached: true, desktopToken: null } as unknown as T;
         }
+        if (cmd === 'plugin:notification|is_permission_granted') return null as unknown as T;
+        if (cmd === 'plugin:notification|request_permission') return 'granted' as unknown as T;
+        if (cmd === 'plugin:notification|notify') return undefined as unknown as T;
         return [] as unknown as T;
       },
     },
@@ -132,6 +137,13 @@ export default async function runDesktopUnitChecks(): Promise<void> {
   const internalsBridge = createDesktopBridge(internalsWin);
   assert.equal(internalsBridge.isDesktop, true);
   assert.equal(internalsBridge.runtime, 'tauri-v2');
+  await internalsBridge.notify('Done', 'Saved');
+  assert.deepEqual(pluginCalls.map((c) => c.cmd), [
+    'plugin:notification|is_permission_granted',
+    'plugin:notification|request_permission',
+    'plugin:notification|notify',
+  ]);
+  assert.deepEqual(pluginCalls[2].args, { options: { title: 'Done', body: 'Saved' } });
 
   // Attached backend (no token) refuses path registration cleanly
   const attachedReg = await registerLocalPaths(['C:\\media\\clip.mp4'], 'target', {

@@ -363,8 +363,8 @@ jobs:
           file
           libxdo-dev
           libssl-dev
-      - name: cargo check
+      - name: cargo check and test
         if: steps.changes.outputs.run == 'true'
         working-directory: desktop-tauri/src-tauri
-        # The build embeds frontendDist; an empty page is enough to type-check.
-        run: mkdir -p ../../react-ui-v3/dist && touch ../../react-ui-v3/dist/index.html && cargo check --locked
+        # The build embeds frontendDist; an empty page is enough to type-check and run unit tests.
+        run: mkdir -p ../../react-ui-v3/dist && touch ../../react-ui-v3/dist/index.html && cargo check --locked && cargo test --locked

@@ -51,9 +51,10 @@ a lightweight read-only route that returns JSON without loading models or touchi
 
 - **Target clips/images:** after `POST /api/v2/desktop/register-local-paths`, the backend's
   `POST /api/target/add_path` accepts local files directly without copying bytes.
-- **Source images/facesets:** `POST /api/source/add` currently only accepts multipart uploads
-  (`UploadFile`), not local paths. Until the orchestrator adds a `/api/source/add_path` route,
-  source images must still be uploaded via `/api/source/add` after validation/registration.
+- **Source images/facesets:** `app/routes_desktop_bridge.py` validates the local path first and
+  hands accepted source files to `app/api.py`'s bound `source_add` handler (same checks as an
+  upload; video clips are never copied). If `source_add` rejects a file, it is moved from
+  `accepted` to `rejected`.
 
 ## Regenerating icons
 

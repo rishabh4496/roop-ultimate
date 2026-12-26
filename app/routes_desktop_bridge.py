@@ -10,10 +10,12 @@ same `source_add` an upload uses (a small copy; clips are never copied).
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import hmac
 import ipaddress
 import os
+import re
 import stat
 from typing import Any
 
@@ -25,21 +27,6 @@ import safe_paths as _safe_paths
 
 router = APIRouter()
 _source_add = None
-
-
-def bind(source_add) -> None:
-    """api.py hands over its /api/source/add handler, so a dropped photo takes the same checks as an upload."""
-    global _source_add
-    _source_add = source_add
-
-
-def _ingest_sources(paths: list[str]) -> dict:
-    handles = [open(p, "rb") for p in paths]
-    try:
-        return _source_add([UploadFile(file=h, filename=os.path.basename(p)) for h, p in zip(handles, paths)])
-    finally:
-        for h in handles:
-            h.close()
 
 MAX_PATHS_PER_REQUEST = 64
 TOKEN_ENV = "ROOP_DESKTOP_TOKEN"
@@ -53,6 +40,43 @@ _WINDOWS_RESERVED = (
     | {f"com{i}" for i in range(1, 10)}
     | {f"lpt{i}" for i in range(1, 10)}
 )
+_COLLISION_SUFFIX_RE = re.compile(r"^(.+)_\d+$")
+
+
+def bind(source_add) -> None:
+    """api.py hands over its /api/source/add handler, so a dropped photo takes the same checks as an upload."""
+    global _source_add
+    _source_add = source_add
+
+
+def _ingest_sources(paths: list[str]) -> dict:
+    with contextlib.ExitStack() as stack:
+        uploads = [
+            UploadFile(file=stack.enter_context(open(p, "rb")), filename=os.path.basename(p))
+            for p in paths
+        ]
+        result = _source_add(uploads)
+    return result if isinstance(result, dict) else {}
+
+
+def _match_error_path(err_file: str, candidates: list[str]) -> int | None:
+    if not err_file:
+        return None
+    err_norm = os.path.basename(err_file.replace("\\", "/")).lower()
+    err_stem, err_ext = os.path.splitext(err_norm)
+    stripped = _COLLISION_SUFFIX_RE.match(err_stem)
+    base_norm = f"{stripped.group(1)}{err_ext}" if stripped else None
+    for idx, path in enumerate(candidates):
+        name = os.path.basename(path).lower()
+        sanitized = _safe_paths.sanitize_filename(os.path.basename(path)).lower()
+        if err_norm in (name, sanitized):
+            return idx
+    if base_norm:
+        for idx, path in enumerate(candidates):
+            sanitized = _safe_paths.sanitize_filename(os.path.basename(path)).lower()
+            if sanitized == base_norm:
+                return idx
+    return None
 
 
 def _is_loopback_client(request: Request) -> bool:
@@ -259,8 +283,23 @@ async def register_local_paths(request: Request) -> JSONResponse:
             })
 
     if kind == "source" and accepted:
+        if _source_add is None:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "source intake is not bound on this server"},
+            )
         result = await run_in_threadpool(_ingest_sources, accepted)
-        rejected += [{"path": e.get("file", ""), "reason": e.get("message", "rejected")} for e in result.get("errors", [])]
+        for err in result.get("errors", []):
+            if not isinstance(err, dict):
+                continue
+            err_file = str(err.get("file") or "")
+            reason = str(err.get("message") or "rejected")
+            match_idx = _match_error_path(err_file, accepted)
+            if match_idx is not None:
+                failed_path = accepted.pop(match_idx)
+                rejected.append({"path": failed_path, "reason": reason})
+            else:
+                rejected.append({"path": err_file, "reason": reason})
 
     return JSONResponse(
         status_code=200,
