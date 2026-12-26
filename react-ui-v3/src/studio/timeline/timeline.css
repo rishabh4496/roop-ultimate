@@ -1,0 +1,8 @@
+.timeline-panel { min-width: 0; position: relative; color: var(--text); background: var(--panel); border-top: 1px solid var(--line); }
+.timeline-canvas-wrap { position: relative; min-height: 224px; overflow: hidden; background: var(--well); touch-action: none; }
+.timeline-canvas { display: block; width: 100%; height: auto; min-height: 224px; }
+.timeline-slider { position: absolute; inset: 0; z-index: 1; cursor: crosshair; outline: 0; touch-action: none; }
+.timeline-canvas-wrap:has(.timeline-slider:focus-visible) { outline: 2px solid var(--engrave); outline-offset: -2px; }
+.timeline-summary, .timeline-keyboard { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.timeline-keyboard { position: static; }
+.timeline-keyboard button { width: 1px; height: 1px; padding: 0; border: 0; }
