@@ -90,5 +90,10 @@ nav > .pages { height: 100%; }
 }
 @media (max-width: 900px) {
   .pages a > span:not(.witness, .count), .head-find > :not(svg) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .pages a { padding-inline: 10px; }
+  .pages a { padding-inline: 5px; }
+  .bar-side:last-child > button { width: 28px; min-width: 28px; padding-inline: 0; font-size: 0; }
+  .bar-side:last-child > button svg { width: 16px; height: 16px; }
+}
+@media (max-width: 600px) {
+  .head-clip { display: none; }
 }

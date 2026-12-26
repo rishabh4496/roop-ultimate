@@ -10,6 +10,8 @@ import type { Person } from './people';
 import { useStudio, currentTarget, isVideoTarget } from '../studio';
 import { inOutOf } from '../payload';
 
+const TIMELINE_TRACKS_PATH = '/api/target/timeline_tracks';
+
 /** Fraction of [lo, hi] covered by the union of 1-based inclusive `intervals`; null when there are none. */
 export function coverage(intervals: unknown, lo: number, hi: number): number | null {
   if (!Array.isArray(intervals) || hi < lo) return null;
@@ -68,7 +70,7 @@ export function usePersonStats(people: Person[]): Record<string, PersonStat> {
     let alive = true;
     const t = setTimeout(() => {
       const q = Number(threshold) > 0 ? `&threshold=${Number(threshold)}` : '';
-      getJSON<TimelineTracks>(`/api/target/timeline_tracks?media_id=${encodeURIComponent(mediaId)}${q}`, { timeout: 8000 })
+      getJSON<TimelineTracks>(`${TIMELINE_TRACKS_PATH}?media_id=${encodeURIComponent(mediaId)}${q}`, { timeout: 8000 })
         .then((r) => { if (alive) setTracks(r); }).catch(() => { if (alive) setTracks(null); });
     }, 600);
     return () => { alive = false; clearTimeout(t); };

@@ -1,14 +1,15 @@
 // The imperative hosts, by contract. MERGE: they are found by pattern while two branches build them; then plain imports replace this.
-import { lazy, type ComponentType } from 'react';
+import { lazy, type ComponentType, type ReactNode } from 'react';
 import type {
   KineticStageProps, LiveViewportProps, MeshInspectorProps, RotoProps, StudioViewportProps, SweepGridProps, TimelineProps, UpscaleGridProps,
 } from '@state/contracts';
 
 const found = import.meta.glob(['../viewport/*Host.tsx', './timeline/TimelineCanvas.tsx', './roto/RotoCanvas.tsx', '../motion3d/KineticStage3D.tsx', '../motion3d/Mesh3DInspector.tsx']);
-function host<P>(path: string, testId: string) {
-  return lazy<ComponentType<P>>(async () => (found[path]
-    ? (await found[path]()) as { default: ComponentType<P> }
-    : { default: () => <div data-testid={testId} className="grid h-full min-h-24 place-items-center" style={{ color: 'var(--text-3)' }}>{testId}</div> }));
+function host<P extends object>(path: string, testId: string) {
+  const Placeholder = (props: P) => (
+    <div data-testid={testId} className="grid h-full min-h-24 place-items-center" style={{ color: 'var(--text-3)' }}>{testId}{'children' in props ? props.children as ReactNode : null}</div>
+  );
+  return lazy<ComponentType<P>>(async () => (found[path] ? (await found[path]()) as { default: ComponentType<P> } : { default: Placeholder }));
 }
 
 export const StudioViewportHost = host<StudioViewportProps>('../viewport/StudioViewportHost.tsx', 'StudioViewportHost');

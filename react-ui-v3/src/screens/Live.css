@@ -1,0 +1,28 @@
+.screen-live { display: grid; align-content: start; gap: 12px; width: min(1600px, 100%); min-height: 100%; margin-inline: auto; padding: 16px; }
+.lv-head { display: flex; align-items: center; gap: 12px; }
+.lv-head > div { flex: 1; min-width: 0; }
+.lv-head h1, .lv-head p { margin: 0; }
+.lv-head p, .lv-muted { color: var(--text-2); }
+.lv-phase, .lv-on-air { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; color: var(--text-2); text-transform: capitalize; }
+.lv-phase[data-phase='live'], .lv-on-air { color: var(--tally-program); }
+.lv-phase[data-phase='failed'] { color: var(--caution); }
+.lv-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 0.9fr); gap: 1px; min-width: 0; background: var(--line); border: 1px solid var(--line); }
+.lv-picture-pane, .lv-pane { min-width: 0; background: var(--panel); }
+.lv-picture { display: grid; place-items: center; min-height: 220px; max-height: 70vh; aspect-ratio: 16 / 9; overflow: hidden; background: var(--well); }
+.lv-picture > [data-testid='LiveViewportHost'] { width: 100%; height: 100%; }
+.lv-controls { display: grid; align-content: start; min-width: 0; gap: 1px; background: var(--line); }
+.lv-fields { display: grid; gap: 8px; }
+.lv-controls .pane-body { display: grid; gap: 12px; }
+.lv-status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--line); background: var(--line); }
+.lv-stat { display: grid; gap: 2px; min-width: 0; padding: 8px; background: var(--raised); }
+.lv-stat > span { color: var(--text-2); font-size: 12px; }
+.lv-stat > strong { font-size: 13px; font-weight: 500; }
+.lv-warning { display: flex; align-items: start; gap: 8px; margin: 8px 12px; color: var(--caution); }
+.lv-warning > svg { flex: none; }
+.lv-muted { margin: 0; }
+@media (max-width: 860px) {
+  .screen-live { padding: 10px; }
+  .lv-layout { grid-template-columns: 1fr; }
+  .lv-picture { min-height: 180px; max-height: 50vh; }
+  .lv-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

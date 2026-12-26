@@ -102,7 +102,8 @@ export const asCorners = (b: ArrayLike<number> | null | undefined): [number, num
   return d > a && e > c ? [a, c, d, e] : [a, c, a + Math.abs(d), c + Math.abs(e)];
 };
 
-export const frameUrl = (index: number, frame: number, width = 0): string => `/api/target/preview?index=${index}&frame=${frame}${width ? `&width=${width}` : ''}`;
+const TARGET_PREVIEW_PATH = '/api/target/preview';
+export const frameUrl = (index: number, frame: number, width = 0): string => `${TARGET_PREVIEW_PATH}?index=${index}&frame=${frame}${width ? `&width=${width}` : ''}`;
 
 /**
  * Cast faces that repeat an earlier one: { [index]: 'image' | 'name' }. `image` = the same thumbnail
