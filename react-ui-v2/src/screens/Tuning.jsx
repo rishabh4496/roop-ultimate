@@ -9,7 +9,6 @@ import { askFirst } from '../ui/TwoStep';
 import { confirmFirst } from '../engine/ask';
 import { Spark } from './b/Chart';
 import { useHardware, deviceLabel } from './b/hardware';
-import TelemetryPanel from './b/TelemetryPanel';
 
 // Settings → Tuning: the engine's own measuring tools. Every panel is a thin view of a route that does
 // real work; nothing here invents a number. Deliberately NOT here: UltraMax "compile"
@@ -425,11 +424,12 @@ export function TrtCachePanel() {
 export default function TuningPanels() {
   return (
     <div className="grid gap-3 min-[1280px]:grid-cols-2" data-testid="tuning">
-      <div className="min-[1280px]:col-span-2"><TelemetryPanel /></div>
       <BenchmarkPanel />
       <AutotunePanel />
-      <TrtCachePanel />
-      <RecognitionPanel />
+      {/* Each of these has one home: recognition and the TensorRT cache in Models, live telemetry in System. */}
+      <p className="text-[12px] text-[var(--fg-dim)] min-[1280px]:col-span-2">
+        Recognition and the TensorRT engine cache are in <a href="#/models" className="underline">Models</a>. Live telemetry is in <a href="#/settings?tab=system" className="underline">System</a>.
+      </p>
     </div>
   );
 }
