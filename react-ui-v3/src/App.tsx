@@ -3,6 +3,7 @@ import { motion, MotionConfig } from 'framer-motion';
 import { useStore } from 'zustand';
 import { motionStore } from '@motion3d/motionGovernor';
 import { termLog } from '@state/termFeed';
+import DropOverlay from './shell/DropOverlay';
 import { useEngineLink } from './shell/engineLink';
 import { Header } from './shell/Header';
 import { LiveNotices } from './shell/Notices';
@@ -61,7 +62,7 @@ export default function App() {
           <div data-slot="terminal-dock" />
           <PageBar current={id} queued={engine.queued} processing={engine.processing} />
         </div>
-        {/* SLOT drop-overlay: <DropOverlay /> from ./shell/DropOverlay */}
+        <DropOverlay />
         {everAsked && <Suspense><CommandPalette /></Suspense>}
         <ShortcutsOverlay />
         <TwoStepDialog />

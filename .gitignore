@@ -18,6 +18,7 @@ venv
 cache
 logs
 models
+!react-ui-v3/src/engine/models/
 # ...but not the face_engine package's model declarations (the bare rule above
 # matches any directory named "models").
 !face_engine/models/

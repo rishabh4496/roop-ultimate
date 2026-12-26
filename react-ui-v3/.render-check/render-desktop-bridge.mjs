@@ -76,10 +76,10 @@ async function checkMockedTauriRuntime(browserObj, url) {
     const listeners = new Map();
     const invoke = async (cmd, args) => {
       calls.push({ cmd, args: args ?? null });
-      if (/pick_files|open_dialog|dialog:open/i.test(cmd)) return ['C:/media/clip.mp4'];
-      if (/reveal/i.test(cmd)) return true;
-      if (/notify/i.test(cmd)) return undefined;
-      if (/backend_status|status/i.test(cmd)) return { running: true, url: 'http://127.0.0.1:8001', pid: 4242 };
+      // The names of desktop-tauri/src-tauri/src/lib.rs, exactly: a renamed command must fail here.
+      if (cmd === 'pick_media_files') return ['C:/media/clip.mp4'];
+      if (cmd === 'reveal_in_explorer') return true;
+      if (cmd === 'get_backend_info') return { running: true, url: 'http://127.0.0.1:8001', pid: 4242 };
       if (/listen/i.test(cmd)) {
         const id = calls.length;
         listeners.set(id, args?.event);
