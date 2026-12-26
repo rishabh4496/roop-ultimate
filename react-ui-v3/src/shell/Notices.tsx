@@ -28,7 +28,8 @@ export function LiveNotices() {
   const newest = live.at(-1)?.id;
   useEffect(() => {
     const el = box.current;
-    if (!el || !newest) return;
+    if (!el) return;
+    if (!newest) { if (el.matches(':popover-open')) el.hidePopover(); return; }
     if (el.matches(':popover-open')) el.hidePopover();
     el.showPopover();
   }, [newest]);

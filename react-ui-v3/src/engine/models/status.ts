@@ -35,7 +35,8 @@ function usePoll(fn: () => Promise<void>, ms: number, enabled: boolean) {
     const tick = async () => {
       if (!alive || busy || document.hidden) return;
       busy = true;
-      try { await fn(); } catch { /* the connection banner already says so */ } finally { busy = false; }
+      try { await fn(); } catch { /* the connection banner already says so */ }
+      busy = false;
     };
     tick();
     const h = setInterval(tick, ms);

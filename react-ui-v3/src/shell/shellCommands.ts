@@ -36,15 +36,17 @@ const keyDown = (e: KeyboardEvent) => {
   if (document.querySelector('[data-gate]')) return;
   const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
   const { palette, shortcuts } = useShell.getState();
-  if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); showShell({ palette: !palette, shortcuts: false }); return; }
-  if (ctrl && e.code === 'Backquote') { e.preventDefault(); toggleTerminal(); return; }
+  if (ctrl && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); showShell({ palette: !palette, shortcuts: false }); return; }
+  const dialogOpen = !!document.querySelector('dialog[open]');
+  if (ctrl && e.code === 'Backquote') { if (!dialogOpen) { e.preventDefault(); toggleTerminal(); } return; }
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    if (dialogOpen) return;
     // `code`, because Alt and a digit types a symbol on some layouts.
     const digit = /^Digit(\d)$/.exec(e.code)?.[1];
     if (digit) { e.preventDefault(); go(PAGE_IDS[(Number(digit) + 9) % 10]); } else if (e.code === 'KeyM') { e.preventDefault(); go('models', { tab: 'readiness' }); }
     return;
   }
-  if (e.key === '?' && !ctrl && !isTyping(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); showShell({ shortcuts: !shortcuts }); }
+  if (e.key === '?' && !ctrl && !isTyping(e.target) && !dialogOpen) { e.preventDefault(); showShell({ shortcuts: !shortcuts }); }
 };
 
 /** Mounted once by App. */
@@ -66,7 +68,10 @@ export function useShellCommands(): void {
         { keys: ['←', '→'], label: 'Move a slider, a tab, or the line between two panes' },
         { keys: ['Home', 'End'], label: 'To the lowest or highest value' },
       ] },
-      { title: 'Pages', items: PAGE_IDS.map((id, i) => ({ keys: [pageKey(i)], label: PAGES[id].label })) },
+      { title: 'Pages', items: [
+        ...PAGE_IDS.map((id, i) => ({ keys: [pageKey(i)], label: PAGES[id].label })),
+        { keys: ['Alt M'], label: 'Model readiness' },
+      ] },
     ]);
     window.addEventListener('keydown', keyDown);
     return () => { off(); offMotion(); offChassis(); offKeys(); window.removeEventListener('keydown', keyDown); };

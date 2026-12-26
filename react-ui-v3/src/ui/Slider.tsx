@@ -44,7 +44,7 @@ export function Slider({ value, min, max, step = 1, defaultValue, format, onChan
           <Scale {...divisions(min, max, step)} at={at} />
           {defaultValue !== undefined && <span className="home" style={{ left: `calc(var(--mark) / 2 + (100% - var(--mark)) * ${ratioOf(defaultValue, min, max)})` }} />}
           <input {...wired} type="range" min={min} max={max} step={step} value={draft.shown} aria-valuetext={say(draft.shown)}
-            onChange={(e) => draft.edit(e.target.valueAsNumber)} onPointerUp={draft.commit} onKeyUp={draft.commit} onBlur={draft.commit} />
+            onChange={(e) => draft.edit(e.target.valueAsNumber)} onPointerUp={draft.commit} onPointerCancel={draft.drop} onKeyUp={draft.commit} onBlur={draft.commit} />
         </div>
       )}
     </Field>

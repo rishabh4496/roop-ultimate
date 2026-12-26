@@ -76,7 +76,13 @@ export function NumberInput(props: NumberInputProps) {
       {(wired) => (
         <span className="flex items-center gap-2">
           <input {...input} {...wired} type="number" className="slot" data-figures="" min={props.min} max={props.max} step={step} value={draft.shown}
-            onChange={(e) => draft.edit(e.target.value)} onBlur={draft.commit} onKeyDown={(e) => { if (e.key === 'Enter') draft.commit(); if (e.key === 'Escape') draft.drop(); }} />
+            onChange={(e) => draft.edit(e.target.value)} onBlur={draft.commit} onKeyDown={(e) => {
+              if (e.key === 'Enter') draft.commit();
+              if (e.key === 'Escape') {
+                if (draft.shown !== String(value)) { e.preventDefault(); e.stopPropagation(); }
+                draft.drop();
+              }
+            }} />
           {unit && <span className="count">{unit}</span>}
         </span>
       )}
@@ -132,9 +138,9 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
   return (
     <Field {...field}>
       {({ id, disabled, ...wired }) => (
-        <div {...wired} role="radiogroup" className="positions">
+        <div id={id} {...wired} role="radiogroup" className="positions">
           {options.map((o) => (
-            <label key={o.value}><input type="radio" name={id} value={o.value} checked={o.value === value} disabled={disabled || o.disabled} onChange={() => onChange(o.value)} />{o.label}</label>
+            <label key={o.value}><input type="radio" name={`${id}r`} value={o.value} checked={o.value === value} disabled={disabled || o.disabled} onChange={() => onChange(o.value)} />{o.label}</label>
           ))}
         </div>
       )}

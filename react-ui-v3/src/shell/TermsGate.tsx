@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getJSON, postJSON } from '@engine/api';
 import { Button, CheckBox } from '../ui';
 import { useAutoRetry } from './retry';
@@ -61,6 +61,11 @@ export function TermsGate({ children }: { children: ReactNode }) {
   const read = useCallback(() => load().then(setTerms), []);
   useEffect(() => { void read(); }, [read]);
   const shut = terms.state !== 'accepted';
+  const wasShut = useRef(shut);
+  useEffect(() => {
+    if (wasShut.current && !shut) document.getElementById('main')?.focus({ preventScroll: true });
+    wasShut.current = shut;
+  }, [shut]);
   return (
     <>
       <div className="contents" inert={shut}>{children}</div>

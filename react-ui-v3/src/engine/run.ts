@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import { notify } from '@state/notices';
 import { termLog } from '@state/termFeed';
 import { setTransient } from '@state/transientStore';
+import { ingestFrame } from '../telemetry/TelemetryStream';
 import { getJSON, isEngineError, messageOf, postJSON, sendOnce, timeoutFor } from './api';
 import {
   clearEngineTelemetry, setDashboardTelemetry, setPipelineTelemetry, setRunTelemetry, usePipelineStatusSocket, useTelemetrySocket,
@@ -220,6 +221,7 @@ export function useRunSync() {
     setRunTelemetry(frame);
     setPipelineTelemetry(frame);
     setDashboardTelemetry(frame);
+    ingestFrame(frame);
     const patch: Partial<RunProgress> = {
       processing: frame.processing, paused: frame.paused, error: frame.error, started_at: frame.started_at,
       ...(frame.pause_requested !== undefined ? { pause_requested: frame.pause_requested } : {}),
@@ -273,9 +275,8 @@ export function useRunSync() {
         if (!alive) return;
         fails += 1;
         if (fails >= 3) useRun.setState({ online: false, stalled: isEngineError(e) && e.kind === 'timeout', heardAt: heard });
-      } finally {
-        polling = false;
       }
+      polling = false;
     };
     tick();
     const h = setInterval(tick, processing ? 2000 : 6000);

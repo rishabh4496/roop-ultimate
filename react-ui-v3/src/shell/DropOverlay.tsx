@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { Film, UserRound, X } from 'lucide-react';
 import {
   bridge,
@@ -7,6 +8,8 @@ import {
   type RegistrationKind,
 } from '@desktop/bridge';
 import { notify } from '@state/notices';
+import { IconButton } from '../ui';
+import { Modal } from '../ui/Dialog';
 
 export interface DropHandlers {
   onSourceFiles?: (files: File[]) => void | Promise<void>;
@@ -40,10 +43,6 @@ let registeredHandlers: DropHandlers | null = null;
 
 export function setDropHandlers(handlers: DropHandlers | null): void {
   registeredHandlers = handlers;
-}
-
-export function getDropHandlers(): DropHandlers | null {
-  return registeredHandlers;
 }
 
 function extensionOf(nameOrPath: string): string {
@@ -136,10 +135,25 @@ export default function DropOverlay() {
   const [active, setActive] = useState(false);
   const [hoverZone, setHoverZone] = useState<RegistrationKind>('source');
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
+  const depthRef = useRef(0);
+
+  const dismiss = (): void => {
+    depthRef.current = 0;
+    setActive(false);
+    setPendingPaths(null);
+  };
 
   useEffect(() => {
+    const gated = (): boolean => !!document.querySelector('[data-gate]');
+
     if (bridge.isDesktop) {
       return bridge.onNativeFileDrop((paths) => {
+        if (gated()) {
+          depthRef.current = 0;
+          setActive(false);
+          setPendingPaths(null);
+          return;
+        }
         if (paths.length > 0) {
           setPendingPaths(paths);
           setActive(false);
@@ -147,17 +161,22 @@ export default function DropOverlay() {
       });
     }
 
-    let depth = 0;
+    const resetDrag = (): void => {
+      depthRef.current = 0;
+      setActive(false);
+    };
 
     const onDragEnter = (event: DragEvent): void => {
+      if (gated()) { resetDrag(); return; }
       if (!hasDraggedFiles(event.dataTransfer)) return;
       event.preventDefault();
-      depth += 1;
+      depthRef.current += 1;
       setHoverZone(classifyDropZone(event.clientX, window.innerWidth || 1));
       setActive(true);
     };
 
     const onDragOver = (event: DragEvent): void => {
+      if (gated()) { resetDrag(); return; }
       if (!hasDraggedFiles(event.dataTransfer)) return;
       event.preventDefault();
       if (event.dataTransfer) {
@@ -167,16 +186,17 @@ export default function DropOverlay() {
     };
 
     const onDragLeave = (event: DragEvent): void => {
+      if (gated()) { resetDrag(); return; }
       if (!hasDraggedFiles(event.dataTransfer)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setActive(false);
+      depthRef.current = Math.max(0, depthRef.current - 1);
+      if (depthRef.current === 0) setActive(false);
     };
 
     const onDrop = (event: DragEvent): void => {
+      if (gated()) { event.preventDefault(); resetDrag(); return; }
       if (!hasDraggedFiles(event.dataTransfer)) return;
       event.preventDefault();
-      depth = 0;
-      setActive(false);
+      resetDrag();
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (files.length === 0) return;
       const zone = classifyDropZone(event.clientX, window.innerWidth || 1);
@@ -187,25 +207,17 @@ export default function DropOverlay() {
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('dragleave', onDragLeave);
     window.addEventListener('drop', onDrop);
+    window.addEventListener('dragend', resetDrag);
+    window.addEventListener('blur', resetDrag);
     return () => {
       window.removeEventListener('dragenter', onDragEnter);
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
+      window.removeEventListener('dragend', resetDrag);
+      window.removeEventListener('blur', resetDrag);
     };
   }, []);
-
-  useEffect(() => {
-    if (!active && !pendingPaths) return;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        setActive(false);
-        setPendingPaths(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, pendingPaths]);
 
   const choosePendingZone = (kind: RegistrationKind): void => {
     const paths = pendingPaths;
@@ -215,97 +227,85 @@ export default function DropOverlay() {
     }
   };
 
-  if (!active && !pendingPaths) return null;
+  const open = active || !!pendingPaths;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={pendingPaths ? 'Choose where to add dropped files' : 'Drop files into Face photos or Clips'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--chassis)]/80 p-6 backdrop-blur-md"
-    >
-      <div
-        className="w-full max-w-2xl border border-[var(--line-strong)] bg-[var(--panel)] p-5 shadow-2xl"
-        style={{ borderRadius: 'var(--radius-sheet)' }}
-      >
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h2
-              className="text-[15px] font-semibold text-[var(--text)]"
-              style={{ fontFamily: 'var(--font-panel)', fontStretch: '112%' }}
-            >
+    <AnimatePresence>
+      {open && (
+        <Modal
+          className="dialog"
+          size="lg"
+          onClose={dismiss}
+          label={pendingPaths ? 'Choose where to add dropped files' : 'Drop files into Face photos or Clips'}
+        >
+          <div className="floating-bar">
+            <h2>
               {pendingPaths
                 ? `Add ${pendingPaths.length} local ${pendingPaths.length === 1 ? 'file' : 'files'}`
                 : 'Drop media to add'}
             </h2>
-            <p className="mt-1 text-[12px] text-[var(--text-2)]">
+            {pendingPaths && (
+              <IconButton icon={X} label="Cancel file drop" onClick={dismiss} />
+            )}
+          </div>
+          <div className="floating-body">
+            <p className="m-0 mb-4 text-text-2">
               {pendingPaths
                 ? 'Choose Face photos or Clips. Local paths are registered directly without copying video bytes.'
                 : 'Drop on the left for Face photos or on the right for Clips.'}
             </p>
-          </div>
-          {pendingPaths && (
-            <button
-              type="button"
-              onClick={() => setPendingPaths(null)}
-              aria-label="Cancel file drop"
-              className="inline-flex h-7 w-7 items-center justify-center border border-[var(--line-strong)] bg-[var(--raised)] text-[var(--text-2)] transition-colors hover:bg-[var(--lifted)] hover:text-[var(--text)]"
-              style={{ borderRadius: 'var(--radius-control)' }}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => choosePendingZone('source')}
-            disabled={!pendingPaths}
-            className="flex min-h-[156px] flex-col items-center justify-center gap-2.5 border p-5 text-center transition-colors disabled:cursor-default"
-            style={{
-              borderRadius: 'var(--radius-card)',
-              borderColor: !pendingPaths && hoverZone === 'source' ? 'var(--engrave)' : 'var(--line-strong)',
-              background: !pendingPaths && hoverZone === 'source' ? 'var(--lifted)' : 'var(--raised)',
-              color: 'var(--text)',
-            }}
-          >
-            <UserRound className="h-6 w-6 text-[var(--text-2)]" aria-hidden="true" />
-            <span className="text-[13px] font-medium">Face photos</span>
-            <span className="text-[12px] text-[var(--text-3)]">PNG, JPG, WebP, or faceset</span>
-          </button>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => choosePendingZone('source')}
+                disabled={!pendingPaths}
+                className="flex min-h-[156px] flex-col items-center justify-center gap-2.5 border p-5 text-center transition-colors disabled:cursor-default"
+                style={{
+                  borderRadius: 'var(--radius-card)',
+                  borderColor: !pendingPaths && hoverZone === 'source' ? 'var(--engrave)' : 'var(--line-strong)',
+                  background: !pendingPaths && hoverZone === 'source' ? 'var(--lifted)' : 'var(--raised)',
+                  color: 'var(--text)',
+                }}
+              >
+                <UserRound className="h-6 w-6 text-text-2" aria-hidden="true" />
+                <span className="font-medium text-text">Face photos</span>
+                <span className="count">PNG, JPG, WebP, or faceset</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => choosePendingZone('target')}
-            disabled={!pendingPaths}
-            className="flex min-h-[156px] flex-col items-center justify-center gap-2.5 border p-5 text-center transition-colors disabled:cursor-default"
-            style={{
-              borderRadius: 'var(--radius-card)',
-              borderColor: !pendingPaths && hoverZone === 'target' ? 'var(--engrave)' : 'var(--line-strong)',
-              background: !pendingPaths && hoverZone === 'target' ? 'var(--lifted)' : 'var(--raised)',
-              color: 'var(--text)',
-            }}
-          >
-            <Film className="h-6 w-6 text-[var(--text-2)]" aria-hidden="true" />
-            <span className="text-[13px] font-medium">Clips</span>
-            <span className="text-[12px] text-[var(--text-3)]">Video clips or target photos</span>
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() => choosePendingZone('target')}
+                disabled={!pendingPaths}
+                className="flex min-h-[156px] flex-col items-center justify-center gap-2.5 border p-5 text-center transition-colors disabled:cursor-default"
+                style={{
+                  borderRadius: 'var(--radius-card)',
+                  borderColor: !pendingPaths && hoverZone === 'target' ? 'var(--engrave)' : 'var(--line-strong)',
+                  background: !pendingPaths && hoverZone === 'target' ? 'var(--lifted)' : 'var(--raised)',
+                  color: 'var(--text)',
+                }}
+              >
+                <Film className="h-6 w-6 text-text-2" aria-hidden="true" />
+                <span className="font-medium text-text">Clips</span>
+                <span className="count">Video clips or target photos</span>
+              </button>
+            </div>
 
-        {pendingPaths && pendingPaths.length > 0 && (
-          <ul className="mt-4 max-h-28 overflow-y-auto border border-[var(--line)] bg-[var(--well)] px-3 py-2 font-mono text-[12px] text-[var(--text-2)]">
-            {pendingPaths.slice(0, 8).map((path) => (
-              <li key={path} className="truncate py-0.5" title={path}>
-                {fileNameFromPath(path)}
-              </li>
-            ))}
-            {pendingPaths.length > 8 && (
-              <li className="py-0.5 text-[var(--text-3)]">and {pendingPaths.length - 8} more</li>
+            {pendingPaths && pendingPaths.length > 0 && (
+              <ul className="mt-4 max-h-28 overflow-y-auto border border-line bg-well px-3 py-2 figures text-text-2">
+                {pendingPaths.slice(0, 8).map((path) => (
+                  <li key={path} className="truncate py-0.5" data-tip={path}>
+                    {fileNameFromPath(path)}
+                  </li>
+                ))}
+                {pendingPaths.length > 8 && (
+                  <li className="py-0.5 text-text-3">and {pendingPaths.length - 8} more</li>
+                )}
+              </ul>
             )}
-          </ul>
-        )}
-      </div>
-    </div>
+          </div>
+        </Modal>
+      )}
+    </AnimatePresence>
   );
 }

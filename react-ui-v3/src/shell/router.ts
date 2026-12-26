@@ -10,7 +10,10 @@ const isPage = (id: string): id is PageId => (PAGE_IDS as readonly string[]).inc
 
 /** An unknown page is the Studio. `model-center` is a 2.0 address people may have kept. */
 export function parseRoute(hash: string): Route {
-  const [path = '', search = ''] = hash.replace(/^#\/?/, '').split('?');
+  const raw = hash.replace(/^#\/?/, '');
+  const q = raw.indexOf('?');
+  const path = q < 0 ? raw : raw.slice(0, q);
+  const search = q < 0 ? '' : raw.slice(q + 1);
   const id = path.split('/')[0];
   const query = Object.fromEntries(new URLSearchParams(search));
   if (id === 'model-center') return { id: 'models', query: { tab: 'readiness', ...query } };

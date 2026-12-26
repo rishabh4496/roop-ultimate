@@ -21,6 +21,7 @@ import { TooltipLayer } from './ui/Tooltip';
 import { TwoStepDialog } from './ui/TwoStepDialog';
 
 const CommandPalette = lazy(() => import('./shell/CommandPalette'));
+const TerminalDock = lazy(() => import('./telemetry/TerminalDock'));
 
 /** The open page. It fades in from the side it lies on along the page bar, and takes the keyboard with it. */
 function PageHost({ page }: { page: PageId }) {
@@ -47,8 +48,11 @@ export default function App() {
   const { id } = useRoute();
   const still = useStore(motionStore, (s) => s.reduced || s.tier === 'lite');
   const asked = useShell((s) => s.palette);
+  const terminal = useShell((s) => s.terminal);
   const [everAsked, setEverAsked] = useState(false);
+  const [everTerminal, setEverTerminal] = useState(false);
   if (asked && !everAsked) setEverAsked(true);
+  if (terminal && !everTerminal) setEverTerminal(true);
   useShellCommands();
   return (
     <MotionConfig reducedMotion={still ? 'always' : 'user'}>
@@ -58,8 +62,7 @@ export default function App() {
           <Header engine={engine} />
           <div>{engine.online === false && <OfflineBanner stalled={engine.stalled} reconnect={engine.reconnect} />}</div>
           <PageHost page={id} />
-          {/* SLOT terminal-dock: <TerminalDock open={terminal} onClose={toggleTerminal} /> from ./telemetry/TerminalDock */}
-          <div data-slot="terminal-dock" />
+          {everTerminal && <Suspense><TerminalDock open={terminal} onClose={() => useShell.getState().terminal && useShell.setState({ terminal: false })} /></Suspense>}
           <PageBar current={id} queued={engine.queued} processing={engine.processing} />
         </div>
         <DropOverlay />

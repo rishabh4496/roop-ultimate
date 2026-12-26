@@ -7973,6 +7973,7 @@ import routes_autotune as _routes_autotune
 import routes_telemetry as _routes_telemetry
 import routes_pipeline_status as _routes_pipeline_status
 import routes_desktop_bridge as _routes_desktop_bridge
+import routes_engine3d_preview as _routes_engine3d_preview
 import routes_frames as _routes_frames
 import routes_models as _routes_models
 import routes_model_catalog as _routes_model_catalog
@@ -7998,6 +7999,7 @@ app.include_router(_routes_telemetry.router)
 app.include_router(_routes_pipeline_status.router)
 app.include_router(_routes_frames.router)
 app.include_router(_routes_desktop_bridge.router)
+app.include_router(_routes_engine3d_preview.router)
 app.include_router(_routes_models.router)
 app.include_router(_routes_model_catalog.router)
 app.include_router(_enhancer_routes.router)

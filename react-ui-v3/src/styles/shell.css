@@ -1,7 +1,7 @@
 /* The frame around every page: header, page bar, notices, gates. */
 .frame-shell { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; height: 100dvh; min-width: 0; }
 .head { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.head-name { display: flex; align-items: center; gap: 8px; color: var(--text); font: 600 13px/20px var(--font-panel); font-stretch: 112%; white-space: nowrap; text-decoration: none; }
+.head-name { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--text); font: 600 13px/20px var(--font-panel); font-stretch: 112%; white-space: nowrap; text-decoration: none; }
 .head-name svg { flex: none; }
 .head-clip { flex: 1; min-width: 0; padding-left: 12px; margin-left: 4px; border-left: 1px solid var(--line-strong); overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
 .head-group { display: flex; flex: none; align-items: center; gap: 4px; }
@@ -91,4 +91,14 @@ nav > .pages { height: 100%; }
 @media (max-width: 900px) {
   .pages a > span:not(.witness, .count), .head-find > :not(svg) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pages a { padding-inline: 10px; }
+}
+@media (max-width: 640px) {
+  .head { flex-wrap: wrap; height: auto; min-height: 40px; padding: 4px 8px; gap: 4px 6px; }
+  .head-clip { display: none; }
+  .head-group + .head-group { padding-left: 6px; }
+  .barrel-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .barrel-bar nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .barrel-bar nav::-webkit-scrollbar { display: none; }
+  .bar-side:last-child { padding-left: 4px; }
+  .bar-side:last-child .push > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

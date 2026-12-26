@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Tally } from './Status';
 
 export interface FrameImgProps { src: string | null; /** Empty for a picture that only decorates its caption. */ alt: string; fit?: 'cover' | 'contain'; onStatus?: (status: 'ok' | 'failed') => void; className?: string }
@@ -10,6 +10,9 @@ export interface FrameImgProps { src: string | null; /** Empty for a picture tha
 export function FrameImg({ src, alt, fit = 'cover', onStatus, className = '' }: FrameImgProps) {
   const [good, setGood] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const onStatusRef = useRef(onStatus);
+  useEffect(() => { onStatusRef.current = onStatus; }, [onStatus]);
+  if (src === null && (good !== null || failed !== null)) { setGood(null); setFailed(null); }
   useEffect(() => {
     if (!src) return;
     let live = true;
@@ -18,11 +21,11 @@ export function FrameImg({ src, alt, fit = 'cover', onStatus, className = '' }: 
     const load = () => {
       const img = new Image();
       const url = tries && !/^(blob|data):/.test(src) ? `${src}${src.includes('?') ? '&' : '?'}retry=${tries}` : src;
-      img.onload = () => { if (live) { setGood(url); setFailed(null); onStatus?.('ok'); } };
+      img.onload = () => { if (live) { setGood(url); setFailed(null); onStatusRef.current?.('ok'); } };
       img.onerror = () => {
         if (!live) return;
         setFailed(src);
-        onStatus?.('failed');
+        onStatusRef.current?.('failed');
         timer = window.setTimeout(load, Math.min(30_000, 2000 * 2 ** tries));
         tries += 1;
       };
@@ -30,7 +33,7 @@ export function FrameImg({ src, alt, fit = 'cover', onStatus, className = '' }: 
     };
     load();
     return () => { live = false; clearTimeout(timer); };
-  }, [src, onStatus]);
+  }, [src]);
   const lost = src !== null && failed === src;
   return (
     <span className={`frame ${className}`} style={{ objectFit: fit }}>

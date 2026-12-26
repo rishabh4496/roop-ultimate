@@ -59,7 +59,7 @@ export function LineChart({ label, series, xLabel, format = plain, height = 160,
   return (
     <div ref={ref} className="chart">
       <div className="chart-key" role="status">
-        {series.map((s, i) => <span key={s.name}><svg width="20" height="8" style={{ width: 20 }} aria-hidden="true"><path className="trace" d="M1 4H19" style={TRACE[i]} /></svg>{s.name} <b>{say(s)}</b></span>)}
+        {series.map((s, i) => <span key={s.name}><svg width="20" height="8" style={{ width: 20 }} aria-hidden="true"><path className="trace" d="M1 4H19" style={TRACE[i % TRACE.length]} /></svg>{s.name} <b>{say(s)}</b></span>)}
         <span className="ml-auto text-text-3">{xLabel(read)}</span>
       </div>
       <svg height={height} role="slider" aria-label={label} aria-valuemin={0} aria-valuemax={count - 1} aria-valuenow={read} aria-valuetext={`${xLabel(read)}: ${series.map((s) => `${s.name} ${say(s)}`).join(', ')}`} tabIndex={0}
@@ -68,8 +68,8 @@ export function LineChart({ label, series, xLabel, format = plain, height = 160,
         <text x={left} y={height - 4}>{xLabel(0)}</text>
         {count > 1 && <text x={right} y={height - 4} textAnchor="end">{xLabel(count - 1)}</text>}
         {at !== null && <line className="axis" x1={x(at)} x2={x(at)} y1={8} y2={floor} />}
-        {width > 0 && series.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => <path key={s.name} className="trace" d={trace(s.values, x, y)} style={TRACE[i]} />)}
-        {at !== null && series.map((s, i) => { const v = s.values[at]; return isValue(v) && <circle key={s.name} cx={x(at)} cy={y(v)} r={4} fill={TRACE[i].stroke} stroke="var(--panel)" strokeWidth={2} />; })}
+        {width > 0 && series.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => <path key={s.name} className="trace" d={trace(s.values, x, y)} style={TRACE[i % TRACE.length]} />)}
+        {at !== null && series.map((s, i) => { const v = s.values[at]; return isValue(v) && <circle key={s.name} cx={x(at)} cy={y(v)} r={4} fill={TRACE[i % TRACE.length].stroke} stroke="var(--panel)" strokeWidth={2} />; })}
       </svg>
     </div>
   );

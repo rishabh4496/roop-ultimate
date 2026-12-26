@@ -9,7 +9,13 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
 // Native modal dialogs keep the page behind inert, but Tab can still walk into the browser's own bars. This keeps it inside.
 function keepInside(e: KeyboardEvent<HTMLDialogElement>) {
   if (e.key !== 'Tab') return;
-  const all = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && el.checkVisibility());
+  const checkedGroups = new Set<string>();
+  for (const r of e.currentTarget.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked[name]')) checkedGroups.add(r.name);
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
+    if (el.tabIndex < 0 || !el.checkVisibility()) return false;
+    if (el instanceof HTMLInputElement && el.type === 'radio' && el.name && !el.checked && checkedGroups.has(el.name)) return false;
+    return true;
+  });
   if (!all.length) { e.preventDefault(); return; }
   const from = document.activeElement;
   const [first, last] = [all[0], all[all.length - 1]];
