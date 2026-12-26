@@ -129,6 +129,9 @@ POLICIES = {
                                  reason="Mixed since 2026-12-06 (owner decision; FP32-locked 2026-10-18 to 2026-12-06). App, 16 real "
                                         "faces: SSIM 0.9938 min / 0.9961 mean vs FP32, 21.4 vs 39.2 ms/face. Guarded per GPU by "
                                         "aux_canary (SSIM >= 0.96, cosine >= 0.995), which rebuilds it FP32 where mixed diverges."),
+    "vqfr": _policy("VQFR v2", fp32=_UNSAFE, fp16=_CANDIDATE, mixed=_SAFE, recommended="mixed",
+                     reason="RTX 4070, 2026-12-26, 6 real faces at fidelity 0 and 1 vs CPU FP32: mixed SSIM 0.9857 min, no codebook "
+                            "flips, 46 ms; the TensorRT FP32 engine is WRONG (SSIM 0.06 mean). Guarded per GPU by aux_canary."),
     "dmdnet": _policy("DMDNet", backend="pytorch", fp16=_UNSAFE, mixed=_NO,
                        recommended="fp32", trt_supported="no",
                        reason="PyTorch checkpoint path is FP32-only and is not an ONNX/TensorRT session."),
@@ -192,6 +195,8 @@ def canonical_model_key(model_key: str | None, model_path: str | None = None) ->
     # to "unknown" and being pinned to FP32 by the unknown-model rule.
     if "restoreformer" in value or "restore ultra" in value or "restore_ultra" in value:
         return "restoreformer_pp"
+    if "vqfr" in value:
+        return "vqfr"
     if "dmdnet" in value:
         return "dmdnet"
     if "neuflow" in value:
@@ -598,6 +603,8 @@ def providers_for(model_key: str, providers, model_path: str | None = None,
         return _finalize(model_key, model_path, _without_trt(providers),
                            device_id), decision
     if decision.effective == "fp32":
+        if decision.policy.fp32 == _UNSAFE:     # its TensorRT FP32 engine is the wrong one; plain CUDA runs FP32 right
+            return _finalize(model_key, model_path, _without_trt(providers), device_id), decision
         return _finalize(model_key, model_path,
                            _force_fp32(providers, decision.model),
                            device_id), decision

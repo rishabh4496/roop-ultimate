@@ -15,14 +15,14 @@ def test_inventory_contains_all_source_discovered_paths():
         "GPEN 256", "GPEN 512", "GPEN 1024", "GPEN 2048",
         "GPEN 256 Pro", "GPEN Realistic 256", "GPEN Realistic 512",
         "GPEN Ultimate", "Restore Ultra",
-        "UltraMax", "CodeFormer", "CodeFormer FP16", "GFPGAN",
-        "RestoreFormer++", "DMDNet", "KEEP (sidecar)",
+        "UltraMax", "VQFR v2", "CodeFormer", "CodeFormer FP16", "GFPGAN",
+        "RestoreFormer++", "DMDNet", "KEEP (sidecar)", "OSDFace (sidecar)",
         "Adaptive",
         "Real-ESRGAN x2", "Real-ESRGAN x4", "Real-ESRGAN Anime x4",
         "LSiDIR x4", "UltraSharp x4", "Clear Reality x4", "SPAN x4",
         "Compact ESRGAN x4", "NOMOS 8K x4",
     } <= labels
-    assert len(entries()) == 33
+    assert len(entries()) == 35
 
 
 def test_matrix_keeps_missing_measurements_pending_per_hardware():

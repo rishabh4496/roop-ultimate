@@ -258,7 +258,7 @@ def _resource_spec(model_key, input_shape=None):
     available; the live free-memory guard remains authoritative at runtime.
     """
     key = str(model_key or 'unknown').lower()
-    if 'ultramax' in key or 'codeformer' in key or 'restoreformer' in key:
+    if any(t in key for t in ('ultramax', 'codeformer', 'restoreformer', 'vqfr')):
         values = (260.0, 384.0, 180.0, 96.0)
         family = 'enhancer-heavy'
     elif 'gpen' in key or 'enhancer' in key:

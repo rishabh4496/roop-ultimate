@@ -2439,8 +2439,8 @@ def get_meta():
         "trt_precisions": list(TRT_PRECISION_CHOICES),
         "enhancers": ["None", "Adaptive", "Codeformer", "Codeformer (fp16)", "DMDNet",
                        "GFPGAN", "GPEN 256", "GPEN 256 Pro", "GPEN Realistic", "GPEN", "GPEN Ultimate",
-                       "Restoreformer++", "Restore Ultra", "UltraMax",
-                       "KEEP (sidecar)", "Tile Diffusion Synthesizer"],
+                       "Restoreformer++", "Restore Ultra", "UltraMax", "VQFR v2",
+                       "KEEP (sidecar)", "OSDFace (sidecar)", "Tile Diffusion Synthesizer"],
         "restoration_modes": ["Fast / Realtime", "Balanced", "VFX / Master Quality", "Custom"],
         "swap_models": ["realswap", "inswapper", "reswapper", "hyperswap",
                          "hyperswap_1b", "hyperswap_1c", "ghost_1", "ghost_2",
@@ -6446,6 +6446,31 @@ def preview_upscale(payload: dict = Body(...)):
                 "message": reason, "consent_required": True})
         return {"image": image, "width": int(ow), "height": int(oh)}
 
+    if subtype == SEEDVR2:
+        if _render_active():
+            return _render_active_response()
+        import tempfile
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                before, after = os.path.join(folder, "in.png"), os.path.join(folder, "out.png")
+                cv2.imwrite(before, img)
+                seedvr2_run(before, after, _seedvr2_short_side(img.shape[1], img.shape[0]),
+                            lambda: not _render_active())        # a render that starts gets the card
+                out = cv2.imread(after)
+            if out is None:
+                raise RuntimeError("SeedVR2 wrote no picture")
+        except Exception as e:
+            traceback.print_exc()
+            return JSONResponse(status_code=500, content={"message": f"upscale failed: {e}"})
+        image = _bgr_to_dataurl(out)
+        allowed, reason = _check_preview_consent(
+            payload.get("preview_consent_id"), preview_image=payload.get("image", ""),
+            verify_inputs=False)
+        if not allowed:
+            return JSONResponse(status_code=403, content={
+                "message": reason, "consent_required": True})
+        return {"image": image, "width": int(out.shape[1]), "height": int(out.shape[0])}
+
     if subtype not in _FRAME_UPSCALERS:
         subtype = "esrganx2"
 
@@ -7301,7 +7326,7 @@ def _sync_pause_progress():
 # ── AI upscale / interpolation second pass ─────────────────────────────────
 # Moved to post_swap.py — see that module's docstring. Imported back under
 # the original names so every call site in this file is unchanged.
-from post_swap import _snapshot_output_mtimes, _outputs_since, _classical_spec, _classical_image_apply, _run_post_swap_upscale, _run_post_swap_interp
+from post_swap import _snapshot_output_mtimes, _outputs_since, _classical_spec, _classical_image_apply, _seedvr2_short_side, seedvr2_run, SEEDVR2, _run_post_swap_upscale, _run_post_swap_interp
 import post_swap as _post_swap  # noqa: E402
 
 

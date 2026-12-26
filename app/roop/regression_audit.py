@@ -31,8 +31,8 @@ QUALITY_MODES = ("FAST", "BALANCED", "REALISTIC", "MAX QUALITY")
 ENHANCERS = (
     "None", "Adaptive", "GFPGAN", "Codeformer", "Codeformer (fp16)",
     "DMDNet", "GPEN 256", "GPEN 256 Pro", "GPEN Realistic", "GPEN",
-    "GPEN 256 Ultra", "GPEN Ultimate", "UltraMax",
-    "Restoreformer++", "Restore Ultra", "KEEP (sidecar)",
+    "GPEN 256 Ultra", "GPEN Ultimate", "UltraMax", "VQFR v2",
+    "Restoreformer++", "Restore Ultra", "KEEP (sidecar)", "OSDFace (sidecar)",
 )
 
 BACKENDS = (

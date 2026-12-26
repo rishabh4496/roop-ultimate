@@ -63,8 +63,10 @@ Visual Quality Enhancements:
    - Supports 256 native output (scale 1) and 512 multi-resolution output (scale 2) for direct paste-upscale compatibility.
 """
 
+import math
 import os
 import threading
+import weakref
 
 import cv2
 import numpy as np
@@ -73,7 +75,7 @@ import onnxruntime
 import roop.globals
 from roop.typing import Face, FaceSet, Frame
 from roop.processors.enhance_common import (sized, looks_collapsed, exclusive,
-                                            _global_std)
+                                            _global_std, luma_only_recolour)
 from roop.utilities import resolve_relative_path, conditional_download
 from roop import session_pool
 from roop.precision_policy import providers_for
@@ -120,7 +122,9 @@ class Enhance_GPEN256Pro:
     # down, but a filter that fails silently is worse than one that fails loudly.
     # See the consequence documented on _enhance_textures_and_sharpness.
     _warned_texture = False
+    _warned_texture_gpu = False
     _warned_colour = False
+    _warned_detail_weight = False
 
     # Synthetic micro-grain, generated ONCE per size and reused.
     #
@@ -135,6 +139,11 @@ class Enhance_GPEN256Pro:
     # 512x512 gaussian on EVERY face to produce a bit-identical array.
     _GRAIN = {}
     _GRAIN_LOCK = threading.Lock()
+    _CACHE_LOCK = threading.Lock()
+    _GRAPH_RUNNERS = weakref.WeakSet()
+    _GRAPH_RUNNERS_LOCK = threading.Lock()
+    _ACTIVE_INSTANCES = weakref.WeakSet()
+    _ACTIVE_LOCK = threading.Lock()
     # A graph owns mutable static input/output addresses. Keep one per worker
     # thread; sharing this across ProcessMgr workers would race the graph.
     _GRAPH_LOCAL = threading.local()
@@ -173,6 +182,9 @@ class Enhance_GPEN256Pro:
         # pool -- a binding's state is not thread-safe. Distinct from _lock,
         # which only counts faces.
         self._session_lock = threading.Lock()
+        cls = type(self)
+        with cls._ACTIVE_LOCK:
+            cls._ACTIVE_INSTANCES.add(self)
 
     # ── lifecycle ────────────────────────────────────────────────────────────
     def Initialize(self, plugin_options: dict):
@@ -341,10 +353,23 @@ class Enhance_GPEN256Pro:
         self.session = None
         self._lut = None
         cls = type(self)
+        with cls._GRAPH_RUNNERS_LOCK:
+            runners = list(cls._GRAPH_RUNNERS)
+            cls._GRAPH_RUNNERS.clear()
+        for r in runners:
+            r.invalidate('processor released')
         runner = getattr(cls._GRAPH_LOCAL, 'runner', None)
         if runner is not None:
             runner.invalidate('processor released')
             cls._GRAPH_LOCAL.runner = None
+        with cls._ACTIVE_LOCK:
+            cls._ACTIVE_INSTANCES.discard(self)
+            no_active = not cls._ACTIVE_INSTANCES
+        if no_active:
+            with cls._CACHE_LOCK:
+                cls._KERNEL_CACHE.clear()
+                cls._FILTER_TABLES.clear()
+                cls._grain_gpu.clear()
 
     # ── colour & texture processing ──────────────────────────────────────────
     @classmethod
@@ -355,10 +380,7 @@ class Enhance_GPEN256Pro:
     @classmethod
     def _keep_source_colour_cpu(cls, restored, source):
         try:
-            g_r = cv2.cvtColor(restored, cv2.COLOR_BGR2GRAY)
-            g_s = cv2.cvtColor(source, cv2.COLOR_BGR2GRAY)
-            d = cv2.subtract(g_r, g_s, dtype=cv2.CV_16S)
-            return cv2.add(source, cv2.merge((d, d, d)), dtype=cv2.CV_8U)
+            return luma_only_recolour(restored, source, lab_exact=True)
         except cv2.error as e:
             if not cls._warned_colour:
                 cls._warned_colour = True
@@ -370,7 +392,8 @@ class Enhance_GPEN256Pro:
     @classmethod
     def _gaussian_kernel_2d_gpu(cls, sigma, device):
         key = (float(sigma), str(device))
-        cached = cls._KERNEL_CACHE.get(key)
+        with cls._CACHE_LOCK:
+            cached = cls._KERNEL_CACHE.get(key)
         if cached is not None:
             return cached
         radius = (int(round(sigma * 8 + 1)) | 1) // 2        # as wide as cv2.GaussianBlur on the CPU path
@@ -379,8 +402,12 @@ class Enhance_GPEN256Pro:
         k1d = k1d / k1d.sum()
         k2d = k1d.view(-1, 1) @ k1d.view(1, -1)
         res = (k2d.view(1, 1, k2d.shape[0], k2d.shape[1]), radius)
-        cls._KERNEL_CACHE[key] = res
-        return res
+        with cls._CACHE_LOCK:
+            existing = cls._KERNEL_CACHE.get(key)
+            if existing is None:
+                cls._KERNEL_CACHE[key] = res
+                return res
+            return existing
 
     _FILTER_TABLES = {}
     _grain_gpu = {}
@@ -388,11 +415,17 @@ class Enhance_GPEN256Pro:
     @classmethod
     def _filter_tables(cls, device):
         """(Sobel x, Sobel y, exposure weights) on `device`. Set in one go: another thread sees all of them or none."""
-        tables = cls._FILTER_TABLES.get(str(device))
+        key = str(device)
+        with cls._CACHE_LOCK:
+            tables = cls._FILTER_TABLES.get(key)
         if tables is None:
             x = torch.tensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=torch.float32, device=device).view(1, 1, 3, 3)
-            tables = x, x.transpose(2, 3), torch.tensor(cls._EXPOSURE_LUT_TEX, dtype=torch.float32, device=device)
-            cls._FILTER_TABLES[str(device)] = tables
+            built = (x, x.transpose(2, 3), torch.tensor(cls._EXPOSURE_LUT_TEX, dtype=torch.float32, device=device))
+            with cls._CACHE_LOCK:
+                tables = cls._FILTER_TABLES.get(key)
+                if tables is None:
+                    cls._FILTER_TABLES[key] = built
+                    tables = built
         return tables
 
     @classmethod
@@ -406,9 +439,17 @@ class Enhance_GPEN256Pro:
             return None
         try:
             w = float(val)
-            return None if w <= 0.0 else min(1.5, max(0.1, w))
         except ValueError:
+            if not cls._warned_detail_weight:
+                cls._warned_detail_weight = True
+                print(f"[GPEN 256 Pro] invalid ROOP_GPEN256PRO_DETAIL_WEIGHT={val!r}; using 0.80", flush=True)
             return 0.80
+        if not math.isfinite(w):
+            if not cls._warned_detail_weight:
+                cls._warned_detail_weight = True
+                print(f"[GPEN 256 Pro] non-finite ROOP_GPEN256PRO_DETAIL_WEIGHT={val!r}; using 0.80", flush=True)
+            return 0.80
+        return None if w <= 0.0 else min(1.5, max(0.1, w))
 
     @classmethod
     def _plate_dermal_enabled(cls):
@@ -422,26 +463,25 @@ class Enhance_GPEN256Pro:
     def _gpu_filter_core(cls, r_t, s_t, target_size, graph_safe=False, p_t=None):
         """Run the filter from already-created NCHW CUDA tensors.
 
-        ``graph_safe`` removes the only host-side branch (the low-texture grain
-        threshold) by expressing it as tensor arithmetic. That keeps the graph
-        path's execution shape and control flow fixed while preserving the
-        normal path's established FP32 implementation.
+        ``graph_safe`` is kept for signature compatibility; the filter is always
+        graph-safe because the low-texture grain threshold is expressed as tensor
+        arithmetic with no host branch.
         ``p_t`` is the optional target plate tensor for authentic dermal micro-texture stealing.
         """
         device = r_t.device
         if r_t.shape[2:] != (target_size, target_size):
-            rest_f = _F.interpolate(r_t, size=(target_size, target_size), mode='bicubic', align_corners=False)
+            rest_f = _F.interpolate(r_t, size=(target_size, target_size), mode='bicubic', align_corners=False).clamp(0.0, 255.0)
         else:
             rest_f = r_t
 
         if s_t.shape[2:] != (target_size, target_size):
-            src_f = _F.interpolate(s_t, size=(target_size, target_size), mode='bicubic', align_corners=False)
+            src_f = _F.interpolate(s_t, size=(target_size, target_size), mode='bicubic', align_corners=False).clamp(0.0, 255.0)
         else:
             src_f = s_t
 
         if p_t is not None:
             if p_t.shape[2:] != (target_size, target_size):
-                tex_source = _F.interpolate(p_t, size=(target_size, target_size), mode='bicubic', align_corners=False)
+                tex_source = _F.interpolate(p_t, size=(target_size, target_size), mode='bicubic', align_corners=False).clamp(0.0, 255.0)
             else:
                 tex_source = p_t
         else:
@@ -456,32 +496,60 @@ class Enhance_GPEN256Pro:
         skin_gate = 196.0 / (m2 + 196.0)
 
         exp_gate = exposure[gray.round().long().clamp(0, 255)]
-        w_tex = skin_gate * exp_gate
         k_tex, r_ktex = cls._gaussian_kernel_2d_gpu(max(1.0, target_size / 256.0), device)
         padded_tex = _F.pad(tex_source, (r_ktex, r_ktex, r_ktex, r_ktex), mode='reflect')
         tex_blur = _F.conv2d(padded_tex, k_tex.repeat(3, 1, 1, 1), groups=3)
-        hf_texture = tex_source - tex_blur
-        core = torch.exp(hf_texture * hf_texture * (-1.0 / 256.0))
-        injected_texture = hf_texture * core * w_tex
 
-        g_gpu = cls._grain_gpu.get((target_size, str(device)))
-        if g_gpu is None:
-            g_gpu = torch.from_numpy(cls._grain(target_size).copy()).to(device, dtype=torch.float32).permute(2, 0, 1).unsqueeze(0)
-            cls._grain_gpu[target_size, str(device)] = g_gpu
-        hf_std = torch.std(hf_texture)
-        k = (1.0 - torch.clamp(hf_std / 3.5, 0.0, 1.0)) / 0.85
-        injected_texture = injected_texture + g_gpu * (w_tex * k)
+        # Cross-identity plate edge gate on the low-band `tex_blur` so authentic
+        # fine pores pass through while structural target contours (nostril rim,
+        # lip border, philtrum, wrinkles, occluders) are blocked from ghosting.
+        if p_t is not None:
+            tex_gray = (0.114 * tex_blur[:, 0:1] + 0.587 * tex_blur[:, 1:2] + 0.299 * tex_blur[:, 2:3])
+            framed_tex = _F.pad(tex_gray, (1, 1, 1, 1), mode='reflect')
+            gx_tex, gy_tex = _F.conv2d(framed_tex, sobel_x), _F.conv2d(framed_tex, sobel_y)
+            m2_tex = gx_tex * gx_tex + gy_tex * gy_tex
+            skin_gate_tex = 196.0 / (m2_tex + 196.0)
+            w_skin_tex = torch.minimum(skin_gate, skin_gate_tex)
+        else:
+            w_skin_tex = skin_gate
+
+        w_tex = w_skin_tex * exp_gate
+        hf_texture = tex_source - tex_blur
+        # Monochrome luminance high-frequency energy prevents chromatic hue shifts on edges.
+        hf_luma = (0.114 * hf_texture[:, 0:1] + 0.587 * hf_texture[:, 1:2] + 0.299 * hf_texture[:, 2:3])
+        core = torch.exp(hf_luma * hf_luma * (-1.0 / 256.0))
+        injected_texture = hf_texture * core * w_tex
 
         k_sharp, r_ksharp = cls._gaussian_kernel_2d_gpu(0.8 * (target_size / 256.0), device)
         padded_rest = _F.pad(rest_f, (r_ksharp, r_ksharp, r_ksharp, r_ksharp), mode='reflect')
         rest_blur = _F.conv2d(padded_rest, k_sharp.repeat(3, 1, 1, 1), groups=3)
         hf_restored = rest_f - rest_blur
-        # Floor prevents sharpness collapsing on soft-input frames
-        # (e.g. periodic full-frame detection frames where skin_gate→1.0).
-        # Range is [0.26..0.42] to preserve eye/lip clarity on softer frames.
-        sharpness_amount = torch.clamp(0.42 - skin_gate * 0.30, min=0.26)
-        sharpened_features = hf_restored * sharpness_amount
-        return torch.clamp(rest_f + injected_texture + sharpened_features, 0, 255).round().to(torch.uint8)
+
+        g_key = (target_size, str(device))
+        with cls._CACHE_LOCK:
+            g_gpu = cls._grain_gpu.get(g_key)
+        if g_gpu is None:
+            built_g = torch.from_numpy(cls._grain(target_size).copy()).to(device, dtype=torch.float32).permute(2, 0, 1).unsqueeze(0)
+            with cls._CACHE_LOCK:
+                g_gpu = cls._grain_gpu.get(g_key)
+                if g_gpu is None:
+                    cls._grain_gpu[g_key] = built_g
+                    g_gpu = built_g
+        hf_std = torch.std(hf_texture)
+        if p_t is not None:
+            hf_std = torch.maximum(hf_std, torch.std(hf_restored))
+        k = (1.0 - torch.clamp(hf_std / 3.5, 0.0, 1.0)) / 0.85
+        injected_texture = injected_texture + g_gpu * (w_tex * k)
+
+        # 0.42*(1 - skin_gate) + 0.12*skin_gate == 0.42 - 0.30*skin_gate (range [0.12, 0.42]).
+        sharpness_amount = 0.42 - skin_gate * 0.30
+        sharpened = rest_f + hf_restored * sharpness_amount
+        # Local 3x3 anti-halo clamp against rest_f (reflect pad matches OpenCV's border handling).
+        rest_pad1 = _F.pad(rest_f, (1, 1, 1, 1), mode='reflect')
+        local_min = -_F.max_pool2d(-rest_pad1, kernel_size=3, stride=1, padding=0)
+        local_max = _F.max_pool2d(rest_pad1, kernel_size=3, stride=1, padding=0)
+        sharpened = torch.clamp(sharpened, local_min, local_max)
+        return torch.clamp(sharpened + injected_texture, 0, 255).round().to(torch.uint8)
 
     @classmethod
     def _graph_filter_enabled(cls):
@@ -515,6 +583,8 @@ class Enhance_GPEN256Pro:
                 (r_t, s_t),
                 lambda r, s: cls._gpu_filter_core(
                     r, s, target_size, graph_safe=True))
+            with cls._GRAPH_RUNNERS_LOCK:
+                cls._GRAPH_RUNNERS.add(runner)
             state.runner = runner
         out = runner.replay((r_t, s_t), key=key)
         return np.ascontiguousarray(out[0].permute(1, 2, 0).contiguous().cpu().numpy())
@@ -554,8 +624,8 @@ class Enhance_GPEN256Pro:
             try:
                 return cls._enhance_textures_and_sharpness_gpu(restored, source, input_size, plate=plate)
             except Exception as e:
-                if not cls._warned_texture:
-                    cls._warned_texture = True
+                if not cls._warned_texture_gpu:
+                    cls._warned_texture_gpu = True
                     print(f"[GPEN 256 Pro] GPU texture fix fallback to CPU: {e}", flush=True)
         return cls._enhance_textures_and_sharpness_cpu(restored, source, input_size, plate=plate)
 
@@ -575,7 +645,7 @@ class Enhance_GPEN256Pro:
             # bare except below — i.e. silently, as a resolution halving.
             if restored.shape[:2] != (target_size, target_size):
                 rest_scaled = cv2.resize(restored, (target_size, target_size),
-                                         interpolation=cv2.INTER_LANCZOS4)
+                                         interpolation=cv2.INTER_CUBIC)
             else:
                 rest_scaled = restored
             if source.shape[:2] != (target_size, target_size):
@@ -620,42 +690,65 @@ class Enhance_GPEN256Pro:
             #     so the 512x512 single-channel gates stay in whichever was
             #     measured faster rather than being made uniform.
 
-            # Gray stays uint8: Sobel reads it directly at CV_32F and the
-            # exposure LUT indexes it. The old spelling made a float copy, then
-            # clipped and cast it back to uint8 to index -- an exact round trip
-            # through two extra full-size passes.
-            gray_u8 = cv2.cvtColor(rest_scaled, cv2.COLOR_BGR2GRAY)
+            # Float32 luma matches the GPU path's Sobel input (avoids uint8 rounding
+            # differences amplifying into 2-3/255 divergence under monochrome core).
+            gray_f = cv2.cvtColor(rest_f, cv2.COLOR_BGR2GRAY)
+            gray_idx = np.clip(np.rint(gray_f), 0, 255).astype(np.uint8)
 
             # 1. Structural edge-stop gate.
             #    1/(1 + (hypot(gx,gy)/14)^2) == 196/(196 + gx^2 + gy^2).
             #    The square undoes the square root, so hypot never had to be
             #    computed -- same value, no sqrt over 262k pixels.
-            gx = cv2.Sobel(gray_u8, cv2.CV_32F, 1, 0, ksize=3)
-            gy = cv2.Sobel(gray_u8, cv2.CV_32F, 0, 1, ksize=3)
+            gx = cv2.Sobel(gray_f, cv2.CV_32F, 1, 0, ksize=3)
+            gy = cv2.Sobel(gray_f, cv2.CV_32F, 0, 1, ksize=3)
             m2 = cv2.add(cv2.multiply(gx, gx), cv2.multiply(gy, gy))
             # ~1.0 on smooth skin, -> 0.0 at sharp boundaries (eyelids, pupils, lips)
             skin_gate = cv2.divide(196.0, cv2.add(m2, 196.0))
 
-            # 2. Exposure gate, folded into the texture weight: one 1-channel
-            #    array carrying 0.85 * skin_gate * exposure_gate.
-            w_tex = cv2.multiply(skin_gate, cls._EXPOSURE_LUT_TEX[gray_u8])
-
-            # 3. High-frequency dermal micro-texture from the plate crop (or pre-restoration crop).
+            # 2. High-frequency dermal micro-texture from the plate crop (or pre-restoration crop).
             sigma_texture = max(1.0, target_size / 256.0)
             tex_blur = cv2.GaussianBlur(tex_f, (0, 0), sigma_texture)
-            hf_texture = cv2.subtract(tex_f, tex_blur)
-            # exp(-(hf/16)^2), as one scaled square and one exp.
-            core = cv2.exp(cv2.multiply(hf_texture, hf_texture, scale=-1.0 / 256.0))
 
-            hf_std = _global_std(hf_texture)
+            # Cross-identity plate edge gate on the low-band `tex_blur` so authentic
+            # fine pores pass through while structural target contours (nostril rim,
+            # lip border, philtrum, wrinkles, occluders) are blocked from ghosting.
+            if plate is not None:
+                tex_gray_f = cv2.cvtColor(tex_blur, cv2.COLOR_BGR2GRAY)
+                gx_tex = cv2.Sobel(tex_gray_f, cv2.CV_32F, 1, 0, ksize=3)
+                gy_tex = cv2.Sobel(tex_gray_f, cv2.CV_32F, 0, 1, ksize=3)
+                m2_tex = cv2.add(cv2.multiply(gx_tex, gx_tex), cv2.multiply(gy_tex, gy_tex))
+                skin_gate_tex = cv2.divide(196.0, cv2.add(m2_tex, 196.0))
+                w_skin_tex = cv2.min(skin_gate, skin_gate_tex)
+            else:
+                w_skin_tex = skin_gate
+
+            # 3. Exposure gate, folded into the texture weight: one 1-channel
+            #    array carrying 0.85 * w_skin_tex * exposure_gate.
+            w_tex = cv2.multiply(w_skin_tex, cls._EXPOSURE_LUT_TEX[gray_idx])
+            hf_texture = cv2.subtract(tex_f, tex_blur)
+            # Monochrome luminance high-frequency energy prevents chromatic hue shifts on edges.
+            hf_luma = cv2.cvtColor(hf_texture, cv2.COLOR_BGR2GRAY)
+            # exp(-(hf_luma/16)^2), as one scaled square and one exp.
+            core = cv2.exp(cv2.multiply(hf_luma, hf_luma, scale=-1.0 / 256.0))
+
             injected_texture = cv2.multiply(
-                cv2.multiply(hf_texture, core),
-                cv2.cvtColor(w_tex, cv2.COLOR_GRAY2BGR))
+                hf_texture,
+                cv2.cvtColor(cv2.multiply(core, w_tex), cv2.COLOR_GRAY2BGR))
+
+            # High-frequency restored band (also guards the plate grain check below).
+            sigma_sharp = 0.8 * (target_size / 256.0)
+            rest_blur = cv2.GaussianBlur(rest_f, (0, 0), sigma_sharp)
+            hf_restored = cv2.subtract(rest_f, rest_blur)
 
             # 4. Subtle tactile micro-pore sensor grain if the input was blurry.
             #    w_tex already carries the 0.85, which this term does not want,
             #    so it is divided back out of the scalar rather than out of a
-            #    full-size array.
+            #    full-size array. When using a plate crop, guard with the restored
+            #    HF spread too so a blurry plate cannot dump static grain onto a
+            #    crisp restored face.
+            hf_std = _global_std(hf_texture)
+            if plate is not None:
+                hf_std = max(hf_std, _global_std(hf_restored))
             if hf_std < 3.5:
                 k = (1.0 - min(1.0, hf_std / 3.5)) / 0.85
                 # numpy, not cv2.add: the grain term is single-channel and is
@@ -669,27 +762,25 @@ class Enhance_GPEN256Pro:
                                      * (w_tex[:, :, np.newaxis] * k))
 
             # 5. Targeted feature micro-sharpening (eyes, lashes, lips, contours).
-            #    0.42*(1 - skin) + 0.12*skin == 0.42 - 0.30*skin, so feature_gate
-            #    never has to exist as its own array.
-            sigma_sharp = 0.8 * (target_size / 256.0)
-            rest_blur = cv2.GaussianBlur(rest_f, (0, 0), sigma_sharp)
-            hf_restored = cv2.subtract(rest_f, rest_blur)
-            # Floor at 0.26 mirrors the GPU path: preserves eye/lip
-            # definition on soft/smooth GPEN inputs.
-            sharpness_amount = np.maximum(
-                cv2.subtract(0.42, cv2.multiply(skin_gate, 0.30)),
-                np.float32(0.26))
+            #    0.42*(1 - skin_gate) + 0.12*skin_gate == 0.42 - 0.30*skin_gate
+            #    (range [0.12, 0.42]), bounded by the local 3x3 envelope of rest_f
+            #    to prevent overshoot halos before adding dermal texture.
+            sharpness_amount = cv2.subtract(0.42, cv2.multiply(skin_gate, 0.30))
             sharpened_features = cv2.multiply(
                 hf_restored,
                 cv2.cvtColor(sharpness_amount, cv2.COLOR_GRAY2BGR))
+            sharpened = cv2.add(rest_f, sharpened_features)
+            kernel3 = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+            local_min = cv2.erode(rest_f, kernel3)
+            local_max = cv2.dilate(rest_f, kernel3)
+            sharpened = cv2.min(cv2.max(sharpened, local_min), local_max)
 
             # 6. Combine. cv2.add with dtype=CV_8U does the clip and the cast in
             #    one saturating pass instead of np.clip + astype over two. It
             #    ROUNDS where astype truncated, which is the whole of the 1/255
             #    difference from the previous spelling, and is the more correct
             #    of the two.
-            return cv2.add(rest_f, cv2.add(injected_texture, sharpened_features),
-                           dtype=cv2.CV_8U)
+            return cv2.add(sharpened, injected_texture, dtype=cv2.CV_8U)
         except Exception as e:
             # THIS RETURN IS NOT FREE, which is why it has to be audible. This
             # method is also what upsamples 256 -> 512, so returning `restored`
@@ -711,12 +802,25 @@ class Enhance_GPEN256Pro:
         if temp_frame is None or getattr(temp_frame, 'size', 0) == 0:
             return temp_frame, 1
 
-        input_size = temp_frame.shape[1]
+        frame_u8 = (temp_frame if temp_frame.dtype == np.uint8
+                    else np.clip(temp_frame, 0, 255).astype(np.uint8))
+        input_h, input_w = frame_u8.shape[:2]
+        input_size = input_w
+        non_square = (input_h != input_w)
+
+        def _finish(out):
+            if non_square:
+                if out.shape[:2] != (input_h, input_w):
+                    out = cv2.resize(out, (input_w, input_h),
+                                     interpolation=cv2.INTER_CUBIC)
+                return out, 1
+            return sized(out, input_size)
+
         S = self.size
-        if temp_frame.shape[0] != S or temp_frame.shape[1] != S:
-            src_256 = cv2.resize(temp_frame, (S, S), interpolation=cv2.INTER_CUBIC)
+        if input_h != S or input_w != S:
+            src_256 = cv2.resize(frame_u8, (S, S), interpolation=cv2.INTER_CUBIC)
         else:
-            src_256 = temp_frame
+            src_256 = frame_u8
 
         # One gather: uint8 BGR HWC -> float32 RGB CHW in [-1, 1]
         x = self._lut[src_256.transpose(2, 0, 1)[::-1]][None]
@@ -744,7 +848,7 @@ class Enhance_GPEN256Pro:
         # Non-finite output guard (e.g. NaN/Inf from overflow)
         if not np.isfinite(hwc.sum()):
             print("[GPEN 256 Pro] non-finite output — using unenhanced frame")
-            return sized(temp_frame, input_size)
+            return _finish(frame_u8)
 
         np.maximum(hwc, -1.0, out=hwc)
         restored_256 = cv2.convertScaleAbs(hwc, alpha=127.5, beta=127.5)
@@ -755,7 +859,7 @@ class Enhance_GPEN256Pro:
         # is the check that can still see something after the cast.
         if looks_collapsed(restored_256, src_256):
             print("[GPEN 256 Pro] output collapsed (flat) — using unenhanced frame")
-            return sized(temp_frame, input_size)
+            return _finish(frame_u8)
 
         # 1. Color correction: GPEN luminance with source chrominance
         color_fixed_256 = self._keep_source_colour(restored_256, src_256)
@@ -779,22 +883,29 @@ class Enhance_GPEN256Pro:
                 plate_crop = target_face.aligned_img
             elif isinstance(target_face, dict) and target_face.get('aligned_img') is not None:
                 plate_crop = target_face['aligned_img']
-            elif hasattr(target_face, 'plate_ctx') and target_face.plate_ctx is not None:
-                try:
-                    _pl, _m = target_face.plate_ctx
-                    plate_crop = cv2.warpAffine(_pl, _m, (input_size, input_size), flags=cv2.INTER_CUBIC)
-                except (cv2.error, ValueError, TypeError, AttributeError) as _ctx_err:
-                    plate_crop = None
+            else:
+                plate_ctx = getattr(target_face, 'plate_ctx', None)
+                if plate_ctx is None and isinstance(target_face, dict):
+                    plate_ctx = target_face.get('plate_ctx')
+                if plate_ctx is not None:
+                    try:
+                        _pl, _m = plate_ctx
+                        plate_crop = cv2.warpAffine(
+                            _pl, _m, (input_size, input_size),
+                            flags=cv2.INTER_CUBIC,
+                            borderMode=cv2.BORDER_REPLICATE)
+                    except (cv2.error, ValueError, TypeError, AttributeError) as _ctx_err:
+                        plate_crop = None
 
         # 4. Multi-band texture injection, edge-gated sharpening & photo-realism
-        enhanced = (self._enhance_textures_and_sharpness_cpu(color_fixed_256, temp_frame, input_size, plate=plate_crop)
+        enhanced = (self._enhance_textures_and_sharpness_cpu(color_fixed_256, frame_u8, input_size, plate=plate_crop)
                     if self._cpu_only else
-                    self._enhance_textures_and_sharpness(color_fixed_256, temp_frame, input_size, plate=plate_crop))
+                    self._enhance_textures_and_sharpness(color_fixed_256, frame_u8, input_size, plate=plate_crop))
 
         with self._lock:
             self._faces += 1
 
-        return sized(enhanced, input_size)
+        return _finish(enhanced)
 
     # ── reporting ────────────────────────────────────────────────────────────
     def cost_summary(self):

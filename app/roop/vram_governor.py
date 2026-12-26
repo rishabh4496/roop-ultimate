@@ -102,6 +102,7 @@ _ENHANCER_INPUT = {
     'Codeformer': ('enhancer:codeformer', 512),
     'Codeformer (fp16)': ('enhancer:codeformer', 512),
     'UltraMax': ('enhancer:ultramax', 512),
+    'VQFR v2': ('enhancer:vqfr', 512),
     'Restoreformer++': ('enhancer:restoreformer', 512),
     'Restore Ultra': ('enhancer:restoreformer', 512),
     'GPEN': ('enhancer:gpen', 512),

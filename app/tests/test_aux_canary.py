@@ -41,14 +41,15 @@ SHAPES = {'xseg': ('xseg_input:0', ['unk__1', 256, 256, 3]), 'w600k_r50': ('inpu
           '2d106det': ('data', ['None', 3, 192, 192]), '1k3d68': ('data', ['None', 3, 192, 192]),
           'restoreformer_plus_plus': ('input', [1, 3, 512, 512]), 'gpen-bfr-512': ('input', [1, 3, 512, 512]),
           'gpen_bfr_256': ('input', [1, 3, 256, 256]), 'codeformer.fp16': ('x', ['batch', 3, 512, 512]),
+          'vqfrv2': ('x_lq', [1, 3, 512, 512]),
           'xseg_3': ('input', [1, 256, 256, 3]), 'face_occluder': ('input', ['unk', 256, 256, 3]),
           'resnet18': ('input', [1, 3, 512, 512]), 'codeformerv0.1': ('x', [1, 3, 512, 512]),
           'det_10g': ('input.1', [1, 3, '?', '?']), 'retinaface_10g': ('input.1', [1, 3, '?', '?']),
           'retinaface_r50': ('input', [1, 3, 640, 640]), 'yoloface_8n': ('images', [1, 3, 640, 640])}
-RESTORERS = ('restoreformer_plus_plus', 'gpen-bfr-512', 'gpen_bfr_256', 'codeformer.fp16', 'codeformerv0.1')
+RESTORERS = ('restoreformer_plus_plus', 'gpen-bfr-512', 'gpen_bfr_256', 'codeformer.fp16', 'codeformerv0.1', 'vqfrv2')
 MASKS = ('xseg', 'xseg_3', 'face_occluder')
 DETECTORS = ('det_10g', 'retinaface_10g', 'retinaface_r50', 'yoloface_8n')
-AUX = {'codeformer.fp16': 'tensor(double)', 'codeformerv0.1': 'tensor(float)'}     # the fidelity `w` each graph declares
+AUX = {'codeformer.fp16': 'tensor(double)', 'codeformerv0.1': 'tensor(float)', 'vqfrv2': 'tensor(float)'}     # the fidelity `w` each graph declares
 
 
 def _probe(stem):
@@ -871,6 +872,7 @@ class Wiring(unittest.TestCase):
         'processors/Mask_FaceParser.py': ['resnet18'],
         'processors/Enhance_CodeFormer.py': ['codeformerv0.1', 'codeformer.fp16'],
         'processors/Enhance_UltraMax.py': ['codeformer.fp16'],
+        'processors/Enhance_VQFR.py': ['vqfrv2'],
         'processors/Enhance_GPEN.py': ['gpen-bfr-512', 'gpen_bfr_256'],
         'processors/Enhance_GPEN256Pro.py': ['gpen_bfr_256'],
         'processors/Enhance_GPENRealistic.py': ['gpen-bfr-512', 'gpen_bfr_256'],

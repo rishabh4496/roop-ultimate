@@ -27,21 +27,20 @@ import numpy as np
 from roop.typing import Face, Frame, FaceSet
 from roop.utilities import resolve_relative_path
 
-_SIDECAR_DIR = None
-
-
-def _sidecar_dir():
-    global _SIDECAR_DIR
-    if _SIDECAR_DIR is None:
-        _SIDECAR_DIR = resolve_relative_path('../sidecar_keep')
-    return _SIDECAR_DIR
-
-
-def _sidecar_python():
-    d = _sidecar_dir()
+def _sidecar_python(d):
     if os.name == 'nt':
         return os.path.join(d, '.venv', 'Scripts', 'python.exe')
     return os.path.join(d, '.venv', 'bin', 'python')
+
+
+def _clean_env():
+    """The app's own torch folders and allocator settings made a sidecar's torch crawl (SeedVR2, 2026-12-26)."""
+    env = {k: v for k, v in os.environ.items() if k not in (
+        'PYTORCH_CUDA_ALLOC_CONF', 'CUDA_MODULE_LOADING', 'KMP_DUPLICATE_LIB_OK', 'PYTHONPATH')}
+    own = os.path.normcase(resolve_relative_path('../env'))
+    env['PATH'] = os.pathsep.join(p for p in env.get('PATH', '').split(os.pathsep)
+                                  if not os.path.normcase(os.path.normpath(p)).startswith(own))
+    return env
 
 
 def _free_port():
@@ -55,6 +54,8 @@ class Enhance_KEEP():
 
     processorname = 'keep'
     type = 'enhance'
+    TAG = 'KEEP'
+    SIDECAR = 'sidecar_keep'
 
     def __init__(self):
         self._proc = None
@@ -65,12 +66,13 @@ class Enhance_KEEP():
 
     # ── sidecar lifecycle ────────────────────────────────────────────────────
     def _start_sidecar(self) -> bool:
-        py = _sidecar_python()
-        server = os.path.join(_sidecar_dir(), 'server.py')
+        folder = resolve_relative_path('../' + self.SIDECAR)
+        py = _sidecar_python(folder)
+        server = os.path.join(folder, 'server.py')
         if not (os.path.exists(py) and os.path.exists(server)):
             if not self._warned:
-                print("[KEEP] sidecar not installed — run "
-                      "'python sidecar_keep/setup_sidecar.py' (see sidecar_keep/README.md). "
+                print(f"[{self.TAG}] sidecar not installed — run "
+                      f"'python {self.SIDECAR}/setup_sidecar.py' (see {self.SIDECAR}/README.md). "
                       "Frames pass through unenhanced.")
                 self._warned = True
             return False
@@ -79,25 +81,25 @@ class Enhance_KEEP():
         if os.name == 'nt':
             kwargs['creationflags'] = 0x08000000  # CREATE_NO_WINDOW
         self._proc = subprocess.Popen([py, server, str(self._port)],
-                                      cwd=_sidecar_dir(), **kwargs)
+                                      cwd=folder, env=_clean_env(), **kwargs)
         # Model load can take a while (torch + checkpoint) — poll /health.
         deadline = time.time() + 120
         url = f"http://127.0.0.1:{self._port}/health"
         while time.time() < deadline:
             if self._proc.poll() is not None:
-                print(f"[KEEP] sidecar exited during startup (code {self._proc.returncode}) "
+                print(f"[{self.TAG}] sidecar exited during startup (code {self._proc.returncode}) "
                       f"— frames pass through unenhanced.")
                 self._proc = None
                 return False
             try:
                 with urllib.request.urlopen(url, timeout=2) as r:
                     if r.status == 200:
-                        print(f"[KEEP] sidecar ready on port {self._port}")
+                        print(f"[{self.TAG}] sidecar ready on port {self._port}")
                         return True
             except Exception as _degrade_error:
                 _swallowed("roop/processors/Enhance_KEEP.py:96", _degrade_error, "fallback continued")
                 time.sleep(0.5)
-        print("[KEEP] sidecar did not become ready in 120s — frames pass through unenhanced.")
+        print(f"[{self.TAG}] sidecar did not become ready in 120s — frames pass through unenhanced.")
         self._stop_sidecar()
         return False
 
@@ -146,7 +148,7 @@ class Enhance_KEEP():
             return img, scale_factor
         except Exception as e:
             if not self._warned:
-                print(f"[KEEP] enhance call failed ({e}) — passing frames through.")
+                print(f"[{self.TAG}] enhance call failed ({e}) — passing frames through.")
                 self._warned = True
             return temp_frame, 1
 

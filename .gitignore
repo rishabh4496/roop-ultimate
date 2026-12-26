@@ -92,6 +92,14 @@ app/sidecar_keep/.venv/
 app/sidecar_keep/KEEP/
 app/sidecar_keep/weights/
 
+# SeedVR2 / OSDFace sidecar local state (venv, cloned repo, weights)
+app/sidecar_seedvr2/.venv/
+app/sidecar_seedvr2/ComfyUI-SeedVR2_VideoUpscaler/
+app/sidecar_seedvr2/weights/
+app/sidecar_osdface/.venv/
+app/sidecar_osdface/OSDFace/
+app/sidecar_osdface/weights/
+
 # Gemini CLI ignore file: tools rewrite it with a machine-specific
 # absolute workspace path (it differs per machine), so tracking it
 # makes every cross-machine pull abort. Kept local per machine.

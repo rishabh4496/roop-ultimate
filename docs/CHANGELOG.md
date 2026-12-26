@@ -7,6 +7,17 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-26
 
+- **VQFR v2 is listed, not admitted.** `app/models/VQFRv2.onnx` (community ONNX export, 359,622,963 bytes, SHA-256 `30c3d854...`) has an on-demand manifest entry (`required: false`) and a rights record that stays `BLOCKED_UNKNOWN`: the host states no licence, the upstream training set (FFHQ) is non-commercial, and the app cannot download it (no admitted rights path; the host answers with a redirect the downloader refuses). It loads only with an owner-local approval for the PC that holds the bytes (`app/models/owner_local_rights.json`). Renders that do not select VQFR v2 do not change.
+
+- **VQFR v2 runs mixed precision, checked per card.** Its FP32 TensorRT engine paints a wrong picture (SSIM about 0.06 against the FP32 reference), so `vqfr` is mixed by
+  default and goes through the auxiliary canary (`vqfrv2`), which judges the `main_dec` output. Plain CUDA needs the cuDNN probe's DEFAULT choice. Measured on the 4070:
+  48.6 ms a face at 512.
+- **OSDFace enhancer (add-on).** `OSDFace (sidecar)` runs in its own Python (`app/sidecar_osdface`) through the KEEP client. About 303 ms a face and 3.2 GB more on the
+  4070. Its licence allows non-commercial research only. Faces pass through unenhanced when it is not installed.
+- **SeedVR2 3B pass (add-on).** The after-swap upscale list has `seedvr2` (`app/sidecar_seedvr2`, own Python): up to twice the size, at most 1080 on the short side; bigger
+  videos are restored at their own size. HDR videos are refused, Stop ends its whole process tree, and a failure keeps the finished swap.
+  About 3.7 s a frame at 720p and 8.1 GB in all on the 4070 (fp8, 512 tiles). Pause only acts between files. Neither add-on is in the release rights register.
+
 - **Dead stage modules removed.** Removed six unused, non-quality-locked modules with no production callers (4,157 lines total): `app/roop/advanced_settings_manager.py`,
   `app/roop/inference_optimizer.py`, `app/roop/stage17_audit.py`, `app/roop/video_io_optimizer.py`,
   `app/roop/quality_profiles.py`, and `app/roop/vfx_multipass.py`, along with their five standalone test files (`tests/test_stage12_video_io_pipeline.py`,

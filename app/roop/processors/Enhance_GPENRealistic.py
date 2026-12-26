@@ -32,9 +32,9 @@ than a LAB channel swap, because both remove the cast (0.30 vs 0.11 residual
 against a ~2.9 problem), they are visually indistinguishable, and the grey delta
 costs 0.27 ms against 0.60. `_LAB_EXACT` switches forms.
 
-FREE SPEED ON TOP. `Enhance_GPEN` has no SessionPool, so it runs behind
-ProcessMgr's GLOBAL GPU lock — the most expensive stage in a render, serialised
-to one thread while every other worker waits. This processor owns a pool, so the
+FREE SPEED ON TOP. Originally written when `Enhance_GPEN` had no SessionPool
+and ran behind ProcessMgr's GLOBAL GPU lock; `Enhance_GPEN` now builds a
+SessionPool (with VRAM caps) too. This processor owns a pool, so the
 stage is lock-free and scales with the worker count. Its host path is the lean
 one too (a 256-entry LUT gather for pre, one saturating C++ scale for post, an
 io_binding held per pool slot) instead of the five-pass float32 spelling.

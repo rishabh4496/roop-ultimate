@@ -64,6 +64,7 @@ PATHS = [
     ("GPEN Realistic",    "Enhance_GPENRealistic",      "Enhance_GPENRealistic",      {}),
     ("GPEN Ultimate",     "Enhance_GPENUltimate",       "Enhance_GPENUltimate",       {}),
     ("UltraMax",          "Enhance_UltraMax",           "Enhance_UltraMax",           {}),
+    ("VQFR v2",           "Enhance_VQFR",               "Enhance_VQFR",               {}),
     ("Restoreformer++",   "Enhance_RestoreFormerPPlus", "Enhance_RestoreFormerPPlus", {}),
     ("Restore Ultra",     "Enhance_RestoreUltra",       "Enhance_RestoreUltra",       {}),
     ("DMDNet",            "Enhance_DMDNet",             "Enhance_DMDNet",             {}),

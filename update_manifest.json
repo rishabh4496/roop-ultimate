@@ -49,9 +49,9 @@
   "model_changes": [],
   "schema_version": 2,
   "tracked_file_hashes": {
-    "app/artifact_registry.json": "9d9f774c77ba29e396ccd644633c34648ad6391728865f5895f11f4fa554ce97",
+    "app/artifact_registry.json": "36e5bd62e81d9357cad60bdc530426790cc9b4c3914de9ddec83632174a8cf0f",
     "app/install_state.py": "0b8cf0b2bd02f3575a4b1b14f8f3d07a5e331a1c1df2570a7697728834a7e847",
-    "app/model_manifest.json": "5fd9db9be6f8aacf4a7bc44dc864f68c4c968e144d689f5dbd9b70d7216dc2c0",
+    "app/model_manifest.json": "92a76c3a847393a1a57f5b655ea978195e350cdaa602dac4700c1f18ad389248",
     "app/provision_runtime.py": "adc1dd66ee9bb2b995050e196c628b46c213de095e217b24df04b8dcbf7bdb7d",
     "app/requirements.txt": "9ae697b9b59dc79d0cecdb35adc136454509d89ca61a086157e7255ec806bfaf",
     "app/roop/provenance_v2.py": "09ed303876a0d72d3c2bc8a3310b9b6fa4027fa4a6f1dd0df2431a77cfe62629",

@@ -130,6 +130,10 @@ SPECS: Dict[str, Spec] = {
     # So this floor is a COLLAPSE detector, not a drift detector: 0.97 sits 0.022 under the worst healthy engine and clear above
     # the wrong-picture controls (output for another face <= 0.84, shifted 24 px <= 0.92, grey 0.0, NaN fails outright). It does NOT see a
     # blur: a sigma-5 smear scores 0.991-0.995 against FP32, indistinguishable from healthy.
+    # VQFR v2 at the fidelity Run() feeds. The guard is not optional here: on the RTX 4070 the TensorRT FP32 engine returns a
+    # wrong, finite, high-contrast picture (SSIM <= 0.06 on real faces) that `looks_collapsed` cannot see; mixed is 0.986 to 1.
+    "vqfrv2": Spec("image", (("ssim", 0.96), ("cosine", 0.995)), in_lo=-1.0, in_hi=1.0, ref_cpu=True, aux_inputs=(1.0,),
+                   cases=(("skin+n0.04", 1), ("skin+n0.08", 2))),
     "gpen-bfr-512": Spec("image", (("cosine", 0.97),), in_lo=-1.0, in_hi=1.0, ref_cpu=True,
                          cases=(("skin+n0.04", 1), ("skin+n0.08", 2))),
     "gpen_bfr_256": Spec("image", (("cosine", 0.97),), in_lo=-1.0, in_hi=1.0, ref_cpu=True,
@@ -229,7 +233,7 @@ def build_feeds(stem: str, session) -> Optional[List[Dict[str, np.ndarray]]]:
             x = (chw * 255.0)[None]
         feed = {name: np.ascontiguousarray(x, dtype=_input_dtype(inputs[0]))}
         for meta, value in zip(inputs[1:], spec.aux_inputs):    # shape (1,), the dtype the graph declares: what Run() binds
-            feed[meta.name] = np.array([value], dtype=_input_dtype(meta))
+            feed[meta.name] = np.array(value if meta.name == "fidelity_ratio" else [value], dtype=_input_dtype(meta))    # VQFR: ()
         feeds.append(feed)
     return feeds
 
@@ -534,9 +538,11 @@ def _make_reference(stem: str, model_file: str):
 
 
 def _first_output(session):
-    """Only the model's real output: RestoreFormer++'s shipped graph has 14 leftover export outputs production never reads."""
+    """Only the model's real output: RestoreFormer++'s shipped graph has 14 leftover export outputs production never reads.
+    VQFR v2 is the one export whose picture is not first."""
     try:
-        return [session.get_outputs()[0].name]
+        names = [o.name for o in session.get_outputs()]
+        return ["main_dec" if "main_dec" in names else names[0]]
     except Exception as exc:    # a session without a usable output list is fetched whole
         _swallowed("roop/aux_canary.py:_first_output", exc, "fetching every output")
         return None
@@ -740,9 +746,9 @@ def guard(stem: str, session, model_file: str, providers: Sequence[Any],
         return session, list(providers), first
     print("[AuxCanary] %s: FAILED - %s" % (stem, first.reason), flush=True)
     chain = list(providers)
-    if trt_fp16_active(chain):
+    from roop.precision_policy import _force_fp32, canonical_model_key, get_policy
+    if trt_fp16_active(chain) and get_policy(stem, model_file).fp32 != "unsafe":
         try:
-            from roop.precision_policy import _force_fp32, canonical_model_key
             # the canonical key names the FP32 cache directory providers_for(..., requested='fp32') already uses
             fp32 = _force_fp32(chain, canonical_model_key(stem, model_file))
             rebuilt = build(fp32)

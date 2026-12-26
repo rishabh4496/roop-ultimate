@@ -12,6 +12,7 @@ export const UPSCALERS = [
   { value: 'span_x4', label: 'SPAN ×4' },
   { value: 'compact_x4', label: 'Compact ×4 (fast AI)' },
   { value: 'nomos8k_x4', label: 'Nomos8k ×4' },
+  { value: 'seedvr2', label: 'SeedVR2 3B up to 1080p (very slow)' },
   { value: 'lanczos_x2', label: 'Lanczos ×2 (no AI)' },
   { value: 'lanczos_x4', label: 'Lanczos ×4 (no AI)' },
   { value: 'fsr_x2', label: 'FSR-lite ×2 (no AI)' },

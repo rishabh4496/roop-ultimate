@@ -656,6 +656,108 @@ def _classical_video_inplace(path, mode, scale):
                                   f"— see terminal log. The swap output is kept un-upscaled.")
 
 
+# SeedVR2 3B: a whole-video AI restorer in its own Python (app/sidecar_seedvr2). It is far slower than the others.
+SEEDVR2 = "seedvr2"
+_SEEDVR2_SHORT = 1080
+
+
+def _seedvr2_short_side(w, h):
+    """Twice the size up to 1080 on the short side; a bigger picture is restored at its own size."""
+    short = min(w, h)
+    return max(short, min(short * 2, _SEEDVR2_SHORT)) // 2 * 2
+
+
+def seedvr2_run(src, dst, short_side, keep_going=lambda: True):
+    """Run SeedVR2 on one file, without sound. False when `keep_going` stopped it; raises when it is missing or fails."""
+    import sys
+    import time as _time
+    import psutil
+    from roop.ffmpeg_writer import FFMPEG_BINARY
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sidecar_seedvr2")
+    if not os.path.isdir(os.path.join(folder, ".venv")):
+        raise RuntimeError("SeedVR2 is not installed. Run: python app/sidecar_seedvr2/setup_sidecar.py")
+    env = dict(os.environ)
+    if os.path.dirname(FFMPEG_BINARY):
+        env["PATH"] = os.path.dirname(FFMPEG_BINARY) + os.pathsep + env.get("PATH", "")
+    proc = subprocess.Popen([sys.executable, os.path.join(folder, "run_seedvr2.py"), src, dst, str(short_side),
+                             "--no-audio"], env=env, creationflags=0x08000000 if os.name == "nt" else 0)
+    tree = []                           # the runner starts a second Python, which holds the card
+    try:
+        while proc.poll() is None:
+            try:
+                me = psutil.Process(proc.pid)
+                tree = [me] + me.children(recursive=True)
+            except psutil.NoSuchProcess:
+                pass
+            if not keep_going():
+                return False
+            _time.sleep(0.2)
+    finally:
+        if proc.poll() != 0:
+            for one in tree:
+                try:
+                    one.kill()
+                except psutil.NoSuchProcess:
+                    pass
+            psutil.wait_procs(tree, timeout=10)
+    if proc.returncode or not os.path.isfile(dst):
+        raise RuntimeError(f"SeedVR2 failed (exit {proc.returncode}), see the terminal log")
+    return True
+
+
+def _seedvr2_inplace(path):
+    from roop.finalize_output import color_tags, probe_container
+    from roop.util_ffmpeg import display_rotation, run_ffmpeg
+    d = os.path.dirname(path)
+    stem, ext = os.path.splitext(os.path.basename(path))
+    video = util.is_video(path)
+    source = path
+    stored = os.path.join(d, f".seedvr2_stored_{stem}{ext}")
+    new = os.path.join(d, f".seedvr2_{stem}{'.mp4' if video else '.png'}")
+    final = os.path.join(d, f".seedvr2_final_{stem}{ext}")
+    try:
+        if video:
+            cap = cv2.VideoCapture(path)
+            w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            cap.release()
+            if display_rotation(path):      # SeedVR2 would turn the picture and _combine would turn it again
+                source = stored
+                if not run_ffmpeg(["-display_rotation:v:0", "0", "-i", path, "-map", "0:v:0", "-c", "copy", stored]):
+                    raise RuntimeError("the rotated video could not be prepared for SeedVR2")
+        else:
+            img = get_image_frame(path)
+            h, w = img.shape[:2] if img is not None else (0, 0)
+        if not w or not h:
+            raise RuntimeError("the picture size could not be read")
+        if not pause_controller.begin(lambda: bool(roop_globals.processing)):
+            return
+        try:
+            finished = seedvr2_run(source, new, _seedvr2_short_side(w, h), lambda: bool(roop_globals.processing))
+        finally:
+            pause_controller.end()
+        if not finished:
+            return
+        if video:
+            # SeedVR2 reads and writes with the same fixed matrix, so the pixels still mean what the finished video's tag says.
+            tag = {"bt709": 1, "bt470bg": 5, "smpte170m": 6}.get(color_tags(probe_container(path))["color_space"])
+            if tag and run_ffmpeg(["-i", new, "-c", "copy", "-bsf:v", f"h264_metadata=colour_primaries={tag}:"
+                                   f"transfer_characteristics={tag}:matrix_coefficients={tag}", stored]):
+                os.replace(stored, new)
+            frames = ((probe_container(new) or {}).get("video") or {}).get("frames")
+            _combine(new, path, final, frames)
+        else:
+            out = cv2.imread(new)
+            if out is None or not cv2.imwrite(final, out):
+                raise RuntimeError("the restored picture could not be saved")
+            os.replace(final, path)
+    finally:
+        for left in (stored, new, final):
+            try:
+                os.remove(left)
+            except OSError:
+                pass
+
+
 def _run_post_swap_upscale(produced_files, subtype):
     """Upscale each finished swap output in place (single file per target).
     Classical Lanczos (fast, ffmpeg) or an AI super-resolution model."""
@@ -683,6 +785,25 @@ def _run_post_swap_upscale(produced_files, subtype):
                         _classical_image_inplace(path, mode, scale)
                 except Exception:
                     traceback.print_exc()
+        finally:
+            roop_globals.processing = False
+        return
+
+    if subtype == SEEDVR2:
+        roop_globals.processing = True
+        try:
+            for idx, path in enumerate(produced_files):
+                wait_while_paused()
+                if not roop_globals.processing:
+                    break
+                _progress["desc"] = f"SeedVR2 restoring {idx + 1}/{len(produced_files)} (slow, progress is in the terminal)…"
+                _progress["progress"] = 0.0
+                try:
+                    if util.is_image(path) or (util.is_video(path) and not _refuse_hdr(path)):
+                        _seedvr2_inplace(path)
+                except Exception as e:
+                    traceback.print_exc()
+                    _progress["error"] = f"{e}. The finished swap is kept as it is."
         finally:
             roop_globals.processing = False
         return

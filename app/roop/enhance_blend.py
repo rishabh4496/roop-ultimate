@@ -82,10 +82,13 @@ def frequency_blend(swap, restored, weight=0.75, sigma=None, region=None):
     # 7.2 -> 2.3 ms per 512 face on one thread, within 2 levels at p99 of the
     # float formulation on a worst-case random texture.
     k = w / float(swap.shape[1])
-    low = _blur(swap, sigma / k) if k > 1.0 else swap
-    if low.shape[:2] != (h, w):
+    ky = h / float(swap.shape[0])
+    if k > 1.0 and ky > 1.0 and abs(k - ky) < 1e-3 and (sigma / k) >= 1.0:
+        low = _blur(swap, sigma / k)
         low = cv2.resize(low, (w, h), interpolation=cv2.INTER_LINEAR)
-    if k <= 1.0:
+    else:
+        low = swap if swap.shape[:2] == (h, w) else cv2.resize(
+            swap, (w, h), interpolation=cv2.INTER_LINEAR)
         low = _blur(low, sigma)
     rb = _blur(restored, sigma)
     wt = float(weight)
@@ -98,7 +101,8 @@ def frequency_blend(swap, restored, weight=0.75, sigma=None, region=None):
         a = np.asarray(region, np.float32)
         if a.shape[:2] != (h, w):
             a = cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR)
-        a = np.ascontiguousarray(a, dtype=np.float32)
+        a = np.array(a, dtype=np.float32, copy=True, order='C')
+        np.clip(a, 0.0, 1.0, out=a)
         out = cv2.blendLinear(out, base, a, 1.0 - a)
     return out
 
