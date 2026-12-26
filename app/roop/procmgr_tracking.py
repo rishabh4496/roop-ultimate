@@ -3756,6 +3756,16 @@ class TrackingMixin:
             from roop.temporal_state_machine import ConfidenceAwareInterpolator
             cand = ConfidenceAwareInterpolator.interpolate_face(a, b, w, emb_mean)
             f = type(a)(cand)
+            if f.get('bbox') is not None:
+                bb = np.asarray(f['bbox'], np.float32).reshape(-1)
+                if bb.size >= 4 and np.isfinite(bb[:4]).all():
+                    x0, x1 = float(min(bb[0], bb[2])), float(max(bb[0], bb[2]))
+                    y0, y1 = float(min(bb[1], bb[3])), float(max(bb[1], bb[3]))
+                    if x1 - x0 < 2.0:
+                        cx = 0.5 * (x0 + x1); x0, x1 = cx - 1.0, cx + 1.0
+                    if y1 - y0 < 2.0:
+                        cy = 0.5 * (y0 + y1); y0, y1 = cy - 1.0, cy + 1.0
+                    f['bbox'] = np.array([x0, y0, x1, y1], np.float32)
             f['embedding'] = emb_mean
             f['_interpolated'] = True
             return f
@@ -3867,6 +3877,13 @@ class TrackingMixin:
                           + lam * back_kp).astype(np.float32)
                 bbs[j] = ((1.0 - lam) * np.asarray(bbs[j], np.float32)
                           + lam * back_box).astype(np.float32)
+                bx0, bx1 = float(min(bbs[j][0, 0], bbs[j][1, 0])), float(max(bbs[j][0, 0], bbs[j][1, 0]))
+                by0, by1 = float(min(bbs[j][0, 1], bbs[j][1, 1])), float(max(bbs[j][0, 1], bbs[j][1, 1]))
+                if bx1 - bx0 < 2.0:
+                    cx = 0.5 * (bx0 + bx1); bx0, bx1 = cx - 1.0, cx + 1.0
+                if by1 - by0 < 2.0:
+                    cy = 0.5 * (by0 + by1); by0, by1 = cy - 1.0, cy + 1.0
+                bbs[j] = np.array([[bx0, by0], [bx1, by1]], np.float32)
 
             try:
                 from roop.temporal_smoother import BidirectionalRTSSmoother

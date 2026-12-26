@@ -6256,8 +6256,17 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             key = 'face_%d' % k if track is None else str(int(track))
             kps = getattr(face, 'kps', None)
             pose = None if kps is None else solve_pose_5pt(kps)
+            bbox = getattr(face, 'bbox', None)
+            if bbox is not None:
+                _bb = np.asarray(bbox, dtype=np.float32).reshape(-1)
+                if _bb.size >= 4 and np.isfinite(_bb[:4]).all():
+                    _x0, _x1 = float(min(_bb[0], _bb[2])), float(max(_bb[0], _bb[2]))
+                    _y0, _y1 = float(min(_bb[1], _bb[3])), float(max(_bb[1], _bb[3]))
+                    bbox = [_x0, _y0, max(_x1, _x0 + 1.0), max(_y1, _y0 + 1.0)]
+                else:
+                    bbox = None
             tracks[key if key not in tracks else '%s_%d' % (key, k)] = {
-                'track_id': track, 'bbox': getattr(face, 'bbox', None),
+                'track_id': track, 'bbox': bbox,
                 'warp_matrix': getattr(face, 'matrix', None) if k in painted else None,
                 'yaw_deg': None if pose is None else float(pose[0]), 'landmarks': kps,
                 'occlusion_ratio': _face_value(face, 'occlusion_ratio') or _face_occluded_frac(face),
