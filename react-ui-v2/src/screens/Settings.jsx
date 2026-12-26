@@ -64,7 +64,7 @@ const choicesFor = (item, meta) => {
 };
 
 // Gradio-only (app/ui is frozen) or read by nothing on the React path. The keys stay in settings.py.
-const LEGACY_HIDDEN = new Set(['server_name', 'server_port', 'server_share', 'use_os_temp_folder', 'output_show_video']);
+const LEGACY_HIDDEN = new Set(['server_name', 'server_port', 'use_os_temp_folder', 'output_show_video']);
 // Under tracking_engine = classic the engine ignores these, so they are hidden rather than shown as live controls.
 // Same list as tracking_config.current(). flow_backend is not in it: the pre-pass uses it with either engine.
 const TRACKING_CHILDREN = new Set(['tracking_speed_mode', 'temporal_smoother_mode', 'sam2_tracker_model', 'occlusion_gated_identity',
@@ -262,7 +262,7 @@ function EngineSettings({ focus }) {
   const revert = (item) => useDraft.getState().drop(item.key);
   const resetSection = async (sec) => {
     const patch = {};
-    shown.filter((i) => i.section === sec && differsFromDefault(i, cur(i.key), defMap)).forEach((i) => { patch[i.key] = defMap[i.key]; });
+    shown.filter((i) => i.section === sec && !ALSO_ELSEWHERE[i.key] && differsFromDefault(i, cur(i.key), defMap)).forEach((i) => { patch[i.key] = defMap[i.key]; });
     const n = Object.keys(patch).length;
     if (!n || (auto && !await confirmFirst({ title: `Reset ${n} setting${n === 1 ? '' : 's'} in “${sec}” to the default for this machine?`, verb: 'Reset' }))) return;
     apply(patch);

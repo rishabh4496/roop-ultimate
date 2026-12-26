@@ -355,14 +355,17 @@ def test_crops_partially_and_fully_outside_the_frame() -> None:
 @pytest.mark.gpu
 @pytest.mark.parametrize("tf32", [False, True], ids=["fp32", "tf32-on"])
 def test_gpu_warps_match_opencv(images: dict[str, np.ndarray], t1_faces: list[Face],
-                                tf32: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+                                tf32: bool, request: pytest.FixtureRequest) -> None:
+    from functools import partial
     torch = pytest.importorskip("torch")
     pytest.importorskip("kornia")
     if not torch.cuda.is_available():
         pytest.skip("no CUDA device")
     # roop-ultimate's core.py enables TF32 process-wide; the warps must not care.
-    monkeypatch.setattr(torch.backends.cuda.matmul, "allow_tf32", tf32)
-    monkeypatch.setattr(torch.backends.cudnn, "allow_tf32", tf32)
+    # Not monkeypatch: from pytest 9.2 it deletes these flags instead of restoring them.
+    for owner in (torch.backends.cuda.matmul, torch.backends.cudnn):
+        request.addfinalizer(partial(setattr, owner, "allow_tf32", owner.allow_tf32))
+        owner.allow_tf32 = tf32
     from face_engine.pipeline.aligner import (
         frames_to_tensor,
         tensor_to_frames,

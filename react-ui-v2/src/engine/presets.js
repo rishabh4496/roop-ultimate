@@ -138,7 +138,7 @@ const atierPreset = (id) => ATIER_PRESETS.find((p) => p.id === id);
 export const BUILTIN_PRESETS = [
   { id: 'fast', name: 'Realtime', hint: 'For scrubbing: no restorer, one detector pass, soft-alpha blend, no grain or blur.', recipe: 'fast', atier: 'realtime' },
   { id: 'balanced', name: 'Balanced', hint: 'The shipped look: UltraMax, LCT colour, light grain and sharpening. Safe on a 6 GB card.', recipe: 'natural', recommended: true },
-  { id: 'cinematic', name: 'Cinema', hint: 'GPEN 256 with the cinematic UltraMax look, RealityUX and Laplacian blend. Wants 8 GB+ of VRAM.', recipe: 'fidelity', profile: 'cinematic', atier: 'cinema', heavy: true },
+  { id: 'cinematic', name: 'Cinema', hint: 'GPEN 256 with cinematic colour and grain, RealityUX and Laplacian blend. Wants 8 GB+ of VRAM.', recipe: 'fidelity', profile: 'cinematic', atier: 'cinema', heavy: true },
   { id: 'occlusion', name: 'Heavy Occlusion', hint: 'Keeps swaps through profiles and hands with 30 grace frames, pose-matched sources and a grown XSeg carve.', recipe: 'occlusion', atier: 'extreme' },
   { id: 'batch', name: 'Fast Batch', hint: 'Throughput first: no restorer, one detector pass, soft-alpha blend, no texture lock, grain or blur.', recipe: 'fast', atier: 'batch' },
   { id: 'group', name: 'Group scenes', hint: 'Codeformer restorer, strict matching (0.75) and identity tracking across people.', profile: 'group', secondary: true },

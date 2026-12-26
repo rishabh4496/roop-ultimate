@@ -12,7 +12,7 @@ import contextlib
 import io
 import traceback
 import os
-import shutil
+import tempfile
 
 import cv2
 import numpy as np
@@ -268,65 +268,66 @@ def facemgr_add(files: list[UploadFile] = File(...),
 @router.post("/api/facemgr/faceset")
 def facemgr_faceset(file: UploadFile = File(...)):
     path = _save_upload(file)
-    fm_thumbs.clear()
-    fm_images.clear()
-    fm_scores.clear()
-    fm_meta.clear()
-    fm_faces.clear()
     global fm_mean_embedding
-    fm_mean_embedding = None
-    if path.lower().endswith(("fsz", "fsz3d")):
-        unzipfolder = os.path.join(os.environ.get("TEMP", API_TEMP), "faceset")
-        if os.path.isdir(unzipfolder):
-            shutil.rmtree(unzipfolder, ignore_errors=True)
-        os.makedirs(unzipfolder, exist_ok=True)
-        util.unzip(path, unzipfolder)
+    with tempfile.TemporaryDirectory(prefix="roop_faceset_") as unzipfolder:
+        is_faceset = path.lower().endswith(("fsz", "fsz3d"))
+        if is_faceset:
+            try:
+                util.unzip(path, unzipfolder)
+            except ValueError as exc:       # before the faces on screen are cleared
+                return JSONResponse(status_code=400, content={"message": f"this faceset cannot be opened: {exc}"})
+        fm_thumbs.clear()
+        fm_images.clear()
+        fm_scores.clear()
+        fm_meta.clear()
+        fm_faces.clear()
+        fm_mean_embedding = None
+        if is_faceset:
+            from roop.faceset_v2 import read_faceset_metadata
+            metadata = None
+            try:
+                metadata = read_faceset_metadata(path)
+            except Exception as exc:
+                _swallowed("routes_facemgr.py:facemgr_faceset:read_archive", exc, "metadata reading fallback")
 
-        from roop.faceset_v2 import read_faceset_metadata
-        metadata = None
-        try:
-            metadata = read_faceset_metadata(path)
-        except Exception as exc:
-            _swallowed("routes_facemgr.py:facemgr_faceset:read_archive", exc, "metadata reading fallback")
+            if metadata and "sources" in metadata:
+                for entry in metadata.get("sources", []):
+                    member = entry.get("reference_member")
+                    if not member:
+                        continue
+                    member_path = os.path.join(unzipfolder, member)
+                    if not os.path.isfile(member_path):
+                        continue
+                    img = cv2.imread(member_path)
+                    if img is None:
+                        continue
+                    ident = entry.get("identity") or {}
+                    emb = ident.get("normalized_embedding") or ident.get("arcface_embedding") or ident.get("embedding")
+                    geo = entry.get("geometry") or {}
+                    yaw = geo.get("yaw", 0.0)
+                    pitch = geo.get("pitch", 0.0)
+                    roll = geo.get("roll", 0.0)
+                    face_obj = {
+                        "embedding": np.asarray(emb, dtype=np.float32) if emb else None,
+                        "normed_embedding": np.asarray(emb, dtype=np.float32) if emb else None,
+                        "pose": [float(yaw or 0.0), float(pitch or 0.0), float(roll or 0.0)],
+                        "yaw": float(yaw or 0.0),
+                        "pitch": float(pitch or 0.0),
+                        "roll": float(roll or 0.0),
+                        "bbox": geo.get("bbox"),
+                        "kps": geo.get("landmarks_2d"),
+                        "det_score": (entry.get("quality") or {}).get("detector_confidence", 0.99),
+                    }
+                    _facemgr_ingest(face_obj, img, False)
 
-        if metadata and "sources" in metadata:
-            for entry in metadata.get("sources", []):
-                member = entry.get("reference_member")
-                if not member:
-                    continue
-                member_path = os.path.join(unzipfolder, member)
-                if not os.path.isfile(member_path):
-                    continue
-                img = cv2.imread(member_path)
-                if img is None:
-                    continue
-                ident = entry.get("identity") or {}
-                emb = ident.get("normalized_embedding") or ident.get("arcface_embedding") or ident.get("embedding")
-                geo = entry.get("geometry") or {}
-                yaw = geo.get("yaw", 0.0)
-                pitch = geo.get("pitch", 0.0)
-                roll = geo.get("roll", 0.0)
-                face_obj = {
-                    "embedding": np.asarray(emb, dtype=np.float32) if emb else None,
-                    "normed_embedding": np.asarray(emb, dtype=np.float32) if emb else None,
-                    "pose": [float(yaw or 0.0), float(pitch or 0.0), float(roll or 0.0)],
-                    "yaw": float(yaw or 0.0),
-                    "pitch": float(pitch or 0.0),
-                    "roll": float(roll or 0.0),
-                    "bbox": geo.get("bbox"),
-                    "kps": geo.get("landmarks_2d"),
-                    "det_score": (entry.get("quality") or {}).get("detector_confidence", 0.99),
-                }
-                _facemgr_ingest(face_obj, img, False)
-
-            mean_emb = metadata.get("mean_embedding") or (metadata.get("identity") or {}).get("mean_embedding") or metadata.get("default_embedding")
-            if mean_emb:
-                fm_mean_embedding = mean_emb
-        else:
-            for file_ in sorted(os.listdir(unzipfolder)):
-                if file_.endswith(".png"):
-                    for fd in extract_face_images(os.path.join(unzipfolder, file_), (False, 0), 0.5):
-                        _facemgr_ingest(fd[0], fd[1], False)
+                mean_emb = metadata.get("mean_embedding") or (metadata.get("identity") or {}).get("mean_embedding") or metadata.get("default_embedding")
+                if mean_emb:
+                    fm_mean_embedding = mean_emb
+            else:
+                for file_ in sorted(os.listdir(unzipfolder)):
+                    if file_.endswith(".png"):
+                        for fd in extract_face_images(os.path.join(unzipfolder, file_), (False, 0), 0.5):
+                            _facemgr_ingest(fd[0], fd[1], False)
     return _facemgr_faces_payload()
 
 @router.get("/api/facemgr/frame")

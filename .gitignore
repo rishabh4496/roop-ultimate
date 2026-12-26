@@ -30,6 +30,7 @@ app/models
 app/temp
 app/output
 app/config.yaml
+app/config.yaml.damaged
 config.yaml
 app/saved_configs
 app/facesets

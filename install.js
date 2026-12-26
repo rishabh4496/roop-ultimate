@@ -217,6 +217,15 @@ module.exports = {
         path: "app",
         message: ["python install_state.py commit --manifest .runtime-verification.json --require-react-build"]
       }
+    },
+    // A failed update blocks rendering until an install repairs it. This checks the repair and lifts the block.
+    {
+      when: "{{exists('.update-transaction.json') && exists('.pinokio-install-ready.json')}}",
+      method: "shell.run",
+      params: {
+        path: "app",
+        message: ["python update_manager.py repair-complete --if-needed"]
+      }
     }
   ]
 }

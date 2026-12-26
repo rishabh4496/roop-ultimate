@@ -902,6 +902,8 @@ class UpdateManagerTests(unittest.TestCase):
                                             environment_rollback="NOT_PERFORMED")
                 self.assertEqual(update_manager.repair_complete(), 0)
                 state = update_manager._read_transaction()
+                self.assertEqual(update_manager.repair_complete(), 3)
+                self.assertEqual(update_manager.repair_complete(if_needed=True), 0)
             self.assertEqual(state["phase"], "HEALTHY")
             self.assertEqual(state["recovered_from"], "RECOVERY_REQUIRED")
 

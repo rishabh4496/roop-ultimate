@@ -7,6 +7,19 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-26
 
+- **Safer saves and uploads.** A settings file that cannot be read is kept as `config.yaml.damaged` before the defaults replace it. Settings sent while the engine is
+  still starting get an error instead of a false "saved", and text such as `"false"` is refused for an on/off setting (it used to count as on). The queue stays as it
+  was when it cannot be written to disk. One damaged project file no longer hides all projects. A refused file in a multi-file drop adds none of them. A damaged
+  faceset no longer clears the Face Manager, and opening one no longer deletes the shared `%TEMP%\faceset` folder. A different LUT with the same name gets its own
+  file, and a LUT with an apostrophe in its name no longer breaks the encode.
+- **Installer.** A failed TensorRT repair stops and no longer says "Done!". A check result left by an earlier install can no longer mark a broken one as ready.
+  Reinstalling after a failed update now checks the repair and lifts the render block. Clean no longer ticks "Old finished renders" for you.
+- **UI 2.0.** The network sharing setting (`server_share`) is visible again; it had been hidden while the engine still obeyed it. The Models tabs change the address, so
+  Alt+M and reload work. "Reset section" leaves settings listed under another screen alone. The XSeg controls show when RealityUX is the second mask engine.
+- **Start-up outside Pinokio.** The memory-friendly copy of Python needed a file (`zlib.dll`) that was only found through Pinokio's search path. It now has its own copy.
+- **Tests.** The colour and mask tests work with pytest 9.2. The full render tests use the computer-drawn head as the source, so they need no faceset, and they are
+  skipped with the reason when the model approval is not set. The browser tests say which install step is missing.
+
 - **Settings say what they do.** The tracking and occlusion help text was wrong in places: `causal` does not turn the two-way placement off, `ultra` needs about
   3.1 GB, and the motion model for lost faces also runs with the classic engine (UI 2.0 hid it there, and showed six settings that do nothing). UI 2.0 no longer
   offers choices that cannot run on a standard install (SAM 2 small, `nvof`, `depth_anything_v2`), shows help under number fields, and has a list for the

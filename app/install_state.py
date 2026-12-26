@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 COMPLETE = ROOT / ".pinokio-install-complete.json"
 READY = ROOT / ".pinokio-install-ready.json"
 INCOMPLETE = ROOT / ".pinokio-install-incomplete.json"
+VERIFICATION = ROOT / "app" / ".runtime-verification.json"
 
 
 class InstallationStateError(RuntimeError):
@@ -106,6 +107,8 @@ def begin(stage: str) -> None:
     atomic_write_json(INCOMPLETE, _base_transaction(stage))
     remove(COMPLETE)
     remove(READY)
+    # An earlier run's manifest must not vouch for this one if verification fails before writing a new one.
+    remove(VERIFICATION)
     print(f"[InstallState] BEGIN stage={stage}", flush=True)
 
 

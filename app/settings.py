@@ -3,6 +3,7 @@ import sys
 if __name__ == 'app.settings':             # imported from the repository root: `roop` lies in this folder
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from roop.degrade import swallowed as _swallowed
+import shutil
 import subprocess
 import yaml
 
@@ -935,6 +936,13 @@ class Settings:
         except Exception as _degrade_error:
             _swallowed("settings.py:361", _degrade_error, "fallback continued")
             data = None
+            # The next save replaces this file with the defaults, so keep what the user had.
+            try:
+                shutil.copy2(self.config_file, self.config_file + '.damaged')
+                print(f"[Settings] {self.config_file} could not be read, so the defaults are in use. "
+                      f"Your file was kept as {os.path.basename(self.config_file)}.damaged", flush=True)
+            except OSError as _copy_error:
+                _swallowed("settings.py:keep_damaged", _copy_error, "the damaged settings file could not be copied")
 
         # ── Hardware portability ─────────────────────────────────────────────
         # config.yaml is per-install and gitignored, but it does get copied, and

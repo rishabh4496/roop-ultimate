@@ -18,6 +18,7 @@ import math
 from collections import OrderedDict
 from collections.abc import Mapping
 import sys
+import functools
 import json
 import shutil
 import secrets
@@ -1972,6 +1973,12 @@ _OCCLUSION_BOOLS = ("occlusion_soft_nms", "occlusion_weighted_alignment", "occlu
 _OCCLUSION_DEPTH_BACKENDS = ("auto", "geometry", "off", "depth_anything_v2")
 
 
+@functools.lru_cache(maxsize=1)
+def _settings_bools():
+    with open(os.path.join(os.path.dirname(__file__), "settings.schema.json"), encoding="utf-8") as f:
+        return frozenset(k for k, v in json.load(f)["settings"].items() if v.get("type") == "bool")
+
+
 def _validate_settings_payload(values: dict):
     """Reject malformed numeric/provider settings before CFG is mutated."""
     if not isinstance(values, dict):
@@ -1996,6 +2003,9 @@ def _validate_settings_payload(values: dict):
     for key in _OCCLUSION_BOOLS:
         if key in values and not isinstance(values[key], bool):
             return f"{key} must be a boolean"
+    for key, value in values.items():
+        if isinstance(value, str) and key in _settings_bools():      # bool("false") is True
+            return f"{key} must be true or false"
     if values.get("occlusion_depth_backend", "auto") not in _OCCLUSION_DEPTH_BACKENDS:
         return f"occlusion_depth_backend must be one of {', '.join(_OCCLUSION_DEPTH_BACKENDS)}"
     if "ultramax_local_color" in values and not isinstance(values["ultramax_local_color"], bool):
@@ -2024,6 +2034,8 @@ def save_settings(settings: dict = Body(...)):
     validation_error = _validate_settings_payload(settings)
     if validation_error:
         return JSONResponse(status_code=400, content={"message": validation_error})
+    if not roop_globals.CFG:
+        return JSONResponse(status_code=503, content={"message": "the engine is still starting, so nothing was saved; try again in a moment"})
     _update_mask_offsets_from_payload(settings)
     if roop_globals.CFG:
         for k, v in settings.items():
@@ -3116,16 +3128,19 @@ def target_add(files: list[UploadFile] = File(...)):
         _save_active_target_context_locked()
     first_new = len(list_files_process)
     _safe_paths.check_count(files, ("image", "video"))
-    for f in files:
-        path = _save_upload(f, kinds=("image", "video"))
-        try:
-            _check_decode_limits_for_target(path)
-        except _safe_paths.UploadRejected:
+    saved = []
+    try:
+        for f in files:
+            saved.append(_save_upload(f, kinds=("image", "video")))
+            _check_decode_limits_for_target(saved[-1])
+    except (HTTPException, _safe_paths.UploadRejected):      # one refused file refuses the whole drop, so none may stay
+        for path in saved:
             try:
                 os.remove(path)
             except OSError:
                 pass
-            raise
+        raise
+    for path in saved:
         entry = ProcessEntry(path, 0, 0, 0)
         _ensure_target_media_id(entry)
         list_files_process.append(entry)

@@ -12,12 +12,16 @@
 //
 // live.spec.js drives the REAL engine and is not part of this run: see playwright.live.config.js.
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiRoot = join(here, '..');
 const repoRoot = join(uiRoot, '..');
+if (!existsSync(join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'))) {
+  throw new Error('These tests need the mock server packages, which a normal install leaves out. Run `npm ci --no-audit --no-fund` in the repository root, then try again.');
+}
 
 // Off 1.0's 4310/4311 so both suites can run at once, and off the usual dev/backend ports so a
 // running session is never mistaken for the fixture.

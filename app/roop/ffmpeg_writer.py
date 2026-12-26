@@ -348,7 +348,7 @@ class FFMPEG_VideoWriter:
                 lut_bake = os.environ.get('ROOP_LUT_BAKE', '').lower() in ('1', 'true', 'yes')
 
         if lut_bake and lut_path and os.path.isfile(lut_path):
-            clean_path = os.path.abspath(lut_path).replace('\\', '/').replace(':', '\\:')
+            clean_path = os.path.abspath(lut_path).replace('\\', '/').replace(':', '\\:').replace("'", r"'\\\''")
             filters.append(f"lut3d=file='{clean_path}':interp=tetrahedral")
 
         plan = getattr(self, '_color', None) if convert else None

@@ -29,7 +29,7 @@ function usePictures(id) {
     const map = kept.current;
     const key = `${frame}|${view}`;
     if (!map.has(key)) {
-      const picture = fetch(`/api/reviews/frame?id=${id}&frame=${frame}&view=${view}&width=1280`).then(async (r) => {
+      const picture = fetch(`/api/reviews/frame?id=${id}&frame=${frame}&view=${view}&width=1280`, { signal: AbortSignal.timeout(15000) }).then(async (r) => {
         if (!r.ok) throw new Error((await r.json().catch(() => null))?.message || 'the frame could not be read');
         return URL.createObjectURL(await r.blob());
       });

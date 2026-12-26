@@ -267,9 +267,9 @@ const tabFromHash = () => {
   return hash.startsWith('#/model-center') || new URLSearchParams(hash.split('?')[1] || '').get('tab') === 'readiness' ? 'readiness' : 'models';
 };
 
-export default function Models({ initialTab } = {}) {
+export default function Models() {
   const meta = useStudio((s) => s.meta) || {};
-  const [tab, setTab] = useState(() => initialTab || tabFromHash());
+  const [tab, setTab] = useState(tabFromHash);
   useEffect(() => {
     const onHash = () => setTab(tabFromHash());
     window.addEventListener('hashchange', onHash);
@@ -291,7 +291,7 @@ export default function Models({ initialTab } = {}) {
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Models pages">
         {[['models', 'Models'], ['readiness', 'Readiness']].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} className={`chip !h-8 ${tab === id ? 'on' : ''}`}
-            onClick={() => setTab(id)} data-testid={`models-tab-${id}`}>{label}</button>
+            onClick={() => { window.location.hash = id === 'readiness' ? '#/models?tab=readiness' : '#/models'; }} data-testid={`models-tab-${id}`}>{label}</button>
         ))}
       </div>
       {tab === 'readiness' ? <div className="space-y-3" data-testid="model-center"><Readiness /></div> : <ModelChooser />}

@@ -12,12 +12,16 @@
 // nothing about the real backend; they check what the SHELL does with whatever
 // it is given.
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiRoot = join(here, '..');
 const repoRoot = join(uiRoot, '..');
+if (!existsSync(join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'))) {
+  throw new Error('These tests need the mock server packages, which a normal install leaves out. Run `npm ci --no-audit --no-fund` in the repository root, then try again.');
+}
 
 // Off the usual 3000/5173/8001 so a running dev session or backend is never
 // mistaken for the fixture (or killed by it).

@@ -571,12 +571,17 @@ def _add_job(payload):
 def _accept(new_jobs):
     """Queue the jobs, or none of them when they cannot be written down."""
     with _lock:
-        before = _queue["jobs"]
-        _queue["jobs"] = [*before, *new_jobs]
-        if not _save():
-            _queue["jobs"] = before
-            return JSONResponse(status_code=507, content={
-                "message": "the queue could not be saved (is the disk full?), so nothing was added"})
+        return _replace_jobs([*_queue["jobs"], *new_jobs])
+
+
+def _replace_jobs(jobs):
+    """Make `jobs` the queue, or change nothing when it cannot be written down. Call with `_lock` held."""
+    before = _queue["jobs"]
+    _queue["jobs"] = jobs
+    if not _save():
+        _queue["jobs"] = before
+        return JSONResponse(status_code=507, content={
+            "message": "the queue could not be saved (is the disk full?), so nothing was changed"})
     return _snapshot()
 
 
@@ -603,9 +608,7 @@ def queue_remove(payload: dict = Body(...)):
         if _queue["current"] == job_id:
             return JSONResponse(status_code=409,
                                 content={"message": "that job is running — stop it first"})
-        _queue["jobs"] = [j for j in _queue["jobs"] if j["id"] != job_id]
-        _save()
-    return _snapshot()
+        return _replace_jobs([j for j in _queue["jobs"] if j["id"] != job_id])
 
 
 @router.post("/api/queue/clear")
@@ -614,13 +617,13 @@ def queue_clear(payload: dict = Body(default={})):
     clearing during a batch does not orphan the job that is mid-render."""
     with _lock:
         cur = _queue["current"]
-        if cur and payload.get("keep_running", True):
-            _queue["jobs"] = [j for j in _queue["jobs"] if j["id"] == cur]
-        else:
-            _queue["jobs"] = []
-            _queue["running"] = False
-        _save()
-    return _snapshot()
+        keep = bool(cur and payload.get("keep_running", True))
+        running = _queue["running"]
+        _queue["running"] = running and keep
+        response = _replace_jobs([j for j in _queue["jobs"] if keep and j["id"] == cur])
+        if isinstance(response, JSONResponse):
+            _queue["running"] = running
+        return response
 
 
 @router.post("/api/queue/reorder")
@@ -632,9 +635,7 @@ def queue_reorder(payload: dict = Body(...)):
         by_id = {j["id"]: j for j in _queue["jobs"]}
         ordered = [by_id.pop(i) for i in ids if i in by_id]
         ordered.extend(j for j in _queue["jobs"] if j["id"] in by_id)
-        _queue["jobs"] = ordered
-        _save()
-    return _snapshot()
+        return _replace_jobs(ordered)
 
 
 @router.post("/api/queue/update")

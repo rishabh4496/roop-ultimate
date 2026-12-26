@@ -536,6 +536,8 @@ def save(record: Mapping[str, Any]) -> dict:
 def load(project_id: str) -> dict:
     with open(project_path(project_id), encoding="utf-8") as fh:
         record = json.load(fh)
+    if not isinstance(record, dict):
+        raise ValueError(f"project {project_id} is not a project record")
     settings_box = record.get("settings")
     if isinstance(settings_box, dict) and isinstance(settings_box.get("payload"), dict):
         from roop import render_policy

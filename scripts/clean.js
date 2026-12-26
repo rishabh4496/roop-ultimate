@@ -80,8 +80,8 @@ module.exports = {
           type: "checkbox",
           key: "old_renders",
           title: "Old finished renders (YOUR OUTPUT - not recoverable)",
-          description: "Videos in app/output, with their .provenance.json, older than 3 days. Untick this to keep every render.",
-          default: true
+          description: "Videos in app/output, with their .provenance.json, older than 3 days. Off by default: tick it only if you have copies.",
+          default: false
         }, {
           type: "checkbox",
           key: "quality_evidence",

@@ -137,7 +137,8 @@ class TestRealInterpreter(unittest.TestCase):
             self.skipTest("not running from a venv")
         exe = segment_heap.ensure_interpreter(APP)
         self.assertIsNotNone(exe, "python_segheap.exe could not be built or failed its probe")
-        env = dict(os.environ)
+        # Only Windows on the PATH: the copy must start on its own, not because conda's folder happens to be there.
+        env = {**os.environ, "PATH": os.path.join(os.environ["SystemRoot"], "System32")}
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from roop import segment_heap as s; "
                 "s.prepare_child(); import numpy; print('KIND=' + s.process_heap_kind() + "
                 "' PREFIX=' + sys.prefix)")

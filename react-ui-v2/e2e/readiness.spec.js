@@ -173,3 +173,20 @@ for (const [label, staleId] of [['while loaded', null], ['after the clip was rel
   await expect(page.getByRole('button', { name: 'Jump to marker at frame 17' })).toBeVisible();
   expect(v2.errors).toEqual([]);
 });
+
+test('the Models tabs change the address, so Alt+M works again after switching back', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await page.keyboard.press('Alt+m');
+  await expect(page.getByTestId('model-center')).toBeVisible();
+  await page.getByTestId('models-tab-models').click();
+  await expect(page.getByTestId('model-center')).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe('#/models');
+  await page.keyboard.press('Alt+m');
+  await expect(page.getByTestId('model-center')).toBeVisible();
+});
+
+test('Settings shows the network sharing switch', async ({ page }) => {
+  await openScreen(page, 'settings');
+  await page.goto('#/settings?q=server_share');
+  await expect(page.getByTestId('settings-engine').locator('[data-sb-row]')).toHaveCount(1);
+});

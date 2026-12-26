@@ -29,7 +29,8 @@ module.exports = {
         path: "../app",
         message: [
           "python provision_runtime.py --tensorrt-only"
-        ]
+        ],
+        on: [{ event: "/\\[FATAL\\]/", break: true }]
       }
     },
     {
@@ -45,7 +46,8 @@ module.exports = {
         path: "../app",
         message: [
           "python verify_ort.py --manifest-out .runtime-verification.json"
-        ]
+        ],
+        on: [{ event: "/\\[FATAL\\]/", break: true }]
       }
     },
     {
@@ -56,6 +58,7 @@ module.exports = {
       }
     },
     {
+      when: "{{exists('../.pinokio-install-ready.json')}}",
       method: "log",
       params: {
         text: "Done! TensorRT is now installed and cache cleared.\nRestart the app (Stop → Start) and you should see:\n  Using provider [('TensorrtExecutionProvider', ...)] - Device:cuda"

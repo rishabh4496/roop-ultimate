@@ -34,7 +34,7 @@ from roop.degrade import swallowed as _swallowed
 ENV_SWITCH = "ROOP_SEGMENT_HEAP"           # 0 = stay on the NT heap
 ENV_CHILD = "_ROOP_SEGMENT_HEAP_CHILD"     # the relaunching PARENT's pid, set for the child it starts
 EXE_NAME = "python_segheap.exe"
-BUILD_VERSION = 1                          # bump to force a rebuild of existing copies
+BUILD_VERSION = 2                          # bump to force a rebuild of existing copies
 
 _NT_HEAP_SIGNATURE = 0xFFEEFFEE            # _HEAP.SegmentSignature, offset 0x10
 _SEGMENT_HEAP_SIGNATURE = 0xDDEEDDEE       # _SEGMENT_HEAP.Signature, offset 0x10
@@ -149,9 +149,9 @@ def _base_executable() -> str:
 
 
 def _runtime_dlls(base_dir: str) -> List[str]:
-    """DLLs python.exe loads from its own folder (python3XX.dll, python3.dll, the VC runtime)."""
+    """DLLs python.exe loads from its own folder: python3XX.dll and what that needs (conda's links zlib.dll)."""
     want = {f"python{sys.version_info[0]}{sys.version_info[1]}.dll", "python3.dll",
-            "vcruntime140.dll", "vcruntime140_1.dll"}
+            "vcruntime140.dll", "vcruntime140_1.dll", "zlib.dll"}
     return sorted(n for n in os.listdir(base_dir) if n.lower() in want)
 
 

@@ -161,6 +161,20 @@ def landscape() -> np.ndarray:
     return np.clip(img + noise, 0, 255).astype(np.uint8)
 
 
+def use_drawn_source(sprites: dict, folder: str) -> None:
+    """Make the computer-drawn head of angle.mp4 the source face, so the check needs nobody's faceset."""
+    import zipfile
+    import two_face_video
+    path = os.path.join(folder, SOURCE_FACESET + '.fsz')
+    with zipfile.ZipFile(path, 'w') as z:
+        for src in (FRONTAL_SRC, 336):
+            im, a = sprites[src]
+            head = cv2.resize((im * a[..., None] + 110 * (1 - a[..., None])).astype(np.uint8), (512, 512),
+                              interpolation=cv2.INTER_CUBIC)
+            z.writestr(f'{src}.png', cv2.imencode('.png', head)[1].tobytes())
+    two_face_video.LIB = folder
+
+
 def load_target_sprites(angle_clip: str) -> dict:
     """{source_frame: (BGR sprite SIZExSIZE, float alpha)} for angle.mp4 frames PROFILE_SRC[0]..SRC_LAST.
 
@@ -439,7 +453,7 @@ def prepare_pipeline(args, workdir: str, frames, sprites) -> Ctx:
     the way the app's 'auto angles' enriches a capture), monkeypatch the bench harness's capture/run hooks."""
     import yaml
     import compare_enhancers_video as C
-    from roop.face_util import get_all_faces, _attach_source_crops
+    from roop.face_util import get_all_faces, get_face_analyser, _attach_source_crops
     from roop.ProcessEntry import ProcessEntry
 
     ctx = Ctx()
@@ -459,6 +473,9 @@ def prepare_pipeline(args, workdir: str, frames, sprites) -> Ctx:
     ctx.targets, ctx.groups = [], []
     import angle_bench as ab
     ab.init_pipeline('tensorrt', ctx.swapper, ctx.enhancer, ctx.mask)      # detectors must exist before capture
+    if not os.environ.get('ROOP_TEST_FACESETS'):
+        use_drawn_source(sprites, workdir)
+    get_face_analyser()     # get_all_faces hides a blocked or missing detector as '0 faces'; this raises the reason
     for src in (FRONTAL_SRC, 336, PROFILE_SRC[0]):
         still = bg.copy()
         im, a = sprites[src]

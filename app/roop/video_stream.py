@@ -750,7 +750,7 @@ class NVHardwareVideoWriter:
             lut_bake = (getattr(roop.globals, "lut_bake", False)
                         or os.environ.get("ROOP_LUT_BAKE", "").lower() in ("1", "true", "yes"))
         if lut_bake and lut_path and os.path.isfile(lut_path):
-            clean_path = os.path.abspath(lut_path).replace("\\", "/").replace(":", "\\:")
+            clean_path = os.path.abspath(lut_path).replace("\\", "/").replace(":", "\\:").replace("'", r"'\\\''")
             filters.append(f"lut3d=file='{clean_path}':interp=tetrahedral")
         color = str(getattr(self, "colorspace", None) or os.environ.get("ROOP_FFMPEG_COLORSPACE", "bt709")).strip().lower()
         convert = color not in {"", "off", "none", "passthrough", "0", "false"}

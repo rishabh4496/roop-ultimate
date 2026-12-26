@@ -35,13 +35,27 @@ def _cuda():
         return False
 
 
-def _tf32(monkeypatch, on):
+@pytest.fixture(autouse=True)
+def _restore_tf32():
+    """monkeypatch cannot undo these flags: from pytest 9.2 it deletes an attribute that is not in the object's __dict__."""
+    if not _cuda():
+        yield
+        return
+    import torch
+    owners = (torch.backends.cuda.matmul, torch.backends.cudnn)
+    before = [o.allow_tf32 for o in owners]
+    yield
+    for owner, value in zip(owners, before):
+        owner.allow_tf32 = value
+
+
+def _tf32(on):
     """TF32 on is PRODUCTION: roop/core.py enables it (matmul and cuDNN)
     globally at import. The torch paths must hold under it -- two did not
     (LAB matrices, affine_grid) and were rewritten as elementwise math."""
     import torch
-    monkeypatch.setattr(torch.backends.cuda.matmul, "allow_tf32", on)
-    monkeypatch.setattr(torch.backends.cudnn, "allow_tf32", on)
+    torch.backends.cuda.matmul.allow_tf32 = on
+    torch.backends.cudnn.allow_tf32 = on
 
 
 # ── Temporal stabilizer (light) ───────────────────────────────────────────────
@@ -266,7 +280,7 @@ class TestMaskEngine:
     @pytest.mark.parametrize("tf32", [False, True])
     def test_torch_matches_numpy(self, tf32, monkeypatch):
         import torch
-        _tf32(monkeypatch, tf32)
+        _tf32(tf32)
         occ = lambda c: (np.arange(256)[None, :] > 100).astype(np.float32).repeat(256, 0) \
             if not hasattr(c, "is_cuda") else (torch.arange(256, device=c.device)[None, :] > 100).float().repeat(256, 1)
         want = self.me.generate_composite_mask(self.crop, _ring_landmarks(), occluder_session=occ)
@@ -352,7 +366,7 @@ class TestColorMatcher:
         # which once cost the matmul version of this 2.2/255 on the round trip
         import cv2
         import torch
-        _tf32(monkeypatch, tf32)
+        _tf32(tf32)
         from roop.processors.frame.color_matcher import bgr_to_lab_torch, lab_to_bgr_torch
         img = np.random.default_rng(0).random((64, 64, 3)).astype(np.float32)
         want = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
@@ -367,7 +381,7 @@ class TestColorMatcher:
     @pytest.mark.parametrize("tf32", [False, True])
     def test_torch_matches_numpy(self, tf32, monkeypatch):
         import torch
-        _tf32(monkeypatch, tf32)
+        _tf32(tf32)
         src, tgt = _skin_patch(1), _skin_patch(0)
         want = self.match(src, tgt, self.mask)
         got = self.match(torch.as_tensor(src, device="cuda"), torch.as_tensor(tgt, device="cuda"),
@@ -552,7 +566,7 @@ class TestHiFiFacePostProcess:
     @pytest.mark.parametrize("tf32", [False, True])
     def test_torch_frame_matches_numpy(self, scene, tf32, monkeypatch):
         import torch
-        _tf32(monkeypatch, tf32)
+        _tf32(tf32)
         sw, img, M, out = scene["sw"], scene["img"], scene["M"], scene["out"]
         want = sw.post_process(out, M, img, scene["model_mask"], landmarks=scene["lm"])
         got = sw.post_process(out, torch.as_tensor(M), torch.as_tensor(img, device="cuda"),

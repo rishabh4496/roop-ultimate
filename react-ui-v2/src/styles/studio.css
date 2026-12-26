@@ -76,14 +76,6 @@
 .st-preset b { grid-row: 1; grid-column: 1; color: #fff; font-size: 12.5px; }
 .st-preset em { grid-row: 1; grid-column: 2; font-style: normal; }
 .st-preset span { grid-row: 2; grid-column: 1 / -1; font-size: 11px; line-height: 1.35; color: var(--fg-faint); }
-/* Stage 6 A-tier panel */
-.at-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.at-default { margin-left: 6px; font-size: 10px; font-weight: 500; color: var(--accent); }
-.at-dirty { margin-left: 6px; font-size: 10px; font-weight: 500; font-style: normal; color: var(--warn, #d29922); }
-.at-trt { display: flex; gap: 6px; align-items: flex-start; font-size: 11.5px; line-height: 1.4; padding: 6px 8px; border-radius: min(6px, var(--ws-rcap, 99px)); border: 1px solid var(--rule); color: var(--fg-dim); }
-.at-trt.ok svg { color: var(--ok, #3fb950); flex: none; margin-top: 2px; }
-.at-trt.warn { border-color: color-mix(in oklab, var(--warn, #d29922) 55%, transparent); }
-.at-trt.warn svg { color: var(--warn, #d29922); flex: none; margin-top: 2px; }
 .st-userlist { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .st-userrow { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .st-userapply {
@@ -257,14 +249,6 @@
 .ft-group { border-top: 1px solid var(--rule); padding-top: 6px; }
 .ft-group-body { display: flex; flex-direction: column; gap: 0.625rem; padding: 6px 0 2px 4px; border-left: 1px solid var(--rule); margin-left: 5px; padding-left: 10px; }
 .ft-box { padding: 8px; border-radius: min(10px, var(--ws-rcap, 99px)); border: 1px solid var(--rule); background: rgba(255, 255, 255, 0.02); }
-.ft-tier {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 5px 7px; border-radius: min(8px, var(--ws-rcap, 99px)); text-align: left;
-  border: 1px solid var(--rule-strong); background: rgba(255, 255, 255, 0.03); color: var(--fg-dim);
-}
-.ft-tier b { font-size: 12px; font-weight: 600; color: inherit; }
-.ft-tier span { font-family: var(--font-mono); font-size: 10px; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.ft-tier:hover { color: #fff; border-color: var(--rule-strong); background: rgba(255, 255, 255, 0.06); }
-.ft-tier.on { color: #fff; border-color: color-mix(in oklab, var(--accent) 60%, transparent); background: color-mix(in oklab, var(--accent) 16%, transparent); }
 .ft-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: min(9px, var(--ws-rcap, 99px)); border: 1px solid var(--rule-strong); background: rgba(0, 0, 0, 0.25); }
 .ft-seg > button { min-width: 0; height: 26px; padding: 0 4px; border-radius: min(7px, var(--ws-rcap, 99px)); font-size: 11.5px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ft-seg > button:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }

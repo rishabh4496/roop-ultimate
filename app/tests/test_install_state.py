@@ -20,6 +20,7 @@ class TestInstallState(unittest.TestCase):
             "COMPLETE": root / ".pinokio-install-complete.json",
             "READY": root / ".pinokio-install-ready.json",
             "INCOMPLETE": root / ".pinokio-install-incomplete.json",
+            "VERIFICATION": root / ".runtime-verification.json",
         }
         self.patches = [patch.object(install_state, name, value) for name, value in self.paths.items()]
         for item in self.patches:
@@ -61,12 +62,14 @@ class TestInstallState(unittest.TestCase):
     def test_begin_replaces_ready_state_and_records_stage(self):
         self.paths["COMPLETE"].write_text("old", encoding="utf-8")
         self.paths["READY"].write_text("old", encoding="utf-8")
+        self.paths["VERIFICATION"].write_text("old", encoding="utf-8")
         install_state.begin("python_requirements")
         state = json.loads(self.paths["INCOMPLETE"].read_text(encoding="utf-8"))
         self.assertEqual(state["state"], "in_progress")
         self.assertEqual(state["last_stage"], "python_requirements")
         self.assertFalse(self.paths["COMPLETE"].exists())
         self.assertFalse(self.paths["READY"].exists())
+        self.assertFalse(self.paths["VERIFICATION"].exists())
 
     def test_recover_records_interrupted_stage(self):
         install_state.begin("pytorch_gpu_runtime")

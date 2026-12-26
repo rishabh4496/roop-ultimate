@@ -1,6 +1,7 @@
 """3D LUT files for the colour grade: upload, list. Registered via app.include_router() in api.py."""
 from __future__ import annotations
 
+import filecmp
 import os
 import shutil
 
@@ -38,17 +39,22 @@ def lut_upload(file: UploadFile = File(...)):
     if ext.lower() != ".cube":
         return JSONResponse(status_code=400, content={"message": "only .cube 3D LUT files are accepted"})
     os.makedirs(color_grade.LUT_DIR, exist_ok=True)
+    if (file.size or 0) > MAX_CUBE_BYTES:
+        return JSONResponse(status_code=400, content={"message": "LUT file is larger than 64 MB"})
     path = os.path.join(color_grade.LUT_DIR, f"{stem}.cube")
     part = path + ".part"
     try:
         with open(part, "wb") as out:
             shutil.copyfileobj(file.file, out, 1024 * 1024)
-        if os.path.getsize(part) > MAX_CUBE_BYTES:
-            return JSONResponse(status_code=400, content={"message": "LUT file is larger than 64 MB"})
         try:
             cube = color_grade.parse_cube(part)
         except ValueError as exc:
             return JSONResponse(status_code=400, content={"message": f"{name}: {exc}"})
+        # A saved grade points at its LUT by path, so a different LUT with the same name gets its own file.
+        n = 2
+        while os.path.exists(path) and not filecmp.cmp(part, path, shallow=False):
+            path = os.path.join(color_grade.LUT_DIR, f"{stem}-{n}.cube")
+            n += 1
         os.replace(part, path)
     finally:
         if os.path.exists(part):

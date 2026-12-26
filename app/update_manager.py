@@ -1668,11 +1668,13 @@ def finalize_post_update() -> int:
     return 0
 
 
-def repair_complete() -> int:
+def repair_complete(*, if_needed: bool = False) -> int:
     """Clear RECOVERY_REQUIRED only after an explicit install repair and health proof."""
     try:
         with _transaction_lock():
             state = _read_transaction()
+            if if_needed and (not state or state.get("phase") != "RECOVERY_REQUIRED"):
+                return 0
             if not state or state.get("phase") != "RECOVERY_REQUIRED":
                 raise UpdateError("there is no RECOVERY_REQUIRED transaction to repair")
             prior_sha = state.get("current_sha")
@@ -1802,6 +1804,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--message", default="", help="short detail for a failed Pinokio post-update step")
     parser.add_argument("--environment-mutated", action="store_true",
                         help="the failed post-update step may have changed Python/Node environments")
+    parser.add_argument("--if-needed", action="store_true",
+                        help="repair-complete: succeed quietly when no update is waiting for a repair")
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.command == "sync":
         return sync_branch()
@@ -1821,7 +1825,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.command == "post-mutation-start":
         return post_update_mutation_started()
     if args.command == "repair-complete":
-        return repair_complete()
+        return repair_complete(if_needed=args.if_needed)
     if args.command == "post-fail":
         return fail_post_update(args.message, environment_mutated=args.environment_mutated)
     if args.command == "ensure-default-config":
