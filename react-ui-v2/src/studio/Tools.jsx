@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Brush, Eraser, Check, PenTool, Pin, Blend, Clapperboard, Spline, SplitSquareHorizontal, Trash2, Plus, X, Layers, Save } from 'lucide-react';
+import { MousePointerClick, Brush, Eraser, Check, PenTool, Pin, Blend, Clapperboard, Spline, SplitSquareHorizontal, Trash2, Plus, X, Layers, Save } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
 import { setMode, setFeather, setRange, describe as describeZone, MODE_COLOR } from '@engine/components/faceswap/rotoModel.js';
 import { makePin, addPin, removePin } from '@engine/components/faceswap/identityLock.js';
@@ -27,6 +27,7 @@ import { peopleOf, mappedSource, asCorners, personOfPreviewId } from './people';
 // what is drawn here is what renders.
 
 const TABS = [
+  { id: 'pick', label: 'Click', icon: MousePointerClick },
   { id: 'mask', label: 'Mask', icon: Brush },
   { id: 'roto', label: 'Roto', icon: PenTool },
   { id: 'pins', label: 'Pins', icon: Pin },
@@ -35,7 +36,15 @@ const TABS = [
   { id: 'curves', label: 'Curves', icon: Spline },
   { id: 'reference', label: 'Ref', icon: SplitSquareHorizontal },
 ];
-const TOOL_OF_TAB = { mask: 'mask', roto: 'roto', pins: 'pin' };
+const TOOL_OF_TAB = { pick: 'pick', mask: 'mask', roto: 'roto', pins: 'pin' };
+
+function PickTab() {
+  return (
+    <div className="space-y-1.5" data-testid="tool-pick">
+      <p className="text-[12px] text-[var(--fg-dim)]">Click a face on the frame to select it or add it as a target person. Switch to <b>Mask</b> (or press <b>B</b>) to paint.</p>
+    </div>
+  );
+}
 
 function MaskTab() {
   const brush = useStudio((s) => s.brush);
@@ -365,7 +374,7 @@ function ReferenceTab() {
 }
 
 export default function ToolsPanel() {
-  const [tab, setTab] = useState('mask');
+  const [tab, setTab] = useState('pick');
   const [armed, setArmed] = useState(true);
   const pick = (id) => { setTab(id); setArmed(true); };
   // Not a store selector: renderPlan returns a fresh object, which a selector would re-read forever.
@@ -389,14 +398,17 @@ export default function ToolsPanel() {
         const ui = useStudioUi.getState();
         if (!isOpen(ui, 'tools')) ui.toggle('tools');
         setTab('mask');
+        setArmed(true);
+      } else {
+        setTab('pick');
+        setArmed(true);
       }
-      setArmed(!on);
       notify(on ? 'Mask brush off' : 'Mask brush on - paint where the original must stay', 'info');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const Body = { mask: MaskTab, roto: RotoTab, pins: PinsTab, blend: BlendTab, scenes: ScenesTab, curves: CurvesTab, reference: ReferenceTab }[tab];
+  const Body = { pick: PickTab, mask: MaskTab, roto: RotoTab, pins: PinsTab, blend: BlendTab, scenes: ScenesTab, curves: CurvesTab, reference: ReferenceTab }[tab];
   return (
     <Section id="tools" title="Tools" accent={plan?.has ? `renders in ${plan.pieces.length} pieces` : undefined} data-testid="tools">
       <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Tools">

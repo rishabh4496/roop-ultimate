@@ -6,6 +6,12 @@ import { test, expect, readyStudio } from './fixtures.js';
 test('every precision tool is drawn, listed and carried by the preview request', async ({ page, v2 }) => {
   await readyStudio(page, v2);
 
+  await test.step('default tool is Click, not Mask/Paint, so faces can be clicked directly', async () => {
+    await expect(page.getByTestId('tool-tab-pick')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('tool-tab-mask')).toHaveAttribute('aria-selected', 'false');
+    await expect(page.getByTestId('mask-canvas')).toHaveCount(0);
+  });
+
   await test.step('mask brush paints and applies', async () => {
     await page.getByTestId('tool-tab-mask').click();
     const mc = await page.getByTestId('mask-canvas').boundingBox();
