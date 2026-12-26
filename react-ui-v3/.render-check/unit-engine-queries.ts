@@ -26,8 +26,9 @@ export default async function () {
   const names = (path: string) => staleAfter(path).map((k) => k.join('/')).sort().join(' ');
   ok('deleting an output', names('/api/output/delete') === keys.outputs.join('/'), names('/api/output/delete'));
   ok('an export writes a new output', names('/api/export/apply') === keys.outputs.join('/'));
-  ok('every faceset write', names('/api/faceset/library/rename') === keys.facesets.join('/') && names('/api/facemgr/morph/save') === keys.facesets.join('/') && names('/api/identity/export_fsz') === keys.facesets.join('/'));
-  ok('loading a faceset changes the cast, not the library', names('/api/faceset/library/load') === '');
+  const facesetLists = [keys.facesets, keys.morph].map((k) => k.join('/')).sort().join(' ');
+  ok('every faceset write, and the blend list drawn from the library', ['/api/faceset/library/rename', '/api/facemgr/morph/save', '/api/identity/export_fsz'].every((p) => names(p) === facesetLists));
+  ok('loading a faceset changes the cast and the blend list, not the library', names('/api/faceset/library/load') === keys.morph.join('/'));
   ok('a joined split', names('/api/queue/segments/join').includes(keys.segments.join('/')) && names('/api/queue/segments/join').includes(keys.outputs.join('/')));
   ok('a project write', names('/api/projects/ab-1/discard').includes(keys.projects.join('/')));
   ok('a faceset built from faces lands in the outputs', names('/api/facemgr/build') === keys.outputs.join('/'));

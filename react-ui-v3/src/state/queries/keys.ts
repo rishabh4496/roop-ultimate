@@ -61,7 +61,7 @@ const RULES: ReadonlyArray<readonly [RegExp, readonly QueryKey[]]> = [
   [/^\/api\/export\/apply$/, [keys.outputs]],
   [/^\/api\/extras\/(apply|enhance)$/, [keys.outputs]],
   [/^\/api\/faceset\/library\/(save|delete|rename|import|rebuild_thumbs)$/, [keys.facesets]],
-  [/^\/api\/(facemgr\/morph\/save|identity\/export_fsz)$/, [keys.facesets]],
+  [/^\/api\/(facemgr\/morph\/save|identity\/export_fsz)$/, [keys.facesets, keys.morph]],
   [/^\/api\/facemgr\/build$/, [keys.outputs]],
   [/^\/api\/facemgr\/(add|faceset|cut|remove|prune|auto_prune|clear)$/, [keys.faceRadar, keys.morph]],
   [/^\/api\/(source|faceset\/library)\//, [keys.morph]],
