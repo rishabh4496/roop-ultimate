@@ -11,8 +11,6 @@ import Lightbox from './a/Lightbox';
 import OrphanSegments from './OrphanSegments';
 import RecoveryDesk from './RecoveryDesk';
 import ReviewDesk from './ReviewDesk.jsx';
-import RenderObservatory from './RenderObservatory';
-import Segments from './Segments';
 import { GridCard, ListRow } from './a/OutputCard';
 import VirtualGrid from './a/VirtualGrid';
 import { getDuration, probeDurations, useDurations } from './a/durations';
@@ -182,10 +180,14 @@ export default function Outputs() {
         </div>
       </div>
 
-      <RenderObservatory />
+      {processing && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--rule)] bg-black/30 px-3 py-2 text-[12px] text-[var(--fg-dim)]" role="status" data-testid="outputs-live-banner">
+          <span>A render is currently running. Track live stage progress in Studio.</span>
+          <a className="btn btn-sm" href="#/studio">Open Studio</a>
+        </div>
+      )}
       <RecoveryDesk processing={processing} />
       <ReviewDesk processing={processing} />
-      <Segments running={processing} />
       <OrphanSegments />
 
       {data !== null && files.length > 0 && (

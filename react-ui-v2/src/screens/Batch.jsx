@@ -8,7 +8,6 @@ import { currentTarget, isVideoTarget } from '../engine/studio';
 import { Panel, NumberTicker } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { askFirst } from '../ui/TwoStep';
-import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { BulkBar, CheckBox, Empty } from './a/Controls';
 import JobDrawer from './a/JobDrawer';
 import RunTelemetry from './a/RunTelemetry';
@@ -279,7 +278,12 @@ export default function Batch() {
               <input id="batch-split-count" type="number" min={2} max={MAX_SPLIT} value={parts} data-testid="batch-split-count"
                 className="input !w-16 text-center" onChange={(e) => setParts(Math.min(MAX_SPLIT, Math.max(2, Math.round(Number(e.target.value) || 2))))} />
             </div>
-            <UltraMaxRealismSection className="mt-3" testId="batch-ultramax-realism" />
+            {studio.settings?.selected_enhancer === 'UltraMax' && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--rule)] bg-black/25 px-2.5 py-2 text-[11.5px] text-[var(--fg-dim)]">
+                <span>UltraMax Realism uses Studio pipeline settings.</span>
+                <a className="shrink-0 font-medium text-[var(--accent-2)] hover:underline" href="#/studio">Edit in Studio</a>
+              </div>
+            )}
           </Panel>
           <Panel title="Totals">
             <div className="grid grid-cols-2 gap-2">

@@ -18,7 +18,7 @@ import { useGridPanes, useGridPrefs, kindOf, optionsFor } from './preview/grid';
 import { SweepView } from './preview/SweepView';
 import { useSweep } from './preview/sweep';
 import Toolbar from './preview/Toolbar';
-import { InspectorBar, MaskOverlay, TrackerHud, DiagLegend } from './preview/Diagnostics';
+import { MaskOverlay, TrackerHud, DiagLegend } from './preview/Diagnostics';
 import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
 import { RAW_WIDTH, frameSize } from './preview/pixelMath';
@@ -433,7 +433,6 @@ function Loaded({ scrubbing, target }) {
             {latency != null && <><span className="pv-hud-more text-[var(--fg-faint)]">·</span><span className="pv-hud-more tnum" title="Time the last swap preview took">{latency} ms</span></>}
           </div>
         )}
-        {!grid && !sweepOn && <InspectorBar />}
         {diagOn && <DiagLegend view={s.diagView} diagnostics={preview.diagnostics} loading={preview.loading}
           from={preview.from && { ...preview.from, frame: preview.frame, time: timecode(preview.frame, target.fps), size: `${nat.w}×${nat.h}` }} />}
         {(style === 'wipe' || refView) && (

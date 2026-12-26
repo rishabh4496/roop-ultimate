@@ -292,7 +292,7 @@ function MorphLab() {
   const byId = Object.fromEntries((cands || []).map((c) => [c.id, c]));
 
   return (
-    <Panel title="Morph Lab" accent="identity blending" beam={usable} data-testid="facemgr-morph">
+    <Panel title="Identity Morph (offline .fsz)" accent="identity blending" beam={usable} data-testid="facemgr-morph">
       <p className="text-[12px] text-[var(--fg-dim)]">Pick two or more identities and weigh them. Slerp keeps the blend on the identity sphere; linear averages.</p>
       <div className="mt-2 grid max-h-[220px] grid-cols-3 gap-1.5 overflow-y-auto sm:grid-cols-4">
         {(cands || []).map((c) => (

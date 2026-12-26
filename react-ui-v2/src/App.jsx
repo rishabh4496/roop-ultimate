@@ -51,25 +51,41 @@ const Editor = lazy(() => import('./screens/Editor'));
 const History = lazy(() => import('./screens/History'));
 const FaceManager = lazy(() => import('./screens/FaceManager'));
 const Live = lazy(() => import('./screens/Live'));
-const ModelCenter = lazy(() => import('./screens/ModelCenter'));
 
 const SCREENS = [
   { id: 'studio', label: 'Studio', icon: Clapperboard, kbd: 'Alt 1', render: (p) => <Studio {...p} /> },
   { id: 'batch', label: 'Batch', icon: Layers, kbd: 'Alt 2', render: () => <Batch /> },
   { id: 'library', label: 'Library', icon: LibraryIcon, kbd: 'Alt 3', render: () => <Library /> },
   { id: 'faces', label: 'Face Manager', icon: ScanFace, kbd: 'Alt 4', render: (p) => <FaceManager {...p} /> },
-  { id: 'models', label: 'Models', icon: Boxes, kbd: 'Alt 5', render: () => <Models /> },
+  { id: 'models', label: 'Models', icon: Boxes, kbd: 'Alt 5', render: (p) => <Models initialTab={p.initialTab} /> },
   { id: 'editor', label: 'Editor', icon: SlidersHorizontal, kbd: 'Alt 6', render: (p) => <Editor {...p} /> },
   { id: 'outputs', label: 'Outputs', icon: FolderOpen, kbd: 'Alt 7', render: () => <Outputs /> },
   { id: 'history', label: 'History', icon: HistoryIcon, kbd: 'Alt 8', render: () => <History /> },
   { id: 'settings', label: 'Settings', icon: Settings2, kbd: 'Alt 9', render: () => <Settings /> },
   { id: 'live', label: 'Live', icon: Video, kbd: 'Alt 0', render: () => <Live /> },
-  { id: 'model-center', label: 'Model Center', icon: Boxes, kbd: 'Alt M', render: () => <ModelCenter /> },
 ];
 const ids = SCREENS.map((s) => s.id);
-const fromHash = () => {
-  const id = String(window.location.hash || '').replace(/^#\/?/, '').split(/[/?]/)[0];
+const hashParts = (raw = window.location.hash) => {
+  const [pathPart = '', query = ''] = String(raw || '').replace(/^#\/?/, '').split('?');
+  return { id: pathPart.split('/')[0], query };
+};
+const legacyHashTarget = (raw) => {
+  const { id, query } = hashParts(raw);
+  if (id !== 'model-center') return null;
+  const params = new URLSearchParams(query);
+  if (!params.get('tab')) params.set('tab', 'readiness');
+  return `#/models?${params.toString()}`;
+};
+const fromHash = (raw = window.location.hash) => {
+  const { id } = hashParts(raw);
+  if (id === 'model-center') return 'models';
   return ids.includes(id) ? id : 'studio';
+};
+const modelsTabFromHash = (raw) => {
+  const { id, query } = hashParts(raw);
+  if (id === 'model-center') return new URLSearchParams(query).get('tab') || 'readiness';
+  if (id === 'models') return new URLSearchParams(query).get('tab') || undefined;
+  return undefined;
 };
 
 function EngineChip() {
@@ -141,14 +157,38 @@ export default function App() {
 
   /** go('settings', 'q=key') -> #/settings?q=key */
   const go = useCallback((id, query) => {
+    if (id === 'model-center') {
+      const params = new URLSearchParams(query || '');
+      if (!params.get('tab')) params.set('tab', 'readiness');
+      id = 'models';
+      query = params.toString();
+    }
     if (!ids.includes(id)) return;
     const next = `#/${id}${query ? `?${query}` : ''}`;
     if (window.location.hash !== next) window.location.hash = next;
     setScreen(id);
+    setHash(next);
   }, []);
   useEffect(() => {
-    if (!window.location.hash) window.history.replaceState(null, '', `#/${screen}`);
-    const onHash = () => { setScreen(fromHash()); setHash(window.location.hash); };
+    const redirected = legacyHashTarget(window.location.hash);
+    if (redirected) {
+      window.history.replaceState(null, '', redirected);
+      setScreen('models');
+      setHash(redirected);
+    } else if (!window.location.hash) {
+      window.history.replaceState(null, '', `#/${screen}`);
+    }
+    const onHash = () => {
+      const next = legacyHashTarget(window.location.hash);
+      if (next) {
+        window.history.replaceState(null, '', next);
+        setScreen('models');
+        setHash(next);
+        return;
+      }
+      setScreen(fromHash());
+      setHash(window.location.hash);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -156,10 +196,10 @@ export default function App() {
   useEffect(() => {
     const onKey = (e) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
-      // Alt 1-9 are the first nine screens, Alt 0 the tenth.
+      // Alt 1-9 are the first nine screens, Alt 0 the tenth, Alt M jumps to Models (Readiness).
       const i = e.key === '0' ? 9 : Number(e.key) - 1;
       if (/^[0-9]$/.test(e.key) && i >= 0 && i < SCREENS.length) { e.preventDefault(); go(SCREENS[i].id); }
-      else if (e.code === 'KeyM' && !e.shiftKey) { e.preventDefault(); go('model-center'); }
+      else if (e.code === 'KeyM' && !e.shiftKey) { e.preventDefault(); go('models', 'tab=readiness'); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -252,7 +292,7 @@ export default function App() {
                   data-transition={lite || motionMode !== 'signature' ? 'none' : transition} className={screen === 'studio' ? 'lg:h-full lg:min-h-[640px]' : ''}>
                   <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>
                     <Suspense fallback={<div className="grid h-[40vh] place-items-center" role="status" aria-label={`Loading ${current.label}`}><div className="bar indeterminate w-64"><i /></div></div>}>
-                      {current.render({ onOpenLibrary: () => go('library'), meta })}
+                      {current.render({ onOpenLibrary: () => go('library'), meta, initialTab: screen === 'models' ? modelsTabFromHash(hash) : undefined })}
                     </Suspense>
                   </ScreenBoundary>
                 </motion.div>

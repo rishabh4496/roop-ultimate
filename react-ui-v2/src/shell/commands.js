@@ -41,6 +41,10 @@ export function useCommands({ screens, screen, go, toggleTerminal }) {
 
     // Navigate
     screens.forEach((s) => list.push(cmd('Navigate', `go-${s.id}`, s.label, () => go(s.id), { hint: s.kbd, keywords: ['go', 'open', 'screen'], state: screen === s.id ? 'here' : '' })));
+    list.push(cmd('Navigate', 'go-models-readiness', 'Models (Readiness)', () => go('models', 'tab=readiness'), {
+      hint: 'Alt M',
+      keywords: ['go', 'open', 'screen', 'model center', 'readiness', 'capability', 'integrity'],
+    }));
 
     // Studio layout (Layout listens on `roop:layout`)
     const lay = (id, label, action, extra) => list.push(cmd('Studio layout', id, label, toStudio('roop:layout', action), { keywords: ['studio', 'panels', 'layout'], ...extra }));

@@ -4,6 +4,8 @@ import {
   Pipette, Repeat, Info, ZoomIn, ZoomOut, Ellipsis, Check, Grid2x2, Activity,
 } from 'lucide-react';
 import { usePvPrefs, anyGuide, ASPECTS, BACKDROPS, FLICKER_HZ, LOUPE_ZOOMS } from './prefs';
+import { useStudio } from '../../engine/studio';
+import { INSPECT, applyInspect, inspectOf } from './Diagnostics';
 import { useViewSel } from './Stage';
 import { MAX_PCT, MIN_PCT } from './view';
 
@@ -130,6 +132,8 @@ function ZoomPanel({ view, onClose }) {
 
 export default function Toolbar({ view, previewMode, onMode, fullscreen, canFullscreen, flicker, onFlicker, onSnapshot, onCopy, canCopy, onFullscreen }) {
   const prefs = usePvPrefs();
+  const diagView = useStudio((s) => s.diagView);
+  const inspect = inspectOf(previewMode, diagView);
   const zmode = useViewSel(view, (v) => v.info.mode);
   const pct = useViewSel(view, (v) => v.info.pct);
   const [menu, setMenu] = useState(null);
@@ -160,8 +164,8 @@ export default function Toolbar({ view, previewMode, onMode, fullscreen, canFull
     canFullscreen && { id: 'fs', label: fullscreen ? 'Exit fullscreen' : 'Fullscreen', short: fullscreen ? 'Esc' : 'Shift F', icon: fullscreen ? Minimize : Maximize, prio: 10, run: onFullscreen },
   ].filter(Boolean);
 
-  // How many fit inline: toolbar width minus modes, zoom group and padding.
-  const modesW = tw >= 760 ? 400 : 190;
+  // How many fit inline: toolbar width minus modes, diagnostic toggles, zoom group and padding.
+  const modesW = tw >= 900 ? 550 : tw >= 760 ? 464 : 254;
   const rest = tw - 16 - modesW - 120 - 12;
   const all = Math.floor(rest / SLOT) >= items.length;
   const slots = all ? items.length : Math.max(0, Math.floor((rest - SLOT) / SLOT));
@@ -178,6 +182,14 @@ export default function Toolbar({ view, previewMode, onMode, fullscreen, canFull
           <button key={m.id} type="button" role="radio" aria-checked={previewMode === m.id} aria-label={m.label} title={m.tip || m.label}
             className={`chip pv-mode ${previewMode === m.id ? 'on' : ''}`} onClick={() => onMode(m.id)} data-testid={`mode-${m.id}`}>
             <m.icon size={14} /><span className={tw >= 760 ? '' : 'pv-lbl-off'}>{m.label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="pv-grp" role="group" aria-label="Diagnostic overlays" data-testid="pv-inspect">
+        {INSPECT.map((m) => (
+          <button key={m.id} type="button" role="switch" aria-checked={inspect === m.id} aria-label={m.tip} title={m.tip}
+            className={`chip pv-mode ${inspect === m.id ? 'on' : ''}`} onClick={() => applyInspect(m.id)} data-testid={`inspect-${m.id}`}>
+            <m.icon size={13} aria-hidden="true" /><span className={tw >= 900 ? '' : 'pv-lbl-off'}>{m.label}</span>
           </button>
         ))}
       </div>

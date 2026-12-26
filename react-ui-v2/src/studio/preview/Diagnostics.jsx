@@ -1,7 +1,5 @@
-// Stage 6 Diagnostic View: a quick inspector over the existing viewport modes.
+// Stage 6 Diagnostic View: overlay toggles integrated into the viewport toolbar.
 //
-//   Final       the swap (previewMode 'swap')
-//   Split wipe  the existing Compare wipe (previewMode 'compare')
 //   Mask        the swap + the mattes the preview swap ACTUALLY pasted with (roop/preview_diagnostics.py):
 //               green = swap weight, red = XSeg occlusion carve, blue = BiSeNet-preserved plate (hair, glasses,
 //               mouth), yellow = the manual brush. Drawn under the brush editor, so a stroke being painted sits
@@ -14,28 +12,26 @@
 // The overlays live INSIDE the Stage, in frame-pixel coordinates (an <img> stretched like the picture, an SVG with
 // the frame's viewBox), so zoom, pan, the loupe and the wipe all keep them registered, like the face reticles.
 import React from 'react';
-import { Sparkles, SplitSquareHorizontal, Layers, Crosshair } from 'lucide-react';
+import { Layers, Crosshair } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
 
 export const INSPECT = [
-  { id: 'final', label: 'Final', icon: Sparkles, tip: 'Final output' },
-  { id: 'wipe', label: 'Wipe', icon: SplitSquareHorizontal, tip: 'Before / after split wipe' },
   { id: 'mask', label: 'Mask', icon: Layers, tip: 'Mask overlay: green swap, red XSeg carve, blue BiSeNet preserved, yellow brush' },
   { id: 'hud', label: 'Tracker', icon: Crosshair, tip: 'Tracker & pose HUD: track id, similarity, lock state, yaw/pitch/roll, raw vs aligned landmarks' },
 ];
 
-/** Which inspector button is lit for the current mode + diagnostic view. */
+/** Which diagnostic overlay toggle is lit for the current mode + diagnostic view. */
 export function inspectOf(previewMode, diagView) {
-  if (previewMode === 'compare') return 'wipe';
-  if (previewMode === 'swap') return diagView === 'mask' ? 'mask' : diagView === 'hud' ? 'hud' : 'final';
+  if (previewMode === 'swap' && (diagView === 'mask' || diagView === 'hud')) return diagView;
   return null;
 }
 
 export function applyInspect(id) {
   const st = useStudio.getState();
-  if (id === 'wipe') { st.setDiagView('none'); st.setPreviewMode('compare'); return; }
+  if (id !== 'mask' && id !== 'hud') { st.setDiagView('none'); return; }
+  if (st.previewMode === 'swap' && st.diagView === id) { st.setDiagView('none'); return; }
   st.setPreviewMode('swap');
-  st.setDiagView(id === 'mask' ? 'mask' : id === 'hud' ? 'hud' : 'none');
+  st.setDiagView(id);
 }
 
 export function InspectorBar() {
@@ -43,11 +39,11 @@ export function InspectorBar() {
   const diagView = useStudio((s) => s.diagView);
   const current = inspectOf(previewMode, diagView);
   return (
-    <div className="pv-inspect" role="radiogroup" aria-label="Diagnostic view" data-testid="pv-inspect">
+    <div className="pv-inspect" role="group" aria-label="Diagnostic overlays" data-testid="pv-inspect">
       {INSPECT.map((m) => {
         const Icon = m.icon;
         return (
-          <button key={m.id} type="button" role="radio" aria-checked={current === m.id} title={m.tip} aria-label={m.tip}
+          <button key={m.id} type="button" role="switch" aria-checked={current === m.id} title={m.tip} aria-label={m.tip}
             className={`chip pv-mode ${current === m.id ? 'on' : ''}`} onClick={() => applyInspect(m.id)} data-testid={`inspect-${m.id}`}>
             <Icon size={12} aria-hidden="true" /><span>{m.label}</span>
           </button>

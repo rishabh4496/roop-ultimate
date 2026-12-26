@@ -1,17 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Upload, Wand2, Crop, RotateCw, Music, Download, Film, Image as ImageIcon, Scissors, PackageCheck, Loader2, SplitSquareHorizontal } from 'lucide-react';
-import { getJSON, postFile, postFiles, postJSON, fileUrl } from '@engine/api';
+import { Upload, Wand2, Crop, RotateCw, Music, Download, Film, Image as ImageIcon, Loader2, SplitSquareHorizontal, ScanFace } from 'lucide-react';
+import { getJSON, postFile, fileUrl } from '@engine/api';
 import { Panel, SplitText } from '../fx/effects';
 import { Select, Slider, notify } from '../ui/controls';
 import { SplitPane } from './b/Splitter';
 import WipeCompare from './b/WipeCompare';
 import { bytes } from './a/format';
-import ClipFrame from '../ui/ClipFrame';
 
 // ── Editor: media tools that run no swap ─────────────────────────────────────
 //   Transform  - resize / rotate / crop / fps, and replace + slip the audio (/api/extras/apply)
 //   Enhance    - the engine's frame post-processors, whatever /api/extras/frame_ops lists
-//   Video -> faceset - cut faces from frames of a clip into a .fsz (/api/facemgr/add|cut|build)
 // Transform and Enhance results land in the Before / after stage: the original against the result with a
 // draggable wipe, shared zoom/pan, and (for video) one transport for both clips.
 
@@ -167,51 +165,7 @@ function Enhance({ onResult }) {
   );
 }
 
-function VideoToFaceset({ detectors }) {
-  const [video, setVideo] = useState(null);
-  const [frame, setFrame] = useState(1);
-  const [count, setCount] = useState(0);
-  const [detector, setDetector] = useState('scrfd');
-  const [busy, setBusy] = useState('');
-  const [built, setBuilt] = useState(null);
-  const input = useRef(null);
-  const call = async (what, fn) => { setBusy(what); try { await fn(); } catch (e) { notify(e.message, 'error'); } finally { setBusy(''); } };
-  return (
-    <Panel title="Video → faceset" accent=".fsz" data-testid="editor-faceset">
-      <p className="text-[12px] text-[var(--fg-dim)]">Cut faces from frames of a clip, then pack them into a faceset you can load into the cast.</p>
-      <div className="mt-2 grid grid-cols-2 gap-2.5">
-        <Select label="Detector" value={detector} options={detectors?.length ? detectors : ['scrfd']} onChange={setDetector} />
-        <div className="flex items-end"><button type="button" className="btn w-full" disabled={!!busy} onClick={() => input.current?.click()}><Upload size={14} /> {video ? 'Other clip' : 'Choose clip'}</button></div>
-      </div>
-      <input ref={input} type="file" accept="video/*" className="hidden" onChange={(e) => {
-        const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
-        call('add', async () => {
-          const r = await postFiles('/api/facemgr/add', [f], { detector, restore: 'false' }, { timeout: 0 });
-          if (!r.video) throw new Error('That file has no video track. Use the Face Manager for stills.');
-          setVideo({ name: f.name, frames: Math.max(1, r.frames || 1), at: Date.now() }); setFrame(1); setCount((r.faces || []).length); setBuilt(null);
-        });
-      }} />
-      {video && (
-        <div className="mt-3 space-y-2.5">
-          <div className="font-mono text-[11.5px] text-[var(--fg-dim)]">{video.name} · {video.frames} frames · <b className="text-[var(--accent-2)]">{count}</b> faces cut</div>
-          <ClipFrame frame={frame} clip={video} />
-          <Slider label="Frame" value={frame} min={1} max={video.frames} step={1} onChange={setFrame} />
-          <div className="flex gap-2">
-            <button type="button" className="btn flex-1" disabled={!!busy} onClick={() => call('cut', async () => { const r = await postJSON('/api/facemgr/cut', { frame, detector, restore: false }, { timeout: 0 }); setCount((r.faces || []).length); setBuilt(null); notify(`Faces cut from frame ${frame}`); })}>
-              {busy === 'cut' ? <Loader2 size={14} className="animate-spin" /> : <Scissors size={14} />} Cut faces here
-            </button>
-            <button type="button" className="btn btn-primary flex-1" disabled={!!busy || !count} onClick={() => call('build', async () => { setBuilt(await postJSON('/api/facemgr/build', {})); notify('Faceset file created'); })}>
-              {busy === 'build' ? <Loader2 size={14} className="animate-spin" /> : <PackageCheck size={14} />} Build .fsz
-            </button>
-          </div>
-          {built?.name && <a className="btn btn-sm" href={fileUrl(built.name)} download={built.name}><Download size={13} /> {built.name}</a>}
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-export default function Editor({ meta }) {
+export default function Editor() {
   const [shown, setShown] = useState(null);
   return (
     <div className="mx-auto max-w-[1700px] space-y-3" data-testid="editor">
@@ -223,7 +177,10 @@ export default function Editor({ meta }) {
         <div className="min-w-0 space-y-3">
           <Transform onResult={setShown} />
           <Enhance onResult={setShown} />
-          <VideoToFaceset detectors={meta?.detector_engines} />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--rule)] bg-black/25 px-3 py-2.5 text-[12px] text-[var(--fg-dim)]" data-testid="editor-faceset-link">
+            <span className="inline-flex items-center gap-2"><ScanFace size={14} className="text-[var(--accent-2)]" /> Need to cut faces from a clip into a <span className="font-mono">.fsz</span> faceset? Use the Face Manager Builder.</span>
+            <a className="btn btn-sm shrink-0" href="#/faces">Open Face Manager</a>
+          </div>
         </div>
         <Stage shown={shown} />
       </SplitPane>

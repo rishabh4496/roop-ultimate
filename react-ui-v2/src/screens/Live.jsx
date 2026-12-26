@@ -4,7 +4,6 @@ import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { Panel, SplitText } from '../fx/effects';
 import { Select, Slider, Switch, notify } from '../ui/controls';
-import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { SplitPane, ResizeBox } from './b/Splitter';
 import { Spark } from './b/Chart';
 import LiveFrame from './b/LiveFrame';
@@ -38,6 +37,7 @@ export default function Live() {
   const live = useLive();
   const { form, setForm, status, online, phase, active, pending, devices } = live;
   const sources = useStudio((s) => s.sources);
+  const selectedEnhancer = useStudio((s) => s.settings?.selected_enhancer);
   const processing = useRun((r) => r.progress.processing);
   const [measure, setMeasure] = useState({ fps: 0, rtt: 0 });
   const stage = useRef(null);
@@ -186,7 +186,12 @@ export default function Live() {
                 </div>
               )}
             </fieldset>
-            <UltraMaxRealismSection className="mt-3" testId="live-ultramax-realism" disabled={locked} />
+            {selectedEnhancer === 'UltraMax' && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--rule)] bg-black/25 px-2.5 py-2 text-[11.5px] text-[var(--fg-dim)]">
+                <span>UltraMax Realism is active (uses Studio pipeline settings).</span>
+                <a className="shrink-0 font-medium text-[var(--accent-2)] hover:underline" href="#/studio">Edit in Studio</a>
+              </div>
+            )}
             <div className="mt-2 text-[12px] text-[var(--fg-dim)]" data-testid="live-everyone">Every face in the picture is swapped, not only yours.</div>
             {!sources.length && <div className="mt-2 text-[12px] text-[var(--warn)]">Add a face to the Studio's cast first: that is who you become.</div>}
             {processing && <div className="mt-2 text-[12px] text-[var(--warn)]">A render is running: the live camera needs the GPU, so it cannot start until the render ends.</div>}
