@@ -27,7 +27,7 @@ export interface StudioPrefs extends Prefs {
   addRecentTarget: (path: string) => void;
 }
 
-const START: Prefs = { panes: { left: PANE_LIMITS.left.start, right: PANE_LIMITS.right.start }, folds: {}, section: null, recentTargets: [] };
+const START: Prefs = { panes: { left: PANE_LIMITS.left.start, right: PANE_LIMITS.right.start }, folds: {}, section: 'presets', recentTargets: [] };
 const width = (id: PaneId, px: unknown): number =>
   (typeof px === 'number' && Number.isFinite(px) ? clamp(px, PANE_LIMITS[id].min, PANE_LIMITS[id].max) : PANE_LIMITS[id].start);
 

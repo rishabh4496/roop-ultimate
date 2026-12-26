@@ -180,7 +180,7 @@ export default async function () {
   // engine away
   {
     const { awayText } = await import('../src/engine/run');
-    ok('busy and gone are told apart', awayText({ stalled: true }).includes('busy') && awayText({ stalled: false }).includes('not answering'));
+    ok('busy and gone are told apart', awayText({ online: false, stalled: true })?.includes('busy') && awayText({ online: false, stalled: false })?.includes('not answering'));
   }
 
   // A-tier registry

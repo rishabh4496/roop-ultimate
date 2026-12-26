@@ -14,13 +14,15 @@ async function pause(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
 }
 
+const TIMELINE_TRACKS_PATH = '/api/target/timeline_tracks';
+
 export const clipQueries = {
   /** `threshold` is the match distance; the engine uses its own when it is left out. */
   timelineTracks: (mediaId: string, threshold?: number) => queryOptions({
     queryKey: [...keys.timelineTracks, mediaId, threshold ?? null],
     queryFn: async ({ signal }) => {
       await pause(signal);
-      return getJSON<TimelineTracks>(`/api/target/timeline_tracks?media_id=${encodeURIComponent(mediaId)}${Number(threshold) > 0 ? `&threshold=${threshold}` : ''}`, { timeout: 8000 });
+      return getJSON<TimelineTracks>(`${TIMELINE_TRACKS_PATH}?media_id=${encodeURIComponent(mediaId)}${Number(threshold) > 0 ? `&threshold=${threshold}` : ''}`, { timeout: 8000 });
     },
   }),
   timelineCatalog: (body: CatalogRequest) => queryOptions({ queryKey: [...keys.timelineCatalog, body], queryFn: () => postJSON<TimelineCatalog>('/api/timeline/catalog', body) }),

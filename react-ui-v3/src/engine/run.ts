@@ -201,7 +201,7 @@ export const useRun = create<RunState>()((set, get) => ({
 }));
 
 /** Why the engine does not answer: a build of a model engine blocks every reply, so busy is not gone. */
-export const awayText = (r: { stalled: boolean }): string => (r.stalled ? 'The engine is busy, most likely preparing a model for its first use' : 'The engine is not answering');
+export const awayText = (r: { online: boolean; stalled: boolean }): string | null => (r.online ? null : r.stalled ? 'The engine is busy, most likely preparing a model for its first use' : 'The engine is not answering');
 export const useAway = () => useRun(awayText);
 
 // The canvases and the 3D stage read this outside React: the engine has the GPU while it is true.
