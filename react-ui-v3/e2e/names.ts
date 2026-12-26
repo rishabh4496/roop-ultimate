@@ -63,8 +63,9 @@ export const NAMES = {
   sweepGridButton: /sweep/i,
 
   // Shell chrome
-  commandPaletteButton: /command palette|commands/i,
-  commandPaletteDialog: /command palette|commands/i,
+  commandPaletteButton: /command palette|commands|find/i,
+  commandPaletteDialog: /command palette|commands|find a page/i,
+  terminalButton: /^terminal$/i,
   styleDeckButton: /style deck|chassis|appearance|theme/i,
   surroundChassisOption: /surround/i,
   carbonChassisOption: /carbon/i,

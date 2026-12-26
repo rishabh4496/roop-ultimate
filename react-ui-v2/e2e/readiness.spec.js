@@ -42,13 +42,14 @@ test('compare offers blend and difference, the loupe 3.5x, and B toggles the mas
   await expect(page.getByTestId('pv-loupe-zoom').getByRole('radio', { name: '3.5x' })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
 
+  // Click is the default tool, so the brush starts off.
   const brush = page.getByTestId('mask-canvas');
-  await expect(brush).toHaveCSS('pointer-events', 'auto');
+  await expect(brush).toHaveCount(0);
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await page.keyboard.press('b');
-  await expect(brush).toHaveCount(0);
-  await page.keyboard.press('b');
   await expect(brush).toHaveCSS('pointer-events', 'auto');
+  await page.keyboard.press('b');
+  await expect(brush).toHaveCount(0);
   expect(v2.errors).toEqual([]);
 });
 
@@ -59,9 +60,13 @@ test('the audition track loads beside the waveform and M adds a marker', async (
   await expect(page.getByTestId('audio-audition-error')).toHaveCount(0);
 
   await page.locator('body').click({ position: { x: 2, y: 2 } });
-  await page.keyboard.press('Shift+ArrowRight');
-  // M marks the playhead, so wait for it: on a slow runner it can still be on frame 1, which already starts a scene.
-  await expect(page.getByRole('slider', { name: 'Timeline' })).toHaveAttribute('aria-valuenow', '11');
+  // M marks the playhead, so wait for it: frame 1 already starts a scene. The timeline ignores keys while a question is open,
+  // and on a slow runner the preview's question can still be there: press again then.
+  await expect(async () => {
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(page.getByRole('slider', { name: 'Timeline' })).toHaveAttribute('aria-valuenow', '11', { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   await page.keyboard.press('m');
   await expect(page.getByTestId('marker-delete')).toBeVisible();
   await page.getByTestId('marker-delete').click();

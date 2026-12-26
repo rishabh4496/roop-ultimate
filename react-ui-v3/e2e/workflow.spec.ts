@@ -3,9 +3,25 @@
 import { expect, PNG_1X1, test } from './fixtures';
 import { HOST_TEST_IDS, NAMES } from './names';
 
+async function dismissAutoConsent(page: import('@playwright/test').Page): Promise<void> {
+  const cancel = page.getByTestId('two-step-cancel');
+  if (await cancel.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) {
+    await cancel.click();
+    await expect(cancel).toBeHidden();
+  }
+}
+
 test('cold start: add source, add target, pick face, preview consent, scrub, set in/out, start/pause/resume/stop', async ({ page, v3 }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId(HOST_TEST_IDS.viewport)).toBeVisible();
+
+  // Each new scope asks for permission 220 ms after the last change. A quick machine is asked once, a slow one after every step.
+  const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog }).last(); // the one before may still be fading out
+  let asked = 0;
+  await page.addLocatorHandler(consentDialog, async () => {
+    asked += 1;
+    await consentDialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  }, { noWaitAfter: true });
 
   // Add source image
   const sourceInput = page.getByLabel(NAMES.addSourceInputLabel);
@@ -21,16 +37,19 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await pickBtn.click();
   await expect.poll(() => v3.posted('/api/target/use_face')).toBe(true);
 
-  // Preview consent dialog (authorize if prompted)
-  const consentDialog = page.getByRole('dialog', { name: NAMES.twoStepDialog });
-  if (await consentDialog.isVisible().catch(() => false)) {
-    await consentDialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
-    await expect.poll(() => v3.posted('/api/preview/authorize')).toBe(true);
-  }
+  // The picked face is previewed, and only with permission.
+  const timeline = page.getByRole('slider', { name: NAMES.timelineSlider });
+  const lastPost = (path: string) => v3.posts.findLastIndex((p) => p.path === path);
+  await expect(async () => {
+    await expect(timeline).toBeVisible();
+    expect(lastPost('/api/preview')).toBeGreaterThan(lastPost('/api/target/use_face'));
+  }).toPass({ timeout: 20_000 });
+  expect(asked).toBeGreaterThan(0);
+  expect(v3.posted('/api/preview/authorize')).toBe(true);
+  expect(v3.bodiesOf('/api/preview').at(-1)).toMatchObject({ preview_consent_id: 'e2e-v3-preview-consent' });
+  await page.removeLocatorHandler(consentDialog);
 
   // Scrub timeline via guaranteed role="slider" named "Timeline"
-  const timeline = page.getByRole('slider', { name: NAMES.timelineSlider });
-  await expect(timeline).toBeVisible();
   const beforeFrame = Number(await timeline.getAttribute('aria-valuenow'));
   await timeline.focus();
   await page.keyboard.press('ArrowRight');
@@ -46,19 +65,48 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => v3.posted('/api/target/set_frame')).toBe(true);
 
-  // Render lifecycle: start -> pause -> resume -> stop
+  // Render lifecycle: start (with consent) -> pause -> resume -> stop
   await page.getByRole('button', { name: NAMES.startRenderButton }).click();
+  const renderConsent = page.getByRole('alertdialog', { name: NAMES.twoStepDialog });
+  await expect(renderConsent).toBeVisible();
+  await renderConsent.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  await expect(renderConsent).toBeHidden();
   await expect.poll(() => v3.posted('/api/swap')).toBe(true);
   await page.getByRole('button', { name: NAMES.pauseRenderButton }).click();
   await expect.poll(() => v3.posted('/api/pause')).toBe(true);
   await page.getByRole('button', { name: NAMES.resumeRenderButton }).click();
+  const resumeConsent = page.getByRole('alertdialog', { name: NAMES.twoStepDialog });
+  await expect(resumeConsent).toBeVisible();
+  await resumeConsent.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  await expect(resumeConsent).toBeHidden();
   await expect.poll(() => v3.posted('/api/resume')).toBe(true);
   await page.getByRole('button', { name: NAMES.stopRenderButton }).click();
   await expect.poll(() => v3.posted('/api/stop')).toBe(true);
 });
 
+test('a question that follows another at once can be answered', async ({ page, v3 }) => {
+  await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  const add = async (name: string) => {
+    const before = v3.posts.filter((p) => p.path === '/api/source/add').length;
+    await page.getByLabel(NAMES.addSourceInputLabel).setInputFiles({ name, mimeType: 'image/png', buffer: PNG_1X1 });
+    await expect.poll(() => v3.posts.filter((p) => p.path === '/api/source/add').length).toBe(before + 1);
+  };
+  await add('one.png');
+  const question = page.getByRole('alertdialog', { name: NAMES.twoStepDialog }).last();
+  await expect(question).toBeVisible();
+  // The cast changes under the open question, so the same question is asked again when this one is answered.
+  await add('two.png');
+  await page.waitForTimeout(600);
+  await question.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  await expect(question.getByTestId('two-step')).toHaveAttribute('data-state', 'armed');
+  await question.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  await expect(question).toBeHidden();
+  await expect.poll(() => v3.posted('/api/preview')).toBe(true);
+});
+
 test('roto canvas: add, drag, and keyboard-nudge a vertex', async ({ page }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  await dismissAutoConsent(page);
   await page.getByRole('button', { name: NAMES.rotoToolButton }).click();
   const roto = page.getByTestId(HOST_TEST_IDS.roto);
   await expect(roto).toBeVisible();
@@ -89,6 +137,12 @@ test('3D inspector opens on demand', async ({ page }) => {
 
 test('upscale grid and parameter sweep trigger engine requests', async ({ page, v3 }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog });
+  await expect(consentDialog).toBeVisible();
+  await consentDialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+  await expect(consentDialog).toBeHidden();
+  await expect.poll(() => v3.posted('/api/preview/authorize')).toBe(true);
+
   await page.getByRole('button', { name: NAMES.gridModeButton }).click();
   await page.getByRole('button', { name: NAMES.upscaleGridButton }).click();
   await expect.poll(() => v3.posted('/api/preview_upscale')).toBe(true);
@@ -106,10 +160,11 @@ test('telemetry HUD receives live WebSocket samples', async ({ page }) => {
         // Closed during teardown.
       }
     };
-    socket.send({ event: 'hello', processing: false, fps: 0 });
+    socket.send({ event: 'hello', processing: false, fps: 0, fps_now: 0 });
   });
 
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: NAMES.terminalButton }).click();
   const hud = page.getByTestId(HOST_TEST_IDS.telemetryHud);
   await expect(hud).toBeVisible();
   const before = await hud.screenshot({ animations: 'disabled' });
@@ -120,13 +175,13 @@ test('telemetry HUD receives live WebSocket samples', async ({ page }) => {
         event: 'progress',
         processing: true,
         fps: 10 + i * 1.5,
-        faces_per_sec: 15 + i,
-        gpu_util: 40 + (i % 50),
-        vram_used_mb: 4000 + i * 100,
-        vram_total_mb: 12288,
-        cpu_util: 30 + i,
-        ram_used_mb: 9000 + i * 50,
-        ram_total_mb: 32768,
+        fps_now: 12 + i * 1.8,
+        dashboard: {
+          system: {
+            gpu_util_pct: 40 + (i % 50),
+            gpu_mem_used_gb: 4 + i * 0.25,
+          },
+        },
       });
     }
     await page.waitForTimeout(30);
@@ -138,6 +193,7 @@ test('telemetry HUD receives live WebSocket samples', async ({ page }) => {
 
 test('command palette opens and closes with Escape', async ({ page }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  await dismissAutoConsent(page);
   await page.getByRole('button', { name: NAMES.commandPaletteButton }).click();
   const dialog = page.getByRole('dialog', { name: NAMES.commandPaletteDialog });
   await expect(dialog).toBeVisible();
@@ -147,11 +203,10 @@ test('command palette opens and closes with Escape', async ({ page }) => {
 
 test('two-step dialog cancels cleanly without posting side effects', async ({ page, v3 }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: NAMES.stopRenderButton }).click();
-  const dialog = page.getByRole('dialog', { name: NAMES.twoStepDialog });
+  const dialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog });
   await expect(dialog).toBeVisible();
-  const beforeStops = v3.bodiesOf('/api/stop').length;
+  const beforeAuthorizations = v3.bodiesOf('/api/preview/authorize').length;
   await dialog.getByRole('button', { name: NAMES.twoStepCancelButton }).click();
   await expect(dialog).toBeHidden();
-  expect(v3.bodiesOf('/api/stop').length).toBe(beforeStops);
+  expect(v3.bodiesOf('/api/preview/authorize').length).toBe(beforeAuthorizations);
 });

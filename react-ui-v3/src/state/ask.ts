@@ -18,12 +18,15 @@ export interface Ask {
   run: () => Promise<void>;
   closed?: () => void;
   opener?: Element | null;
+  /** Given by askFirst: tells this question from the next one, which can have the same title. */
+  id?: number;
 }
 
 export const useAsk = create<{ ask: Ask | null }>()(() => ({ ask: null }));
 
+let asked = 0;
 export function askFirst(ask: Ask): void {
-  if (!useAsk.getState().ask) useAsk.setState({ ask: { ...ask, opener: globalThis.document?.activeElement } });
+  if (!useAsk.getState().ask) useAsk.setState({ ask: { ...ask, id: (asked += 1), opener: globalThis.document?.activeElement } });
 }
 
 export function closeAsk(): void {

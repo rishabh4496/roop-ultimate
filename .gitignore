@@ -145,6 +145,8 @@ react-ui-v3/node_modules/
 react-ui-v3/dist/
 react-ui-v3/test-results/
 react-ui-v3/playwright-report/
+react-ui-v3/e2e/test-results/
+react-ui-v3/e2e/playwright-report/
 desktop-tauri/node_modules/
 desktop-tauri/src-tauri/target/
 desktop-tauri/src-tauri/gen/

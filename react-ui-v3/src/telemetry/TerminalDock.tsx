@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { countRender } from '@state/renderCounter';
 import { clearTermLines, onTermLines, termLines, type TermLevel, type TermLine } from '@state/termFeed';
 import { useRun } from '../engine/run';
+import TelemetryHudCanvas from './TelemetryHudCanvas';
 import './telemetry.css';
 
 export interface TerminalDockProps { open: boolean; onClose: () => void }
@@ -54,7 +55,7 @@ function readEngineLines(value: unknown, target: Map<string, TermLine>, sequence
 
 export default function TerminalDock({ open, onClose }: TerminalDockProps) {
   countRender('TerminalDock');
-  const [height, setHeight] = useState(260);
+  const [height, setHeight] = useState(340);
   const [lines, setLines] = useState<TermLine[]>(termLines);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -123,6 +124,7 @@ export default function TerminalDock({ open, onClose }: TerminalDockProps) {
         <button type="button" onClick={() => { void navigator.clipboard?.writeText(shown.map((line) => `${line.t} [${line.level}] ${line.src}: ${line.msg}`).join('\n')).catch(() => undefined); }}>Copy</button>
         <button type="button" aria-label="Close activity terminal" onClick={onClose}>Close</button>
       </header>
+      <TelemetryHudCanvas />
       <div className="terminal-lines" ref={scrollRef} role="log" aria-label="Engine and interface activity">
         <div className="terminal-virtual" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((item) => {

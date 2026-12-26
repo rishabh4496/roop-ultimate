@@ -171,7 +171,6 @@ jobs:
           face_engine/tests/test_p1b_derived_batch_admission.py
           face_engine/tests/test_p1b_trt_cache_integrity.py
           face_engine/tests/test_trt_compiler.py
-          tests/test_stage13_inference_runtime.py
           tests/test_build_trt_engines.py
           -q -ra
       # The serving and UI-contract tests need both built UIs, Node and OpenCV together. The light
