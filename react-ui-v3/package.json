@@ -1,0 +1,58 @@
+{
+  "name": "react-ui-v3",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "oxlint src .render-check e2e scripts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "types:export": "node scripts/types-export.mjs",
+    "types:check": "node scripts/types-export.mjs --check",
+    "atier:export": "node scripts/atier-export.mjs",
+    "atier:check": "node scripts/atier-export.mjs --check",
+    "verify:offline": "node scripts/verify-offline.mjs",
+    "test:unit": "node .render-check/run-module.mjs --all",
+    "test:compiler": "node .render-check/render-compiler-check.mjs",
+    "test:transient": "node .render-check/render-transient-viewport.mjs",
+    "test:motion": "node .render-check/render-motion-governor.mjs",
+    "test:desktop": "node .render-check/render-desktop-bridge.mjs",
+    "test:render-checks": "npm run test:unit && npm run test:compiler && npm run test:transient && npm run test:motion && npm run test:desktop",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^6.0.0",
+    "@fontsource-variable/geist": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@tanstack/react-query": "^5.108.10",
+    "@tanstack/react-virtual": "^3.15.4",
+    "framer-motion": "^12.43.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@babel/core": "^8.1.9",
+    "@playwright/test": "^1.66.1",
+    "@rolldown/plugin-babel": "^0.3.2",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@webgpu/types": "^0.1.74",
+    "babel-plugin-react-compiler": "^1.0.0",
+    "oxlint": "^1.99.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
