@@ -268,3 +268,110 @@ jobs:
         if: runner.os == 'Linux'
         run: npm run test:e2e
         working-directory: react-ui-v2
+
+  react-ui-v3:
+    name: React UI V3 checks + mock E2E (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            react-ui-v3/package-lock.json
+      - name: install root tooling used by V3
+        run: npm ci --no-audit --no-fund
+      - name: install React UI V3 from its lockfile
+        run: npm ci --no-audit --no-fund
+        working-directory: react-ui-v3
+      - name: install Chromium for browser checks and E2E
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+        working-directory: react-ui-v3
+      - name: lint
+        run: npm run lint
+        working-directory: react-ui-v3
+      - name: typecheck
+        run: npm run typecheck
+        working-directory: react-ui-v3
+      - name: generated TypeScript API contract is current
+        run: npm run types:check
+        working-directory: react-ui-v3
+      - name: generated accessibility tier is current
+        run: npm run atier:check
+        working-directory: react-ui-v3
+      - name: production build with compiler report
+        env:
+          ROOP_COMPILER_REPORT: "1"
+        run: npm run build
+        working-directory: react-ui-v3
+      - name: production bundle is offline-first and three-3d is isolated
+        run: npm run verify:offline
+        working-directory: react-ui-v3
+      - name: unit checks
+        run: npm run test:unit
+        working-directory: react-ui-v3
+      - name: browser checks (compiler, transient, motion governor, desktop bridge)
+        if: runner.os == 'Linux'
+        run: >-
+          npm run test:compiler &&
+          npm run test:transient &&
+          npm run test:motion &&
+          npm run test:desktop
+        working-directory: react-ui-v3
+      - name: mock Playwright E2E
+        if: runner.os == 'Linux'
+        run: npm run test:e2e
+        working-directory: react-ui-v3
+
+  desktop-tauri:
+    name: Desktop Tauri 2 cargo check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: check if desktop-tauri changed
+        id: changes
+        run: |
+          if [ ! -f desktop-tauri/src-tauri/Cargo.toml ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+            if git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD -- desktop-tauri/ | grep -q .; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            if git diff --name-only HEAD~1 HEAD -- desktop-tauri/ | grep -q .; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: install Tauri 2 Linux system dependencies
+        if: steps.changes.outputs.run == 'true'
+        run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          libwebkit2gtk-4.1-dev
+          libappindicator3-dev
+          librsvg2-dev
+          patchelf
+          build-essential
+          curl
+          wget
+          file
+          libxdo-dev
+          libssl-dev
+      - name: cargo check
+        if: steps.changes.outputs.run == 'true'
+        working-directory: desktop-tauri/src-tauri
+        run: cargo check
