@@ -1,0 +1,46 @@
+/* Shared by the list screens (desk.tsx): rows on a grid, tables, label and value pairs. */
+@layer components {
+  .bench-side { display: flex; flex: none; max-width: 60%; min-height: 0; }
+  .bench-side > .pane { flex: 1; }
+
+  .strip { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 48px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .toolbar .field { flex: none; }
+
+  .pairs { display: grid; margin: 0; }
+  .pairs > div { display: grid; grid-template-columns: minmax(96px, 2fr) minmax(0, 3fr); gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .pairs > div:last-child { border-bottom: 0; }
+  .pairs dt { color: var(--text-3); }
+  .pairs dt::first-letter { text-transform: uppercase; }
+  .pairs dd { min-width: 0; margin: 0; user-select: text; }
+
+  /* A row of a long list. The screen gives the columns with --cols; the head uses the same ones. */
+  .roll-row { display: grid; grid-template-columns: var(--cols); gap: 0 12px; align-items: center; height: 100%; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .roll-row:hover { background: var(--raised); }
+  .roll-row[data-open] { background: var(--lifted); }
+  .roll-row[data-picked] { box-shadow: inset 2px 0 0 var(--text); }
+  .roll-head { display: grid; flex: none; grid-template-columns: var(--cols); gap: 0 12px; align-items: center; height: 28px; padding: 0 12px; border-bottom: 1px solid var(--line-strong); color: var(--text-3); font-size: 12px; line-height: 16px; }
+  .roll-open { position: relative; display: block; width: 100%; min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+  .roll-open > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .roll-open > span + span { color: var(--text-3); font-size: 12px; line-height: 16px; }
+  .roll-open:hover > span:first-child { text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
+  .num { justify-self: end; text-align: end; white-space: nowrap; }
+
+  .col-sort { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; }
+  .col-sort svg.lucide { width: 12px; height: 12px; }
+  .col-sort:hover, .col-sort[aria-pressed='true'] { color: var(--text); }
+
+  .ledger { width: 100%; border-collapse: collapse; }
+  .ledger th { height: 28px; padding: 0 12px; border-bottom: 1px solid var(--line-strong); color: var(--text-3); font-weight: 400; font-size: 12px; line-height: 16px; text-align: start; white-space: nowrap; }
+  .ledger td { padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .ledger tbody tr:hover { background: var(--raised); }
+  .ledger tr[data-open] { background: var(--lifted); }
+  .ledger :is(th, td)[data-num] { text-align: end; }
+
+  .tick:has(> span > .sr-only:only-child) { gap: 0; }
+  .note { margin: 0; color: var(--text-3); font-size: 12px; line-height: 16px; }
+  .warned { margin: 0; color: var(--caution); }
+  .link { color: var(--text); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
+  .link:hover { text-decoration-color: currentcolor; }
+  .log { margin: 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--well); color: var(--text-2); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; }
+}

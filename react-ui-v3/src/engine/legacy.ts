@@ -16,6 +16,7 @@ import * as segments from '@engine/components/segments/segmentModel.js';
 import * as logRing from '@engine/components/faceswap/logRing.js';
 import * as pipeline from '@engine/components/faceswap/pipelineRules.js';
 import * as temporal from '@engine/components/faceswap/temporalModes.js';
+import * as output from '@engine/components/outputUrl.js';
 import { FACESWAP_DEFAULTS as DEFAULTS } from '@engine/components/faceswap/defaults.js';
 import type { RotoPoint, RotoZone } from '@state/contracts';
 import type {
@@ -247,3 +248,7 @@ export interface LogRing {
 export const LOG_RING_CAPACITY: number = logRing.LOG_RING_CAPACITY;
 export const severityOf = logRing.severityOf as (line: EngineLogLine) => Severity;
 export const createLogRing = logRing.createLogRing as (capacity?: number) => LogRing;
+
+// ── a finished file ──
+/** The clip the latest render was made from; only that one is kept. Output time 0 is `offsetS` in it. */
+export const outputSource = output.outputSource as unknown as (out: unknown) => { url: string; kind: string; name: string; offsetS: number } | null;

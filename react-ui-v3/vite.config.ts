@@ -42,11 +42,12 @@ const devStubs: Plugin = {
     const { meshPreviewStub } = await import('./scripts/mesh-stub.mjs');
     server.middlewares.use((req, res, next) => {
       const path = (req.url || '').split('?')[0];
-      if (path !== '/api/v2/engine3d/mesh-preview' && path !== '/api/v2/desktop/register-local-paths') return next();
+      const catalog = path === '/api/models/catalog';
+      if (!catalog && path !== '/api/v2/engine3d/mesh-preview' && path !== '/api/v2/desktop/register-local-paths') return next();
       const mesh = path.endsWith('mesh-preview');
-      res.statusCode = mesh ? 200 : 401;
+      res.statusCode = mesh || catalog ? 200 : 401;
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(mesh ? meshPreviewStub() : { message: 'desktop token required' }));
+      res.end(JSON.stringify(catalog ? { status: 'unavailable', models: {}, swappers: [], maskers: [], restorers: [] } : mesh ? meshPreviewStub() : { message: 'desktop token required' }));
     });
   },
 };

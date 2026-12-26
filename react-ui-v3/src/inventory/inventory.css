@@ -1,0 +1,27 @@
+@layer components {
+  .families { display: flex; flex: none; flex-direction: column; width: 216px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); }
+  .families button { display: grid; flex: none; gap: 0; min-height: 44px; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text-2); font: inherit; text-align: start; }
+  .families button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .families button > span + span { color: var(--text-3); font-size: 12px; line-height: 16px; }
+  .families button:hover { background: var(--raised); }
+  .families button[aria-current] { background: var(--lifted); box-shadow: inset 2px 0 0 var(--engrave); color: var(--text); }
+
+  .choices { --cols: minmax(180px, 1fr) 112px 168px 72px 80px 72px; }
+  .model-files { --cols: minmax(200px, 1fr) 128px 112px 144px 80px 24px; }
+  .helpers { display: flex; flex: none; flex-wrap: wrap; gap: 8px 32px; padding: 12px; border-top: 1px solid var(--line-strong); }
+  .helpers > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+
+  .readiness { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); min-height: 100%; }
+  .readiness > div { padding: 16px; }
+  .readiness > div + div { border-left: 1px solid var(--line); }
+  .engine-room { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100%; }
+  .engine-room > div + div { border-left: 1px solid var(--line); }
+
+  @container (max-width: 860px) {
+    .choices { --cols: minmax(0, 1fr) 104px 64px; }
+    .model-files { --cols: minmax(0, 1fr) 112px 24px; }
+    :is(.choices, .model-files) .wide { display: none; }
+    .readiness, .engine-room { grid-template-columns: minmax(0, 1fr); }
+    .readiness > div + div, .engine-room > div + div { border-top: 1px solid var(--line-strong); border-left: 0; }
+  }
+}
