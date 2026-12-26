@@ -10,5 +10,7 @@ export function meshPreviewStub(cols = 24, rows = 32) {
     vertices.push([x, y, z]); normals.push([x / n, y / n, z / n]);
     if (r < rows && c < cols) { const a = r * (cols + 1) + c, b = a + cols + 1; faces.push([a, b, a + 1], [b, b + 1, a + 1]); }
   }
-  return { vertices, faces, normals, poseEuler: { yaw: 0, pitch: 0, roll: 0 }, shCoeffs: [0.8, 0, 0, 0.4, 0, 0, 0, 0, 0], landmarks3d: [], sourceHash: 'dev-stub', mode: 'fallback' };
+  // The screen refuses a mesh without the 68 landmarks the real route always sends.
+  const landmarks3d = Array.from({ length: 68 }, (_, i) => vertices[(i * 11 + 40) % vertices.length]);
+  return { vertices, faces, normals, poseEuler: { yaw: 0, pitch: 0, roll: 0 }, shCoeffs: [0.8, 0, 0, 0.4, 0, 0, 0, 0, 0], landmarks3d, sourceHash: 'dev-stub', mode: 'fallback' };
 }

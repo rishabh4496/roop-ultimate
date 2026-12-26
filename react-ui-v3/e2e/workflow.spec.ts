@@ -136,6 +136,7 @@ test('3D inspector opens on demand', async ({ page }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: NAMES.open3dInspectorButton }).click();
   await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toBeVisible();
+  await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toContainText('Built-in fallback head');
 });
 
 test('upscale grid and parameter sweep trigger engine requests', async ({ page, v3 }) => {

@@ -58,7 +58,7 @@ function Presets() {
   const shown = all ? built : built.filter((p) => !p.secondary);
   return (
     <One id="presets" title="Presets" aside={own.length ? <span className="count">{own.length}</span> : undefined}>
-      {shown.map((p) => <PresetRow key={p.id} name={p.name} patch={p.patch} hint={[p.hint, p.heavy ? 'Slow' : '', p.dropped.length ? `Without ${p.dropped.length} parts this engine does not have` : ''].filter(Boolean).join('. ')} />)}
+      {shown.map((p) => <PresetRow key={p.id} name={p.name} patch={p.patch} hint={[p.hint.replace(/\.$/, ''), p.heavy ? 'Slow' : '', p.dropped.length ? `Without ${p.dropped.length} parts this engine does not have` : ''].filter(Boolean).join('. ')} />)}
       {built.length > shown.length && <Button size="sm" variant="quiet" onClick={() => setAll(true)}>{`Show ${built.length - shown.length} more`}</Button>}
       {own.length > 0 && <h4>Yours</h4>}
       {own.map((p) => {
