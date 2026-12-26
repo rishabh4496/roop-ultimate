@@ -170,7 +170,23 @@ try {
     afterPng[name] = await snapshotBytes(targets[name].target);
   }
 
+  // 5) 120 real pointer moves dragging the line of the before/after view.
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const wipe = page.locator('.viewport__wipe');
+  const wipeBox = await wipe.boundingBox();
+  const surfaceRenders = () => page.evaluate(() => (window.__ROOP_RENDERS__ || {}).ViewportSurface ?? 0);
+  await page.mouse.move(wipeBox.x + wipeBox.width / 2, wipeBox.y + wipeBox.height / 3);
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  const wipeBefore = await surfaceRenders();
+  for (let i = 1; i <= 120; i += 1) await page.mouse.move(wipeBox.x + wipeBox.width / 2 - i, wipeBox.y + wipeBox.height / 3);
+  const wipeAfter = await surfaceRenders();
+  await page.mouse.up();
+  const wipeMoved = wipeBox.x - (await wipe.boundingBox()).x;
+
   const failures = [];
+  if (!wipeBefore || wipeAfter !== wipeBefore) failures.push(`ViewportSurface: expected 0 additional React renders while the wipe moves, got ${wipeAfter - wipeBefore} (of ${wipeBefore} so far)`);
+  if (Math.abs(wipeMoved - 120) > 3) failures.push(`the wipe line followed the pointer by ${wipeMoved}px instead of 120px`);
   const deltas = {
     TimelineCanvas: tlAfterMoves - tlBeforeMoves,
     StudioViewportHost: Math.max(vpAfterMoves - vpBeforeMoves, afterRenders.StudioViewportHost - baselineRenders.StudioViewportHost),
