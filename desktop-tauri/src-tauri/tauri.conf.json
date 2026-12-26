@@ -1,0 +1,42 @@
+{
+  "$schema": "./gen/schemas/desktop-schema.json",
+  "productName": "Roop Ultimate",
+  "version": "0.1.0",
+  "identifier": "com.roopultimate.desktop",
+  "build": {
+    "frontendDist": "../../react-ui-v3/dist",
+    "devUrl": "http://127.0.0.1:5175/v3/"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Roop Ultimate",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "center": true,
+        "resizable": true,
+        "backgroundColor": "#0e0e0f",
+        "dragDropEnabled": true,
+        "url": "about:blank"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*; img-src 'self' http://127.0.0.1:* blob: data:; media-src 'self' http://127.0.0.1:* blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  }
+}
