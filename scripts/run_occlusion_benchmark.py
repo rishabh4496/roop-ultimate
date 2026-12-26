@@ -287,6 +287,77 @@ class _NvidiaSampler:
         self.thread.join(timeout=6)
 
 
+def _cluster_identity_pins(manifest: dict[str, Any], required_clusters: tuple[str, ...], max_per_cluster: int = 30) -> list[dict[str, Any]]:
+    """Build deterministic Stage-11 identity_pins from full-clip cluster manifests.
+
+    Prefers frames where the cluster box does not overlap another cluster's box so
+    overlapping kissing frames cannot seed a wrong-person pin.
+    """
+    all_clusters = manifest.get("clusters") or {}
+    pins: list[dict[str, Any]] = []
+
+    def _iou(a: list[float], b: list[float]) -> float:
+        x0, y0 = max(a[0], b[0]), max(a[1], b[1])
+        x1, y1 = min(a[2], b[2]), min(a[3], b[3])
+        inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+        if inter <= 0.0:
+            return 0.0
+        aa = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+        bb = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+        return inter / max(1e-6, aa + bb - inter)
+
+    for rank, cname in enumerate(required_clusters):
+        c = all_clusters.get(cname) or {}
+        centroid = c.get("source_centroid")
+        frames = c.get("frames") or {}
+        other_names = [k for k in all_clusters.keys() if k != cname]
+        clean_rows: list[tuple[int, float, list[float]]] = []
+        fallback_rows: list[tuple[int, float, list[float]]] = []
+        for fkey, row in sorted(frames.items(), key=lambda kv: int(kv[0])):
+            fidx = int(fkey)
+            box = row.get("bbox", row.get("source_bbox"))
+            emb = row.get("source_embedding", row.get("embedding"))
+            if not box or len(box) < 4 or not emb or not centroid:
+                continue
+            sim = _cosine(centroid, emb)
+            if sim < 0.55:
+                continue
+            b = [float(v) for v in box[:4]]
+            max_other_iou = 0.0
+            for oname in other_names:
+                orow = (all_clusters[oname].get("frames") or {}).get(fkey)
+                if orow:
+                    ob = orow.get("bbox", orow.get("source_bbox"))
+                    if ob and len(ob) >= 4:
+                        max_other_iou = max(max_other_iou, _iou(b, [float(v) for v in ob[:4]]))
+            item = (fidx, sim, b)
+            fallback_rows.append(item)
+            if max_other_iou <= 0.05:
+                clean_rows.append(item)
+        pool = clean_rows if clean_rows else fallback_rows
+        if not pool:
+            continue
+        # Evenly sample across the timeline, picking highest centroid similarity inside each bin
+        bins = min(max_per_cluster, len(pool))
+        step = len(pool) / float(bins)
+        picked = set()
+        for bi in range(bins):
+            lo = int(bi * step)
+            hi = max(lo + 1, int((bi + 1) * step))
+            best = max(pool[lo:hi], key=lambda it: it[1])
+            fidx, sim, b = best
+            if fidx in picked:
+                continue
+            picked.add(fidx)
+            pins.append({
+                "id": f"pin_{cname}_f{fidx}",
+                "frame": fidx + 1,  # 1-indexed matching roop.globals.roto_frame_base = 1
+                "bbox": [round(v, 2) for v in b],
+                "source_index": rank,
+            })
+    return pins
+
+
 def _render_one(args, stem: str, summary_row: dict[str, Any], manifest: dict[str, Any],
                 loaded_sources: dict[str, Any], root_metrics: dict[str, Any],
                 metrics_path: Path, metrics_lock: threading.RLock,
@@ -336,9 +407,12 @@ def _render_one(args, stem: str, summary_row: dict[str, Any], manifest: dict[str
             "cluster_centroid_anchor_cosine": round(centroid_match, 6),
         })
 
+    pins = _cluster_identity_pins(manifest, required_clusters)
     pipeline_globals.TARGET_FACES = targets
     pipeline_globals.TARGET_FACE_GROUP = groups
     pipeline_globals.INPUT_FACESETS = ordered_facesets
+    pipeline_globals.identity_pins = pins
+    pipeline_globals.roto_frame_base = 1
     pipeline_globals.output_path = str(args.out_dir)
     pipeline_globals.face_swap_mode = "selected"
     pipeline_globals.execution_threads = args.threads
