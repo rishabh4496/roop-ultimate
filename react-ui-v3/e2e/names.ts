@@ -6,7 +6,7 @@ export const PAGE_BUTTONS = [
   { key: '1', name: 'Studio', route: 'studio' },
   { key: '2', name: 'Batch', route: 'batch' },
   { key: '3', name: 'Library', route: 'library' },
-  { key: '4', name: 'Face Manager', route: 'faces' },
+  { key: '4', name: 'Faces', route: 'faces' },
   { key: '5', name: 'Models', route: 'models' },
   { key: '6', name: 'Editor', route: 'editor' },
   { key: '7', name: 'Outputs', route: 'outputs' },
@@ -32,7 +32,7 @@ export const NAMES = {
 
   // Terms gate
   termsDialog: /terms|intended use/i,
-  termsCheckbox: /agree|accept|acknowledge/i,
+  termsCheckbox: /right to use|agree|accept|acknowledge/i,
   termsAcceptButton: /accept|continue/i,
 
   // Studio media intake & face picking

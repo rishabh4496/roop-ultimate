@@ -23,7 +23,31 @@ async function loadLocalBitmap(source: string): Promise<ImageBitmap> {
   if (url.origin !== window.location.origin && url.protocol !== 'data:') throw new Error('Only local preview images can be shown here');
   const response = await fetch(url, { credentials: 'same-origin' });
   if (!response.ok) throw new Error(`Preview image returned HTTP ${response.status}`);
-  return createImageBitmap(await response.blob());
+  const blob = await response.blob();
+  if (!blob.type.includes('svg')) {
+    try { return await createImageBitmap(blob); } catch { /* fall through to Image decode for SVG/non-standard blobs */ }
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.decoding = 'sync';
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('The source image could not be decoded.'));
+      img.src = objectUrl;
+    });
+    const width = Math.max(1, img.naturalWidth || 1280);
+    const height = Math.max(1, img.naturalHeight || 720);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('2D canvas is unavailable');
+    context.drawImage(img, 0, 0, width, height);
+    return await createImageBitmap(canvas);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function presenterOptions(controller: ViewportController, mode: CanvasViewMode): PresenterOptions {
@@ -104,7 +128,7 @@ export function ViewportSurface({ controller, sources, mode, frameWidth, frameHe
   }, [controller]);
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target instanceof Element && event.target.closest('.viewport__toolbar,.viewport__face,.viewport__wipe'))) return;
+    if (event.button !== 0 || (event.target instanceof Element && event.target.closest('.viewport__toolbar,.viewport__face,.viewport__wipe,.roto-canvas,.st-mask'))) return;
     drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
   };

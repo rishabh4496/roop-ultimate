@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Clapperboard, FileDown, FileUp, RotateCcw } from 'lucide-react';
 import { useOutputs } from '@state/queries/files';
 import { useTimelineTracks } from '@state/queries/clip';
@@ -15,10 +15,6 @@ import './Editor.css';
 
 type Desk = 'compare' | 'review' | 'recovery' | 'nle';
 
-const COMMANDS: Command[] = [
-  { id: 'editor.compare', label: 'Compare an output', group: 'Editor', run: () => { document.getElementById('editor-compare')?.focus(); }, keywords: ['wipe', 'pixel diff', 'loupe'] },
-  { id: 'editor.review', label: 'Review flagged frames', group: 'Editor', run: () => { document.getElementById('editor-review')?.focus(); }, keywords: ['faults', 'quality'] },
-];
 const SHORTCUTS: ShortcutGroup[] = [{ title: 'Editor', items: [{ keys: ['←', '→'], label: 'Step one frame in the comparison' }, { keys: ['Shift', '←', '→'], label: 'Step ten frames' }] }];
 
 function Interchange({ output }: { output: OutputFile | null }) {
@@ -85,14 +81,18 @@ function Interchange({ output }: { output: OutputFile | null }) {
 }
 
 export default function Editor() {
-  useCommands(COMMANDS);
-  useShortcuts(SHORTCUTS);
   const { data: outputs, isPending, error, refetch } = useOutputs();
   const targets = useStudio((s) => s.targets);
   const selectedTarget = useStudio((s) => s.selectedTarget);
   const selectTarget = useStudio((s) => s.selectTarget);
   const [outputId, setOutputId] = useState('');
   const [desk, setDesk] = useState<Desk>('compare');
+  const commands = useMemo<Command[]>(() => [
+    { id: 'editor.compare', label: 'Compare an output', group: 'Editor', run: () => { setDesk('compare'); requestAnimationFrame(() => document.getElementById('editor-compare')?.focus()); }, keywords: ['wipe', 'pixel diff', 'loupe'] },
+    { id: 'editor.review', label: 'Review flagged frames', group: 'Editor', run: () => { setDesk('review'); requestAnimationFrame(() => document.getElementById('editor-review')?.focus()); }, keywords: ['faults', 'quality'] },
+  ], []);
+  useCommands(commands);
+  useShortcuts(SHORTCUTS);
   const files = outputs?.files || [];
   const output = files.find((f) => f.path === outputId) || files[0] || null;
   const tabs = [

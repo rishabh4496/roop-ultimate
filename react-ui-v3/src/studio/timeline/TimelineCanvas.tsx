@@ -31,7 +31,7 @@ export default function TimelineCanvas(props: TimelineProps) {
     props.onRange(next);
   };
   return (
-    <section className="timeline-panel" aria-label="Clip timeline">
+    <section className="timeline-panel" data-testid="TimelineCanvas" aria-label="Clip timeline">
       <div className="timeline-canvas-wrap" ref={rootRef}>
         <canvas ref={canvasRef} className="timeline-canvas" style={{ height: Math.max(224, Math.min(400, 136 + props.lanes.length * 21)) }} aria-hidden="true" />
         <div

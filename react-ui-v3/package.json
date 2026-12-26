@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "oxlint src .render-check e2e scripts",
+    "lint": "oxlint --ignore-pattern playwright-report --ignore-pattern test-results src .render-check e2e scripts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "types:export": "node scripts/types-export.mjs",
     "types:check": "node scripts/types-export.mjs --check",

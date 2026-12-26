@@ -74,7 +74,7 @@ export default function TelemetryHudCanvas() {
     return () => { cancelAnimationFrame(raf); window.clearTimeout(staleTimer); resizeObserver.disconnect(); chassisObserver.disconnect(); unsubStore(); unsubStream(); };
   }, []);
   return (
-    <section className="telemetry-hud" aria-label="Live machine telemetry">
+    <section className="telemetry-hud" data-testid="TelemetryHudCanvas" aria-label="Live machine telemetry">
       <div className="telemetry-hud-readouts">
         {channels.map((channel, index) => <div key={channel.key}><span>{channel.label}</span><span ref={(el) => { readoutRefs.current[index] = el; }}>—</span></div>)}
         <span className="telemetry-stale" ref={staleRef}>Waiting for telemetry</span>

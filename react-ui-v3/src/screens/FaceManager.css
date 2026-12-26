@@ -32,6 +32,7 @@
 .fm-video { display: grid; gap: 8px; }
 .fm-video > img { display: block; width: min(100%, 720px); max-height: 42vh; aspect-ratio: 16 / 9; object-fit: contain; margin-inline: auto; background: var(--well); }
 .fm-video-controls { display: flex; align-items: center; gap: 8px; }
+.fm-frame { flex: 1; min-width: 120px; accent-color: var(--engrave); }
 .fm-success { color: var(--tally-ready); }
 .fm-next { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); }
 .fm-error { color: var(--tally-program); }

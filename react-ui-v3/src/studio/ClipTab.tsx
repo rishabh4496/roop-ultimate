@@ -270,7 +270,9 @@ function ThisScene() {
         const now = value ?? settings?.[field?.key ?? curve?.key ?? ''] ?? field?.base ?? curve?.base ?? 0;
         const base = typeof now === 'number' ? now : String(now);
         const write = (next: SceneMode, v: number | string) => studio().updateClipFx((held) => scenePatch(held, scene, p, next, v, total));
-        const list = field?.kind === 'model' ? toOptions(meta?.swap_models) : toOptions(field?.options);
+        const list = field?.kind === 'model'
+          ? swapperOptions(meta?.swap_models, String(base)).flatMap((g) => g.options.map((o) => ({ ...o, group: g.group })))
+          : toOptions(field?.options);
         const digits = curve?.digits ?? decimalsOf(field?.step);
         return (
           <div key={p.id}>

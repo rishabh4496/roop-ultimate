@@ -46,6 +46,7 @@ function Scope({ sample }: { sample: HTMLImageElement | HTMLVideoElement | null 
 
 export function CompareStage({ output, targetIndex, frameCount, fps }: { output: OutputFile | null; targetIndex: number; frameCount: number; fps: number }) {
   const source = useRef<HTMLImageElement>(null);
+  const diffSource = useRef<HTMLImageElement>(null);
   const resultImage = useRef<HTMLImageElement>(null);
   const resultVideo = useRef<HTMLVideoElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -65,7 +66,9 @@ export function CompareStage({ output, targetIndex, frameCount, fps }: { output:
     const update = (frame: number) => {
       const safe = Math.max(1, Math.min(total, Math.round(frame || 1)));
       const src = frameUrl(targetIndex, safe);
-      if (source.current && source.current.src !== new URL(src, window.location.href).href) source.current.src = src;
+      const abs = new URL(src, window.location.href).href;
+      if (source.current && source.current.src !== abs) source.current.src = src;
+      if (diffSource.current && diffSource.current.src !== abs) diffSource.current.src = src;
       if (readout.current) readout.current.value = `Frame ${safe} of ${total}`;
       if (range.current) range.current.value = String(safe);
       if (resultVideo.current && Number.isFinite(resultVideo.current.duration)) {
@@ -73,7 +76,7 @@ export function CompareStage({ output, targetIndex, frameCount, fps }: { output:
         if (Math.abs(resultVideo.current.currentTime - at) > 0.01) resultVideo.current.currentTime = at;
       }
       const held = transientStore.getState();
-      if (layer.current) layer.current.style.clipPath = `inset(0 ${100 - held.wipeRatio * 100}% 0 0)`;
+      if (layer.current) layer.current.style.clipPath = view === 'wipe' ? `inset(0 ${100 - held.wipeRatio * 100}% 0 0)` : '';
       if (stage.current) stage.current.style.setProperty('--ed-zoom', String(held.zoom));
       if (wipe.current) wipe.current.value = String(held.wipeRatio);
       if (wipeReadout.current) wipeReadout.current.value = `${Math.round(held.wipeRatio * 100)}%`;
@@ -85,19 +88,40 @@ export function CompareStage({ output, targetIndex, frameCount, fps }: { output:
     const offWipe = transientStore.subscribe((s) => s.wipeRatio, () => update(transientStore.getState().playheadFrame));
     const offZoom = transientStore.subscribe((s) => s.zoom, () => update(transientStore.getState().playheadFrame));
     return () => { offFrame(); offWipe(); offZoom(); };
-  }, [targetIndex, total, fps]);
+  }, [targetIndex, total, fps, view]);
 
   useEffect(() => {
     setSampleEl(output?.kind === 'video' ? resultVideo.current : resultImage.current);
     setTransient({ zoom: 1, wipeRatio: 0.5 });
   }, [url, output?.kind]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable="true"],[role="slider"],[role="combobox"],[role="menu"],[role="dialog"],dialog[open],[popover]:popover-open')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const delta = (e.shiftKey ? 10 : 1) * (e.key === 'ArrowLeft' ? -1 : 1);
+        setTransient({ playheadFrame: Math.max(1, Math.min(total, Math.round(transientStore.getState().playheadFrame + delta))) });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [total]);
+
   const setFrame = (frame: number) => setTransient({ playheadFrame: Math.max(1, Math.min(total, Math.round(frame))) });
   const step = (amount: number) => setFrame(transientStore.getState().playheadFrame + amount);
-  const imageOrVideo = (side: 'source' | 'output') => side === 'source'
-    ? <img ref={source} className="ed-picture" alt="Source frame from the selected clip" />
+  const syncVideoTime = () => {
+    const el = resultVideo.current;
+    if (!el || !Number.isFinite(el.duration)) return;
+    const safe = Math.max(1, Math.min(total, Math.round(transientStore.getState().playheadFrame || 1)));
+    const at = Math.min(Math.max(0, (safe - 1) / Math.max(1, fps)), Math.max(0, el.duration - 0.001));
+    if (Math.abs(el.currentTime - at) > 0.01) el.currentTime = at;
+  };
+  const imageOrVideo = (side: 'source' | 'output', isDiff = false) => side === 'source'
+    ? <img ref={isDiff ? diffSource : source} className="ed-picture" alt="Source frame from the selected clip" />
     : output?.kind === 'video'
-      ? <video ref={resultVideo} className="ed-picture" src={url} muted playsInline aria-label="Finished output frame" onLoadedData={() => setSampleEl(resultVideo.current)} />
+      ? <video ref={resultVideo} className="ed-picture" src={url} muted playsInline aria-label="Finished output frame" onLoadedMetadata={syncVideoTime} onLoadedData={() => setSampleEl(resultVideo.current)} />
       : <img ref={resultImage} className="ed-picture" src={url} alt="Finished output still" onLoad={() => setSampleEl(resultImage.current)} />;
 
   return (
@@ -112,17 +136,17 @@ export function CompareStage({ output, targetIndex, frameCount, fps }: { output:
       <div ref={stage} className="ed-stage" data-view={view}>
         {view === 'split' ? <div className="ed-split">{imageOrVideo('source')}{imageOrVideo('output')}</div> : <>
           <div className="ed-base">{imageOrVideo('source')}</div>
-          <div ref={layer} className="ed-layer">{view === 'diff' ? <div className="ed-diff">{imageOrVideo('source')}{imageOrVideo('output')}</div> : imageOrVideo('output')}</div>
+          <div ref={layer} className="ed-layer">{view === 'diff' ? <div className="ed-diff">{imageOrVideo('source', true)}{imageOrVideo('output')}</div> : imageOrVideo('output')}</div>
         </>}
         {view === 'scopes' && <div className="ed-scope-float">{sampleEl ? <Scope sample={sampleEl} /> : <span>Waiting for a decoded output frame</span>}</div>}
         <span className="ed-tag ed-tag-source">Source</span><span className="ed-tag ed-tag-output">Output</span>
       </div>
       <div className="ed-transport">
-        <Button size="sm" aria-label="Previous frame" onClick={() => step(-1)}>−1</Button>
-        <Button size="sm" aria-label="Previous ten frames" onClick={() => step(-10)}>−10</Button>
+        <Button size="sm" tip="Previous frame" onClick={() => step(-1)}>−1<span className="sr-only"> frame (previous)</span></Button>
+        <Button size="sm" tip="Previous ten frames" onClick={() => step(-10)}>−10<span className="sr-only"> frames (previous)</span></Button>
         <input ref={range} className="ed-frame" type="range" min={1} max={total} defaultValue={Math.max(1, Math.min(total, transientStore.getState().playheadFrame))} aria-label="Frame" onInput={(e) => setFrame(Number(e.currentTarget.value))} />
-        <Button size="sm" aria-label="Next ten frames" onClick={() => step(10)}>+10</Button>
-        <Button size="sm" aria-label="Next frame" onClick={() => step(1)}>+1</Button>
+        <Button size="sm" tip="Next ten frames" onClick={() => step(10)}>+10<span className="sr-only"> frames (next)</span></Button>
+        <Button size="sm" tip="Next frame" onClick={() => step(1)}>+1<span className="sr-only"> frame (next)</span></Button>
         <output ref={readout} className="figures">Frame 1 of {total}</output>
       </div>
       {view === 'loupe' && <p className="ed-muted">Zoom follows the shared viewport scale. Use the browser pointer over the stage to inspect detail.</p>}

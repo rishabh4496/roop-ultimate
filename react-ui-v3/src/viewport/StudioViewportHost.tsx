@@ -26,7 +26,9 @@ export default function StudioViewportHost(props: StudioViewportProps) {
   }, [diagnostic, mode, original, reference, swap]);
   const canvasMode = mode === 'compare' ? 'compare' : mode === 'quad' || mode === 'grid' ? 'quad' : 'single';
   const dynamic = live || playing;
-  const streamKey = JSON.stringify([live, playing, targetIndex, range[0], range[1], frameWidth, frameHeight]);
+  const frameStart = range[0];
+  const frameEnd = range[1];
+  const streamKey = JSON.stringify([live, playing, targetIndex, frameStart, frameEnd, frameWidth, frameHeight]);
   const streamError = dynamic && streamFailure?.key === streamKey ? streamFailure.message : null;
 
   useEffect(() => {
@@ -43,9 +45,9 @@ export default function StudioViewportHost(props: StudioViewportProps) {
       await surface.draw([frame.bitmap], { mode: 'single', ...controller.transform, wipeRatio: controller.wipeRatio });
     }, props.onPlayEnd, (reason) => setStreamFailure({ key: streamKey, message: reason }));
     if (live) adapter.startLive();
-    else adapter.startPlay({ index: targetIndex, range, width: frameWidth || 960 });
+    else adapter.startPlay({ index: targetIndex, range: [frameStart, frameEnd], width: frameWidth || 960 });
     return () => adapter.dispose();
-  }, [controller, dynamic, frameHeight, frameWidth, live, props.onPlayEnd, range, streamKey, targetIndex]);
+  }, [controller, dynamic, frameEnd, frameHeight, frameStart, frameWidth, live, props.onPlayEnd, streamKey, targetIndex]);
 
   useEffect(() => {
     const node = wipeRef.current;
@@ -78,7 +80,7 @@ export default function StudioViewportHost(props: StudioViewportProps) {
   };
 
   return <ViewportProvider value={controller}>
-    <section className="viewport-host viewport-host--studio" aria-label="Studio viewport">
+    <section className="viewport-host viewport-host--studio" data-testid="StudioViewportHost" aria-label="Studio viewport">
       <ViewportSurface controller={controller} sources={sources} mode={canvasMode} frameWidth={frameWidth} frameHeight={frameHeight} dynamic={dynamic} busy={props.busy} error={streamError || props.error} presenterRef={presenter}>
         {faces.map((face) => <button
           key={face.index}

@@ -32,7 +32,7 @@ export default function LiveViewportHost({ active, fallbackUrl, label }: LiveVie
   }, [active, controller]);
 
   return <ViewportProvider value={controller}>
-    <section className="viewport-host viewport-host--live" aria-label={label}>
+    <section className="viewport-host viewport-host--live" data-testid="LiveViewportHost" aria-label={label}>
       <ViewportSurface controller={controller} sources={sources} mode="single" frameWidth={1280} frameHeight={720} dynamic={active} presenterRef={presenter}>
         <span className="viewport-grid__label">{label}{active ? ' · Live' : ''}</span>
       </ViewportSurface>

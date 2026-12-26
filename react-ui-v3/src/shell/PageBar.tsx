@@ -29,7 +29,7 @@ export function PageBar({ current, queued, processing }: { current: PageId; queu
           })}
         </ul>
       </nav>
-      <div className="bar-side"><Button variant="quiet" icon={SquareTerminal} onClick={toggleTerminal} aria-expanded={terminal} tip={`Show or hide the terminal (${mod('`')})`}>Terminal</Button></div>
+      <div className="bar-side"><Button variant="quiet" icon={SquareTerminal} onClick={toggleTerminal} aria-expanded={terminal} tip={`Show or hide the terminal (${mod('`')})`}><span>Terminal</span></Button></div>
     </footer>
   );
 }

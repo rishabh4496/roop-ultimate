@@ -167,7 +167,7 @@ export default function KineticStage3D({ phase, className }: KineticStageProps) 
     };
   }, []);
 
-  return <div ref={hostRef} className={`kinetic-stage ${className || ''}`} aria-label="Machined 3D head preview">
+  return <div ref={hostRef} className={`kinetic-stage ${className || ''}`} data-testid="KineticStage3D" aria-label="Machined 3D head preview">
     {message && <div className="kinetic-stage__fallback" role="status">{message}</div>}
     {!message && still && <div className="kinetic-stage__still" role="status">{still}</div>}
   </div>;

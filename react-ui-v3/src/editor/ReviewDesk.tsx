@@ -9,7 +9,7 @@ import { itemsFor, planFacts, repairOf, spanOf, summaryOf, titleOf } from '../en
 import { useReview, useReviews, fileWrites } from '../state/queries/files';
 import { keys } from '../state/queries/keys';
 import { transientStore, setTransient } from '../state/transientStore';
-import { askFirst } from '../state/ask';
+import { askFirst, confirmFirst } from '../state/ask';
 import { Button, Empty, ErrorState, Segmented, Skeleton } from '../ui';
 import type { Review, ReviewEvent, ReviewPlan } from '../engine/server';
 
@@ -56,8 +56,9 @@ function ReviewDetail({ review, onRefresh }: { review: Review; onRefresh: () => 
   const answer = (resolution: string) => {
     if (!event) return;
     setBusy('answer'); setError('');
-    void resolve.mutateAsync({ id: review.id, revision: review.revision, seqs: [event.seq], resolution }).then(() => client.invalidateQueries({ queryKey: keys.reviews })).then(() => {
-      setPlan(null); onRefresh();
+    void resolve.mutateAsync({ id: review.id, revision: review.revision, seqs: [event.seq], resolution }).then(() => {
+      setPlan(null);
+      return client.invalidateQueries({ queryKey: keys.reviews });
     }).catch((e: unknown) => setError(messageOf(e))).finally(() => setBusy(''));
   };
 
@@ -97,10 +98,9 @@ function ReviewDetail({ review, onRefresh }: { review: Review; onRefresh: () => 
         if (!body.job || !await confirmAuthorization('rendering this range again', [`${consentScope({ payload: body.job.payload }, st)}\n${facts.join('\n')}`])) return;
         await repair.mutateAsync({ ...body, consent_attested: true });
       } else {
-        await new Promise<void>((resolveQuestion) => askFirst({ title: `Put the original back in ${spanOf(event)}?`, facts, verb: 'Put back', safe: true,
-          digest: () => `${review.id}:${review.revision}:${event.seq}`, run: async () => { await sendOnce('/api/reviews/repair', body, (b) => postJSON('/api/reviews/repair', b, { timeout: 120000 })); resolveQuestion(); },
-          closed: resolveQuestion,
-        }));
+        const ok = await confirmFirst({ title: `Put the original back in ${spanOf(event)}?`, facts, verb: 'Put back', safe: true });
+        if (!ok) return;
+        await sendOnce('/api/reviews/repair', body, (b) => postJSON('/api/reviews/repair', b, { timeout: 120000 }));
       }
       setPlan(null); onRefresh();
     }).catch((e: unknown) => setError(messageOf(e))).finally(() => setBusy(''));

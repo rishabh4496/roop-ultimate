@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useMemo } from 'react';
 import { Radio, Video, VideoOff, WifiOff } from 'lucide-react';
 import useLive from '../engine/useLive';
 import { RESOLUTIONS, SOURCE_KINDS, liveConsentScope } from '../engine/useLive';
@@ -10,6 +10,7 @@ import { ConsentGate } from '../shell/ConsentGate';
 import { Button, Empty, NumberInput, Pane, Select, Skeleton, Switch } from '../ui';
 import './Live.css';
 
+const LIVE_SHORTCUTS: ShortcutGroup[] = [{ title: 'Live', items: [{ keys: ['S'], label: 'Start the camera after the consent gate is checked' }, { keys: ['Shift', 'S'], label: 'Stop the live camera' }] }];
 const figure = (value: number | null | undefined, digits = 1) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '—');
 
 function StatusValue({ label, value }: { label: string; value: string }) { return <div className="lv-stat"><span>{label}</span><strong className="figures">{value}</strong></div>; }
@@ -33,26 +34,26 @@ export default function Live() {
   const needsTarget = live.form.source !== 'webcam';
   const sourceReady = sourcesInfo.length > 0;
   const targetReady = !needsTarget || captured.some((s) => s.id === live.target);
-  const audioReady = !live.form.audio || (!!live.devices.audio.length && (live.audioIn !== '' || live.audioOut !== ''));
-  const blocked = processing ? 'A render is using the GPU' : !sourceReady ? 'Add a face photo to the Studio cast first' : live.online !== true ? 'Waiting for the engine connection' : !targetReady ? 'Choose an available screen or window' : !audioReady ? 'Choose an audio device or turn audio off' : null;
+  const audioReady = !live.form.audio || live.devices.audio.length > 0;
+  const blocked = processing ? 'A render is using the GPU' : !sourceReady ? 'Add a face photo to the Studio cast first' : live.online !== true ? 'Waiting for the engine connection' : !targetReady ? 'Choose an available screen or window' : !audioReady ? 'Audio devices are unavailable; turn audio off to continue' : null;
   const studioScope = { sourcesInfo, targets, selectedTarget, targetMediaId, targetPersonIds, faceMapping, settings, selectedTargetPersonId, selectedSource };
   const scope = liveConsentScope(live.form, live.target, studioScope).split('\n');
   const running = live.phase === 'live' || live.phase === 'warming';
   const stats = live.status?.stats;
-  const commands: Command[] = [
-    { id: 'live.start', label: 'Start live camera', group: 'Live', run: () => { if (!blocked) void live.start(); }, disabled: blocked || undefined },
-    { id: 'live.stop', label: 'Stop live camera', group: 'Live', run: () => { if (running) void live.stop(); }, disabled: running ? undefined : 'The camera is not running' },
-  ];
-  const shortcuts: ShortcutGroup[] = [{ title: 'Live', items: [{ keys: ['S'], label: 'Start the camera after the consent gate is checked' }, { keys: ['Shift', 'S'], label: 'Stop the live camera' }] }];
-  useCommands(commands); useShortcuts(shortcuts);
+  const commands = useMemo<Command[]>(() => [
+    { id: 'live.start', label: 'Start live camera', group: 'Live', run: () => { if (!blocked) void start(); }, disabled: blocked || undefined },
+    { id: 'live.stop', label: 'Stop live camera', group: 'Live', run: () => { if (running) void stop(); }, disabled: running ? undefined : 'The camera is not running' },
+  ], [blocked, running, start, stop]);
+  useCommands(commands); useShortcuts(LIVE_SHORTCUTS);
 
   useEffect(() => {
-    if (!needsTarget || live.target || !captured.length) return;
+    if (!needsTarget || !captured.length || captured.some((s) => s.id === live.target)) return;
     setTarget(captured[0]!.id);
   }, [needsTarget, live.target, captured, setTarget]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[role="slider"],[role="dialog"],dialog[open]')) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable="true"],[role="slider"],[role="combobox"],[role="menu"],[role="dialog"],dialog[open],[popover]:popover-open')) return;
       if (e.key.toLowerCase() === 's' && !e.shiftKey && !running && !blocked) { e.preventDefault(); void start(); }
       if (e.key.toLowerCase() === 's' && e.shiftKey && running) { e.preventDefault(); void stop(); }
     };
@@ -84,7 +85,7 @@ export default function Live() {
           <div className="lv-fields"><Switch label="Stream to a virtual camera" hint="Requires the OBS virtual camera" checked={live.form.obs} onChange={(obs) => live.setForm({ obs })} disabled={running || !!live.pending} /><Switch label="Pass audio through" checked={live.form.audio} onChange={(audio) => live.setForm({ audio })} disabled={running || !!live.pending} />
             {live.form.audio && <><Select label="Microphone" value={live.audioIn} onChange={live.setAudioIn} options={[{ value: '', label: 'System default' }, ...live.devices.audio.filter((d) => d.max_input_channels > 0).map((d) => ({ value: String(d.index), label: d.name }))]} disabled={running || !!live.pending} /><Select label="Audio output" value={live.audioOut} onChange={live.setAudioOut} options={[{ value: '', label: 'System default' }, ...live.devices.audio.filter((d) => d.max_output_channels > 0).map((d) => ({ value: String(d.index), label: d.name }))]} disabled={running || !!live.pending} />{!live.devices.audio.length && <p className="lv-muted">Audio devices unavailable: {live.devices.audioError || 'the engine reported none'}.</p>}</>}
           </div>
-          {running ? <Button variant="danger" size="lg" icon={VideoOff} busy={live.pending === 'stop'} disabled={!!live.pending} onClick={() => { void live.stop(); }}>Stop camera</Button> : blocked ? <Button variant="key" size="lg" icon={Video} disabled why={blocked}>Start camera</Button> : <ConsentGate key={JSON.stringify([scope, live.form])} title="Before starting live swaps" facts={scope} verb="Start camera" busy={live.pending === 'start'} error={live.startError} onAuthorize={() => { void live.start(true); }} />}
+          {running ? <Button variant="danger" size="lg" icon={VideoOff} busy={live.pending === 'stop'} disabled={!!live.pending} onClick={() => { void live.stop(); }}>Stop camera</Button> : blocked ? <Button variant="key" size="lg" icon={Video} disabled why={blocked}>Start camera</Button> : <ConsentGate key={JSON.stringify([scope, live.form.obs, live.form.audio, live.audioIn, live.audioOut])} title="Before starting live swaps" facts={scope} verb="Start camera" busy={live.pending === 'start'} error={live.startError} onAuthorize={() => { void live.start(true); }} />}
         </Pane>
         <Pane title="Engine status" className="lv-pane">
           <div className="lv-status-grid"><StatusValue label="Processing rate" value={stats ? `${figure(stats.processing_fps)} fps` : '—'} /><StatusValue label="Average latency" value={stats ? `${figure(stats.average_latency_ms)} ms` : '—'} /><StatusValue label="Last latency" value={stats ? `${figure(stats.last_latency_ms)} ms` : '—'} /><StatusValue label="Dropped capture frames" value={stats ? String(stats.dropped_capture_frames) : '—'} /><StatusValue label="Latency budget" value={stats ? `${figure(stats.latency_budget_ms)} ms` : '—'} /><StatusValue label="Processed frames" value={stats ? stats.frames.toLocaleString() : '—'} /></div>

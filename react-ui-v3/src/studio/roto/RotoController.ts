@@ -133,6 +133,7 @@ export class RotoController {
 
   private onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
+    event.stopPropagation();
     this.gestureDone = { value: false };
     const local = this.local(event); const point = this.world(local.x, local.y);
     const tolerance = this.worldTolerance(local.x, local.y);

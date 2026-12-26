@@ -141,8 +141,8 @@ export default function History() {
                 <VirtualList label="Completed runs" items={rows} getKey={(r) => r.id} rowHeight={54} className="history-list" render={(run) => (
                   <div className="history-row" data-open={open === run.id || undefined}>
                     <CheckBox label={<span className="sr-only">Compare {runName(run)}</span>} checked={compare.includes(run.id)} onChange={(checked) => setCompare((ids) => checked ? [...ids.filter((id) => id !== run.id), run.id].slice(-2) : ids.filter((id) => id !== run.id))} />
-                    <button type="button" className="history-run" onClick={() => openRun(run)} aria-label={`Open run ${runName(run)}`}>
-                      <span>{runName(run)}</span><span className="count">{timeOf(run) ? new Date(timeOf(run) * 1000).toLocaleString() : 'Time not recorded'}</span>
+                    <button type="button" className="history-run" onClick={() => openRun(run)}>
+                      <span className="sr-only">Open run </span><span>{runName(run)}</span><span className="count">{timeOf(run) ? new Date(timeOf(run) * 1000).toLocaleString() : 'Time not recorded'}</span>
                     </button>
                     <span className="figures">{String(run.settings.swap_model ?? '—')}</span><span className="figures">{number(run.frames, 0)}</span><span className="figures">{number(run.fps, 2)}</span><span className="figures">{duration(run.duration_s)}</span>
                     <Tally state={runStatus(run) === 'verified' ? 'ready' : runStatus(run) === 'problems' ? 'program' : 'caution'}>{runStatus(run)}</Tally>

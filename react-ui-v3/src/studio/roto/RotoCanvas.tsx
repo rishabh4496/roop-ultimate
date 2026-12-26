@@ -20,5 +20,5 @@ export default function RotoCanvas(props: RotoProps) {
   }, []);
   useEffect(() => { propsRef.current = props; viewportRef.current = viewport; }, [props, viewport]);
   useEffect(() => { controllerRef.current?.update(props, viewport); }, [props, viewport]);
-  return <canvas ref={canvasRef} className="roto-canvas" tabIndex={0} role="img" aria-label="Roto zone editor. Select a zone, then use arrow keys to nudge its selected vertex. Delete removes the selected vertex or zone; Enter closes a draft; Escape cancels it." />;
+  return <canvas ref={canvasRef} className="roto-canvas" data-testid="RotoCanvas" tabIndex={0} role="img" aria-label="Roto zone editor. Select a zone, then use arrow keys to nudge its selected vertex. Delete removes the selected vertex or zone; Enter closes a draft; Escape cancels it." />;
 }

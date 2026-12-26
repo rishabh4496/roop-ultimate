@@ -50,10 +50,10 @@ export function MaskLayer({ w, h }: { w: number; h: number }) {
     const el = canvas.current;
     const ctx = el?.getContext('2d');
     // Not after the user's own stroke: it is on the canvas already.
-    if (!el || !ctx || saved === drawn.current && saved) return undefined;
+    if (!el || !ctx || (saved === drawn.current && saved)) return undefined;
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, w, h);
-    if (!saved) return undefined;
+    if (!saved) { drawn.current = null; return undefined; }
     let alive = true;
     const img = new Image();
     img.onload = () => {
@@ -65,7 +65,7 @@ export function MaskLayer({ w, h }: { w: number; h: number }) {
       drawn.current = saved;
     };
     img.src = saved;
-    return () => { alive = false; };
+    return () => { alive = false; drawn.current = null; };
   }, [saved, w, h]);
 
   const at = (e: PointerEvent<HTMLCanvasElement>) => {

@@ -26,15 +26,20 @@ function allocateFreePort(): number {
     ],
     { encoding: 'utf8' },
   ).trim();
-  const port = Number(out);
-  if (!Number.isInteger(port) || port <= 0) {
+  const port = Number.parseInt(out, 10);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
     throw new Error(`Could not allocate free port (got "${out}")`);
   }
   return port;
 }
 
-export const PREVIEW_PORT = Number(process.env.E2E_V3_PREVIEW_PORT) || allocateFreePort();
-export const MOCK_PORT = Number(process.env.E2E_V3_MOCK_PORT) || allocateFreePort();
+const previewPort = Number(process.env.E2E_V3_PREVIEW_PORT) || allocateFreePort();
+const mockPort = Number(process.env.E2E_V3_MOCK_PORT) || allocateFreePort();
+process.env.E2E_V3_PREVIEW_PORT = String(previewPort);
+process.env.E2E_V3_MOCK_PORT = String(mockPort);
+
+export const PREVIEW_PORT = previewPort;
+export const MOCK_PORT = mockPort;
 
 const node = `"${process.execPath}"`;
 

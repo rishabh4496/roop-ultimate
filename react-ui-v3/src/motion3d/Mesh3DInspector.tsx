@@ -202,7 +202,7 @@ export default function Mesh3DInspector({ onClose }: MeshInspectorProps) {
     else if (event.key.toLowerCase() === 'e') { event.preventDefault(); rotation.current.roll += step; drawRef.current?.(); }
   };
 
-  return <section className="mesh-inspector" aria-label="3D mesh inspector">
+  return <section className="mesh-inspector" data-testid="Mesh3DInspector" aria-label="3D mesh inspector">
     <header className="mesh-inspector__header">
       <span className="mesh-inspector__title">Mesh inspector</span>
       <div className="mesh-inspector__controls" role="group" aria-label="Mesh shading">

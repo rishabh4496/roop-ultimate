@@ -118,6 +118,9 @@ export const test = base.extend<{ v3: V3Fixture }>({
       await page.route((u) => u.pathname === '/api/faceset/library', (route) =>
         route.fulfill({ json: ENGINE_SHAPES.library }),
       );
+      await page.route((u) => u.pathname === '/api/models/catalog', (route) =>
+        route.fulfill({ json: { status: 'unavailable', models: {}, swappers: [], maskers: [], restorers: [] } }),
+      );
       await page.route((u) => u.pathname === '/api/models/integrity', (route) =>
         route.fulfill({ json: ENGINE_SHAPES.integrity }),
       );

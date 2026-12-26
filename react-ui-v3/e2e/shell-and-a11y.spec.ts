@@ -41,19 +41,28 @@ test('terms gate blocks a fresh install until accepted and stays accepted on rel
   await acceptBtn.click();
   await expect(dialog).toBeHidden();
   expect(v3.posted('/api/terms/acknowledge')).toBe(true);
-  await expect(page.getByRole('button', { name: 'Studio', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Studio', exact: true })).toBeVisible();
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: 'Studio', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Studio', exact: true })).toBeVisible();
   await expect(dialog).toHaveCount(0);
 });
 
+async function dismissAutoConsent(page: import('@playwright/test').Page): Promise<void> {
+  const cancel = page.getByTestId('two-step-cancel');
+  if (await cancel.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) {
+    await cancel.click();
+    await expect(cancel).toBeHidden();
+  }
+}
+
 test('all ten pages are reachable by click and by Alt+1..Alt+0', async ({ page }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  await dismissAutoConsent(page);
   for (const p of PAGE_BUTTONS) {
-    const btn = page.getByRole('button', { name: p.name, exact: true });
-    await expect(btn).toBeVisible();
-    await btn.click();
+    const link = page.getByRole('link', { name: p.name, exact: true });
+    await expect(link).toBeVisible();
+    await link.click();
     await expect(page).toHaveURL(new RegExp(`#/${p.route}(?:$|[/?])`));
   }
   for (const p of PAGE_BUTTONS) {
@@ -69,10 +78,12 @@ for (const chassis of ['carbon', 'surround'] as const) {
     await page.evaluate((value) => {
       document.documentElement.dataset.chassis = value;
     }, chassis);
+    await dismissAutoConsent(page);
 
     for (const p of PAGE_BUTTONS) {
-      await page.getByRole('button', { name: p.name, exact: true }).click();
-      await page.waitForTimeout(300);
+      await page.getByRole('link', { name: p.name, exact: true }).click();
+      await page.waitForTimeout(350);
+      await dismissAutoConsent(page);
       const { violations } = await new AxeBuilder({ page }).analyze();
       const severe = violations
         .filter((v) => v.impact === 'serious' || v.impact === 'critical')

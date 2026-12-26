@@ -28,10 +28,24 @@ function Group({ group, running }: { group: SegmentGroup; running: boolean }) {
       onError: (e) => notify(messageOf(e), 'error'),
     });
   };
-  const joinAll = () => join.mutate(group.group, {
-    onSuccess: (r) => (r.ok === false ? notify(r.error || 'The parts could not be joined', 'error') : notify(`Joined into “${r.name}”`)),
-    onError: (e) => notify(messageOf(e), 'error'),
-  });
+  const joinAll = () => {
+    const run = () => join.mutate(group.group, {
+      onSuccess: (r) => (r.ok === false ? notify(r.error || 'The parts could not be joined', 'error') : notify(`Joined into “${r.name}”`)),
+      onError: (e) => notify(messageOf(e), 'error'),
+    });
+    if (group.joined?.exists) {
+      askFirst({
+        title: `Replace “${group.joined.name}”?`,
+        facts: ['Joining again overwrites the existing joined output file for this clip.', 'The individual rendered parts stay in place.'],
+        verb: 'Join and replace',
+        safe: false,
+        digest: () => `${group.group}:${group.joined?.name ?? ''}`,
+        run: async () => { run(); },
+      });
+      return;
+    }
+    run();
+  };
   return (
     <Section title={group.target_name || group.group} aside={<span className="count">{groupSummary(group)}</span>}>
       <div className="parts flex-wrap" role="group" aria-label={`Parts of ${group.target_name}`}>

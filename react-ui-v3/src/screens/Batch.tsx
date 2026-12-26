@@ -58,7 +58,7 @@ export default function Batch() {
         <Tabs label="Batch" className="@container flex-1 max-md:min-h-[420px]" value={tab} onChange={(id) => { setOpen(''); go('batch', id === 'queue' ? {} : { tab: id }); }}
           tabs={[{ id: 'queue', label: 'Queue', count: q.jobs.length }, { id: 'split', label: 'Split renders', count: groups.length + (orphans.length ? 1 : 0) }, { id: 'projects', label: 'Saved projects', count: projects.filter(wasStopped).length || undefined }]}>
           {tab === 'queue' && <QueuePane q={q} read={read} openId={open} onOpen={setOpen} onAdd={{ run: () => { void intake.add(); }, why: intake.why }} />}
-          {tab === 'split' && <SplitRenders running={q.running} />}
+          {tab === 'split' && <SplitRenders running={q.running || processing} />}
           {tab === 'projects' && <ProjectsPane openId={open} onOpen={setOpen} />}
         </Tabs>
       </Bench>

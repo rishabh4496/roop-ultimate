@@ -1,9 +1,9 @@
 // The picture: what it shows, what a press on it does, and the comparison grids.
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { Box, Brush, Camera, Film, Lasso, MousePointer2, PanelLeft, PanelRight, Pin, RotateCw } from 'lucide-react';
 import { useStore } from 'zustand';
 import { decorativeAllowed, motionStore } from '@motion3d/motionGovernor';
-import type { FaceBox, ViewMode, ViewTool } from '@state/contracts';
+import type { FaceBox, RotoZone, ViewMode, ViewTool } from '@state/contracts';
 import { notify } from '@state/notices';
 import { transientStore } from '@state/transientStore';
 import { addPin, makePin, type DiagnosticFrameMeta } from '../engine';
@@ -11,7 +11,7 @@ import { asCorners, frameUrl, isSelectedPerson, mappedSource, peopleOf, personOf
 import { GRID_KINDS, kindOf, labelOf, optionsFor, useGridPanes, useGridPrefs, type GridKindId } from '../engine/models/grid';
 import { fmtValue, isCategorical, optionsOf, paramOf, recipeOf, SWEEP_PARAMS, useSweep, useSweepPrefs, type SweepValue } from '../engine/models/sweep';
 import { baseName } from '../engine/models/format';
-import { clipFxOf, inOutOf, needsPerson, sourceNameAt } from '../engine/payload';
+import { clipKeyOf, inOutOf, needsPerson, sourceNameAt } from '../engine/payload';
 import { useRun } from '../engine/run';
 import { currentTarget, useStudio } from '../engine/studio';
 import { Button, ErrorState, IconButton, NumberInput, Select, Skeleton, useMediaQuery } from '../ui';
@@ -62,8 +62,9 @@ export function Stage() {
   const processing = useRun((s) => s.progress.processing);
   const { playing, scrubbing, mesh } = useDeck();
   const sweep = useGridPrefs((g) => g.kind === 'sweep');
+  const declined = useStudio((s) => s.preview.diagnostic === 'not_authorized');
   const narrow = useMediaQuery(NARROW);
-  usePreviewRequests(booted && !!target && !processing && !playing && !scrubbing && !(mode === 'grid' && sweep));
+  usePreviewRequests(booted && !!target && !processing && !playing && !scrubbing && !declined && !(mode === 'grid' && sweep));
   const overlay = useStudio((s) => s.diagView);
   const { setDiagView, setPreviewMode } = studio();
   return (
@@ -169,6 +170,7 @@ function Picture() {
   const processing = useRun((s) => s.progress.processing);
   const faces = useFaces();
   const { a, b } = inOutOf(target);
+  const range = useMemo<[number, number]>(() => [a, b], [a, b]);
   const w = target?.width || preview.size?.w || 1280;
   const h = target?.height || preview.size?.h || 720;
   const swap = preview.swapped ? preview.image : null;
@@ -179,7 +181,7 @@ function Picture() {
       <Suspense fallback={<div className="st-wait"><Skeleton lines={3} label="Loading the picture" /></div>}>
         <StudioViewportHost original={target ? frameUrl(index, frame, Math.min(w, 1920)) : null} swap={swap} reference={reference?.url ?? null} diagnostic={preview.diagnostics?.mask_overlay ?? null}
           mode={mode} tool={tool} faces={still && (tool === 'pick' || tool === 'pin') ? faces : []} frameWidth={w} frameHeight={h}
-          busy={preview.loading} error={preview.error} playing={playing} targetIndex={index} range={[a, b]} live={processing && watch}
+          busy={preview.loading} error={preview.error} playing={playing} targetIndex={index} range={range} live={processing && watch}
           onPickFace={pickFace} onPlayEnd={stopPlaying}>
           {still && target && tool === 'mask' && <MaskLayer w={w} h={h} />}
           {still && overlay === 'mask' && diagnostics?.mask_overlay && <OnPicture w={w} h={h}><img src={diagnostics.mask_overlay} alt="Mask layers the engine used" className="st-fill" /></OnPicture>}
@@ -193,8 +195,10 @@ function Picture() {
   );
 }
 
+const EMPTY_ROTO: RotoZone[] = [];
+
 function RotoLayer() {
-  const zones = useStudio((s) => clipFxOf(s).roto);
+  const zones = useStudio((s) => s.clipFx?.[clipKeyOf(s)]?.roto ?? EMPTY_ROTO);
   const { zone, drawing, newZone } = useDeck();
   return (
     <RotoCanvas zones={zones} selectedId={zone} drawing={drawing} newZone={{ ...newZone, frames: null }}
