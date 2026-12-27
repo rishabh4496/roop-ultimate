@@ -46,6 +46,8 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await expect(async () => {
     await expect(timeline).toBeVisible();
     expect(lastPost('/api/preview')).toBeGreaterThan(lastPost('/api/target/use_face'));
+    await timeline.focus(); // does nothing until the answered question has closed: the page behind it is inert
+    await expect(timeline).toBeFocused({ timeout: 1000 });
   }).toPass({ timeout: 20_000 });
   expect(asked).toBeGreaterThan(0);
   expect(v3.posted('/api/preview/authorize')).toBe(true);
@@ -54,7 +56,6 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
 
   // Scrub timeline via guaranteed role="slider" named "Timeline"
   const beforeFrame = Number(await timeline.getAttribute('aria-valuenow'));
-  await timeline.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => Number(await timeline.getAttribute('aria-valuenow'))).toBeGreaterThan(beforeFrame);
