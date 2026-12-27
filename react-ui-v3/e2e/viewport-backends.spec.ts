@@ -7,8 +7,10 @@ const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360
   + '<rect width="320" height="180" fill="#f00"/><rect x="320" width="320" height="180" fill="#0f0"/>'
   + '<rect y="180" width="320" height="180" fill="#00f"/><rect x="320" y="180" width="320" height="180" fill="#ff0"/></svg>';
 
-// A software WebGPU adapter, so a machine without a graphics card (CI) runs this path too.
-test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
+// A software WebGPU adapter, so a machine without a graphics card (CI) runs this path too. With fewer flags the
+// Linux test browser loses the device, and even a page that only clears a WebGPU canvas to red stays black.
+test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader',
+  '--enable-unsafe-swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader'] } });
 
 async function openPicture(page: Page) {
   await page.route((url) => url.pathname === '/api/target/preview', (route) => route.fulfill({ contentType: 'image/svg+xml', body: PICTURE }));

@@ -151,7 +151,8 @@ function bitmapCanvas(bitmap: ImageBitmap): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
-  const context = canvas.getContext('2d');
+  // Held in main memory: a graphics driver reset empties a GPU canvas, and the fallback redraws from this copy.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('2D canvas is unavailable');
   context.drawImage(bitmap, 0, 0);
   return canvas;
