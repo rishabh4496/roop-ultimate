@@ -21,7 +21,7 @@ test('every precision tool is drawn, listed and carried by the preview request',
     await page.mouse.move(mc.x + mc.width * 0.55, mc.y + mc.height * 0.5, { steps: 6 });
     await page.mouse.up();
     await page.getByTestId('mask-apply').click();
-    await expect(page.getByTestId('tool-mask')).toContainText('in the render');
+    await expect(page.getByTestId('tool-mask')).toContainText(/mask v\d+ in the render/);
   });
 
   await test.step('roto pen draws and closes a zone', async () => {
