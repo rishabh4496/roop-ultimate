@@ -299,7 +299,34 @@ def _slot_mb(key: str, side: int, batch: int = 1) -> float:
     return float(spec.slot_mb((batch, 3, int(side), int(side)), batch))
 
 
-def estimate_budget_mb(job: JobSpec, batch_cap: int, gpen_size: Optional[int]) -> Dict[str, float]:
+def _realityux_loads_parser(total_mb: Optional[float]) -> bool:
+    """Whether RealityUX loads BiSeNet alongside XSeg (mirrors Mask_RealityUX._small_card_parser_enabled)."""
+    override = str(os.environ.get('ROOP_SMALL_CARD_REALITYUX_PARSER', 'auto')).strip().lower()
+    if override in ('1', 'true', 'yes', 'on'):
+        return True
+    if override in ('0', 'false', 'no', 'off'):
+        return False
+    return total_mb is None or float(total_mb) >= 7.0 * 1024.0
+
+
+def _mask_budget_mb(mask_name: str, total_mb: Optional[float] = None) -> float:
+    """Estimated per-context VRAM for one mask plugin entry.
+
+    RealityUX is a composite plugin: it loads Mask_XSeg (256x256) and, on cards
+    with >= 7 GB VRAM, Mask_FaceParser / BiSeNet (512x512). Charging it as one
+    256 px mask undercounted it by ~730 MiB at 2 contexts on a 12 GB card.
+    """
+    low = str(mask_name or '').strip().lower()
+    if low in ('mask_realityux', 'realityux'):
+        mb = _slot_mb('mask:xseg', 256)
+        if _realityux_loads_parser(total_mb):
+            mb += _slot_mb('mask:bisenet', 512)
+        return mb
+    return _slot_mb('mask:' + str(mask_name), 256)
+
+
+def estimate_budget_mb(job: JobSpec, batch_cap: int, gpen_size: Optional[int],
+                       total_mb: Optional[float] = None) -> Dict[str, float]:
     """Per-component VRAM estimate in MiB, before the learned correction.
 
     Only the NVDEC term depends on the video's resolution: every network runs
@@ -316,7 +343,7 @@ def estimate_budget_mb(job: JobSpec, batch_cap: int, gpen_size: Optional[int]) -
                         * max(1, int(job.swap_contexts)))
     parts['detector'] = _slot_mb('detector', job.detector_size) * max(1, int(job.detmask_contexts))
     masks = [m for m in job.mask_engines if m and m != 'None']
-    parts['masks'] = sum(_slot_mb('mask:' + m, 256) for m in masks) * max(1, int(job.detmask_contexts))
+    parts['masks'] = sum(_mask_budget_mb(m, total_mb) for m in masks) * max(1, int(job.detmask_contexts))
     if gpen_size:
         parts['enhancer'] = _slot_mb('enhancer:gpen', gpen_size) * max(1, int(job.enhancer_contexts))
     elif str(job.enhancer) in _ENHANCER_INPUT:
@@ -393,7 +420,7 @@ def plan_job(job: JobSpec, free_mb: float, total_mb: float,
     current = job
 
     def total(b, g, j=None):
-        parts = estimate_budget_mb(current if j is None else j, b, g)
+        parts = estimate_budget_mb(current if j is None else j, b, g, total_mb=total_mb)
         return sum(parts.values()) * ratio, parts
 
     budget, parts = total(batch, gpen)
@@ -854,14 +881,18 @@ def job_from_render(files, masking_engine, swap_model, facesets, total_vram_gb: 
         det = int(str(getattr(g, 'face_detector_size', '640')).split('x')[0])
     except ValueError:
         det = 640
+    enhancer_name = str(getattr(g, 'selected_enhancer', 'None') or 'None')
+    # VQFR v2 runs mixed TensorRT + CUDA EP fallback subgraphs with four outputs;
+    # keep its planned context count at 1 on < 15.5 GB cards to match session_pool.
+    vqfr_single = enhancer_name.lower().startswith('vqfr') and total_vram_gb < 15.5
     return JobSpec(
         width=width, height=height, faces=max(1, len(facesets or ()) or 1),
-        enhancer=str(getattr(g, 'selected_enhancer', 'None') or 'None'),
+        enhancer=enhancer_name,
         swap_model=str(swap_model or 'realswap'),
         mask_engines=tuple(str(e) for e in engines if e),
         threads=threads, batch_cap=max(1, min(batch, threads)),
         swap_contexts=swap_ctx, detmask_contexts=detmask_ctx,
-        enhancer_contexts=1 if small else 2,
+        enhancer_contexts=1 if (small or vqfr_single) else 2,
         nvdec=os.environ.get('ROOP_NVDEC', '1') != '0',
         detector_size=det,
         lipsync=(str(getattr(g, 'lipsync_model', 'wav2lip') or 'wav2lip').lower()

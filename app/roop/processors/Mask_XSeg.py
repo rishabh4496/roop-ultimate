@@ -131,13 +131,13 @@ class Mask_XSeg():
             # run the mask concurrently, each on its own TensorRT context.
             if session_pool.detmask_pooling_enabled():
                 n = session_pool.detmask_pool_size(
-                    model_key='mask:xseg', input_shape=(1, 3, 512, 512))
+                    model_key='mask:xseg', input_shape=(1, 256, 256, 3))
                 # One AsyncInferQueue session is already thread-safe and sized to the device; extra copies would
                 # only split its requests.
                 extras = [self.model_xseg if _native_xseg else _graphed(_build(i)) for i in range(n - 1)]
                 self.pool = session_pool.SessionPool(
                     lambda i, _e=([self.model_xseg] + extras): _e[i], n,
-                    model_key='mask:xseg', input_shape=(1, 3, 512, 512))
+                    model_key='mask:xseg', input_shape=(1, 256, 256, 3))
 
             try:
                 from roop.model_lifecycle import register_model_lifecycle, format_shape_from_session

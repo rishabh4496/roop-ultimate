@@ -108,6 +108,69 @@ class Planner(unittest.TestCase):
                          job(enhancer='GPEN 2048').signature())
         self.assertNotEqual(job().signature(), job(width=3840, height=2160).signature())
 
+    def test_realityux_budgets_both_xseg_and_bisenet_on_large_cards(self):
+        from roop import session_pool as sp
+        xseg_only = vg.plan_job(job(mask_engines=('mask_xseg',), detmask_contexts=2),
+                                free_mb=1e6, total_mb=12282.0)
+        rux_key = vg.plan_job(job(mask_engines=('mask_realityux',), detmask_contexts=2),
+                              free_mb=1e6, total_mb=12282.0)
+        rux_name = vg.plan_job(job(mask_engines=('RealityUX',), detmask_contexts=2),
+                               free_mb=1e6, total_mb=12282.0)
+        expected_bisenet = sp._resource_spec('mask:bisenet').slot_mb((1, 3, 512, 512)) * 2 * vg._PRIOR_SCALE
+        self.assertAlmostEqual(rux_key.components['masks'] - xseg_only.components['masks'],
+                               expected_bisenet, delta=0.5)
+        self.assertAlmostEqual(rux_name.components['masks'], rux_key.components['masks'], delta=0.1)
+
+    def test_realityux_budgets_xseg_only_on_sub_7gb_card(self):
+        xseg_only = vg.plan_job(job(mask_engines=('mask_xseg',), detmask_contexts=1),
+                                free_mb=1e6, total_mb=6144.0)
+        rux = vg.plan_job(job(mask_engines=('mask_realityux',), detmask_contexts=1),
+                          free_mb=1e6, total_mb=6144.0)
+        self.assertAlmostEqual(rux.components['masks'], xseg_only.components['masks'], delta=0.1)
+
+    def test_vqfr_job_from_render_uses_single_enhancer_context_on_12gb(self):
+        saved = getattr(roop.globals, 'selected_enhancer', None)
+        roop.globals.selected_enhancer = 'VQFR v2'
+        try:
+            j12 = vg.job_from_render([], 'mask_realityux', 'hyperswap', [], 12.0)
+            j24 = vg.job_from_render([], 'mask_realityux', 'hyperswap', [], 24.0)
+            self.assertEqual(j12.enhancer_contexts, 1)
+            self.assertEqual(j24.enhancer_contexts, 2)
+        finally:
+            roop.globals.selected_enhancer = saved
+
+    def test_slot_mb_handles_nhwc_shapes(self):
+        from roop import session_pool as sp
+        spec = sp._resource_spec('mask:occluder')
+        self.assertAlmostEqual(spec.slot_mb((1, 512, 512, 3)),
+                               spec.slot_mb((1, 3, 512, 512)), delta=1e-6)
+        self.assertAlmostEqual(spec.slot_mb((1, 256, 256, 3)),
+                               spec.slot_mb((1, 3, 256, 256)), delta=1e-6)
+
+    def test_vqfr_auto_pool_is_capped_to_one_context_on_12gb(self):
+        from roop import session_pool as sp
+        with mock.patch('roop.session_pool._live_vram_mb', return_value=(11000.0, 12282.0)), \
+                mock.patch.dict(os.environ, {'ROOP_VRAM_GB': '12.0'}):
+            mgr12 = sp.TensorRTResourceManager()
+            self.assertEqual(mgr12.select_pool_size(2, 'enhancer:vqfr', (1, 3, 512, 512), 1, explicit=False), 1)
+        with mock.patch('roop.session_pool._live_vram_mb', return_value=(22000.0, 24576.0)), \
+                mock.patch.dict(os.environ, {'ROOP_VRAM_GB': '24.0'}):
+            mgr24 = sp.TensorRTResourceManager()
+            self.assertEqual(mgr24.select_pool_size(2, 'enhancer:vqfr', (1, 3, 512, 512), 1, explicit=False), 2)
+
+    def test_vqfr_spec_charges_more_than_generic_enhancer_heavy(self):
+        from roop import session_pool as sp
+        vqfr_mb = sp._resource_spec('enhancer:vqfr').slot_mb((1, 3, 512, 512))
+        cf_mb = sp._resource_spec('enhancer:codeformer').slot_mb((1, 3, 512, 512))
+        self.assertGreater(vqfr_mb, cf_mb)
+
+    def test_mask_xseg_passes_256_nhwc_shape_to_pool_sizing(self):
+        path = os.path.join(os.path.dirname(__file__), '..', 'roop', 'processors', 'Mask_XSeg.py')
+        with open(path, 'r', encoding='utf-8') as fh:
+            src = fh.read()
+        self.assertNotIn('input_shape=(1, 3, 512, 512)', src)
+        self.assertIn('input_shape=(1, 256, 256, 3)', src)
+
 
 class Calibration(unittest.TestCase):
 
