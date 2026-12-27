@@ -1873,20 +1873,6 @@ class ApiProgress:
         if desc:
             _progress["desc"] = desc
 
-        # Dynamic VRAM Safety Guard & Memory Flush
-        try:
-            import torch
-            if torch.cuda.is_available():
-                free_bytes, _ = torch.cuda.mem_get_info(0)
-                free_gb = free_bytes / (1024 ** 3)
-                if free_gb < 0.8:
-                    import gc
-                    gc.collect()
-                    torch.cuda.empty_cache()
-        except Exception as _degrade_error:
-            _swallowed("api.py:640", _degrade_error, "fallback continued")
-            pass
-
     def tqdm(self, iterable=None, *a, **k):
         return iterable if iterable is not None else []
 

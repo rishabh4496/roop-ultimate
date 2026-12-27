@@ -292,6 +292,38 @@ class FacesTest(unittest.TestCase):
 class WiringTest(unittest.TestCase):
     """The hook must be where every path passes: update_progress, even with no bar."""
 
+    def test_progress_postfix_is_throttled_but_frame_count_is_not(self):
+        import importlib
+        from unittest.mock import Mock
+
+        module = importlib.import_module('roop.ProcessMgr')
+        from roop.ProcessMgr import ProcessMgr
+
+        class Process:
+            @staticmethod
+            def memory_info():
+                return types.SimpleNamespace(rss=1024 ** 3)
+
+        progress = types.SimpleNamespace(set_postfix=Mock(), update=Mock())
+        holder = types.SimpleNamespace(
+            _pipeline_monitor=None,
+            _last_mem_probe_t=0.0,
+            _psutil_proc=None,
+            progress_gradio=None,
+            num_threads=4,
+            total_frames=5,
+        )
+        times = iter((1.0, 1.1, 1.4, 1.5, 2.0))
+
+        with (mock.patch.object(module.time, 'perf_counter', side_effect=lambda: next(times)),
+              mock.patch.object(module.psutil, 'Process', return_value=Process()),
+              mock.patch('torch.cuda.is_available', return_value=False)):
+            for _ in range(5):
+                ProcessMgr.update_progress(holder, progress)
+
+        self.assertEqual(progress.update.call_count, 5)
+        self.assertEqual(progress.set_postfix.call_count, 3)
+
     def test_update_progress_ticks_the_monitor_before_anything_else(self):
         try:
             from roop.ProcessMgr import ProcessMgr
