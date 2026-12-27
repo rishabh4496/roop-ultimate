@@ -39,11 +39,11 @@ module.exports = {
       text: "Open Desktop App",
       href: "start_desktop.js",
     }] : []
-    let desktop_running_items = running.start_desktop ? [{
+    let desktop_terminal_items = running.start_desktop ? [{
       icon: "fa-solid fa-terminal",
       text: "Terminal - Desktop App",
       href: "start_desktop.js",
-    }] : desktop_items
+    }] : []
     if (running.install) {
       return [{
         default: true,
@@ -76,12 +76,15 @@ module.exports = {
             text: "Open React UI 3.0",
             href: open_ui("/v3/"),
           }] : []
+          // Join the running engine: a second one would share the same GPU and settings file.
+          let desktop_attach_items = running.start_desktop ? desktop_terminal_items
+            : desktop_items.map((item) => ({ ...item, params: { port: new URL(local.url).port } }))
           return [{
             default: true,
             icon: "fa-solid fa-rocket",
             text: open_text,
             href: open_ui(default_path),
-          }, ...v1_items, ...v3_items, ...desktop_running_items, {
+          }, ...v1_items, ...v3_items, ...desktop_attach_items, {
             icon: "fa-solid fa-circle-stop",
             text: "<div><strong>Stop Swap</strong><div>Abort the current job and finalize a playable video</div></div>",
             href: "stop.js",
@@ -107,7 +110,7 @@ module.exports = {
             icon: 'fa-solid fa-terminal',
             text: "Terminal - React UI",
             href: start_react_script,
-          }, ...desktop_running_items]
+          }, ...desktop_terminal_items]
         }
       } else if (running.start_desktop) {
         return [{
@@ -124,7 +127,7 @@ module.exports = {
             icon: "fa-solid fa-rocket",
             text: "Open Legacy UI",
             href: local.url,
-          }, ...desktop_running_items, {
+          }, ...desktop_terminal_items, {
             icon: 'fa-solid fa-terminal',
             text: "Terminal",
             href: "start_legacy.js",
@@ -135,7 +138,7 @@ module.exports = {
             icon: 'fa-solid fa-terminal',
             text: "Terminal",
             href: "start_legacy.js",
-          }, ...desktop_running_items]
+          }, ...desktop_terminal_items]
         }
       } else if (running.update) {
         return [{

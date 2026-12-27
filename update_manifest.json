@@ -60,7 +60,7 @@
     "app/update_manager.py": "79afcc5d72e7b7bb0de13e08a38e2fd6d24041d6267d7f197d8ced491657aafd",
     "app/verify_ort.py": "b5f9a772f9bca957c6651cf0ae94c35eceee4aad8ea94aae826931849fdfd4bf",
     "install.js": "bf36929d970e92956de82b479ea596ea218eb3861828818ada1fb894730f1370",
-    "pinokio.js": "904e508823dcc2e9b896c4fec553e1c842dcf92f7079e059ddc14e6db38d42b7",
+    "pinokio.js": "bf83a14e36ef4acef5f5afe38ce5f1fa9fc9bef98d91be480f1618d66db2272e",
     "react-ui-v2/package-lock.json": "7b8adf51cc266a9871144ac72ee04ee0f219629e6786a473ce1dd3bc85db7bda",
     "react-ui-v2/package.json": "c8226d149fac0f79701a3508dbe37732e2f4226a6df388497693582b11549c63",
     "react-ui-v3/package-lock.json": "0379dc9119bf83cde413157cdc0629be75a665b056bad936af742a3f2202792f",
@@ -69,7 +69,7 @@
     "react-ui/package.json": "67143ee4696a870b4104e8e3211e5ac89de39f00282f4704885274bdb219ca90",
     "react-ui/scripts/verify-build.mjs": "d7c7b89886ade426690c1c522f8090b2d1d607743cf010291e2b1fb834668cf7",
     "scripts/fix_tensorrt.js": "1230366f4e4dbf740672d94f65aee4b2c473174f0e55122c6ee1c678d3fbec07",
-    "start_desktop.js": "92c7535319b2820800ccfa10c2a68d58d791770d07eecfefa9e4b2c55b7e90fb",
+    "start_desktop.js": "beb0f68c435602e68a1c205e32ced14c0650b4d4bb91b02ef9e5f2a030a15a9d",
     "start_react.js": "f21774718b12ae4f0221de2419c3e9ce4294aed0fa3e92b69648f36ff9773bea",
     "torch.js": "fc11d982a64ed659e0fe8f40e46bb11d163afb5262ed8a6784dc9d2e4c534006",
     "update.js": "f21d941edfb00dca0388c6c5351abbb10f949e97e44313228e5142582c1191bb"
