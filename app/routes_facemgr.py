@@ -9,7 +9,6 @@ from roop.degrade import swallowed as _swallowed
 
 from fastapi import APIRouter, Body, HTTPException
 import contextlib
-import io
 import traceback
 import os
 import tempfile
@@ -22,7 +21,7 @@ from roop import utilities as util
 from roop.face_util import extract_face_images
 import safe_paths as _safe_paths
 from fastapi import File, Form, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response
 from roop.capturer import get_video_frame, get_video_frame_total
 import api_state as state
 from api_media import _rgb_to_dataurl, _save_upload
@@ -358,7 +357,7 @@ def facemgr_frame(frame: int = 1):
     if img is None:
         return JSONResponse(status_code=404, content={"message": "no frame"})
     ok, buf = cv2.imencode(".jpg", img)
-    return StreamingResponse(io.BytesIO(buf.tobytes()), media_type="image/jpeg")
+    return Response(buf.tobytes(), media_type="image/jpeg")
 
 @router.post("/api/facemgr/cut")
 def facemgr_cut(payload: dict = Body(...)):

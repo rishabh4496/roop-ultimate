@@ -31,6 +31,7 @@ export interface StudioViewportProps {
   playing: boolean;
   targetIndex: number;
   range: [number, number];
+  fps: number;
   /** Show the running render's newest frame (LIVE stream) instead of the preview. */
   live: boolean;
   onPickFace: (index: number) => void;
