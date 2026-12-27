@@ -163,7 +163,6 @@ function Picture() {
   const preview = useStudio((s) => s.preview);
   const reference = useStudio((s) => s.reference);
   const overlay = useStudio((s) => s.diagView);
-  const sources = useStudio((s) => s.sources.length);
   const { playing, watch } = useDeck();
   const processing = useRun((s) => s.progress.processing);
   const faces = useFaces();
@@ -187,7 +186,7 @@ function Picture() {
         </StudioViewportHost>
       </Suspense>
       {overlay === 'hud' && diagnostics && <Readout meta={diagnostics} />}
-      {(!target || !sources) && !processing && <Guide />}
+      {!target && !processing && <Guide />}
       {mode === 'reference' && target && !reference && <Hint title="No reference yet" action={<Button onClick={() => setDeck({ tab: 'clip' })}>Choose a reference</Button>}>Pick an earlier render to look at beside this clip.</Hint>}
     </>
   );

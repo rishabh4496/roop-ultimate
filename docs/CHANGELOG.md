@@ -9,7 +9,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 - **Play in 3.0 runs at the clip's speed.** It showed 4 to 8 pictures a second. The engine sent each batch of frames in thousands of small pieces (one per newline byte of the JPEGs: 1,051 ms instead of 2 ms for
   the same data), which also slowed the timeline thumbnails and one Face Manager picture. The page asked for one frame at a time and never had its live connection open in time. It now loads frames ahead and shows
-  them by the clip's clock: 30 of 30 at 720p and 4K, 60 of 60 at 1080p60. Play starts at the playhead, and its picture is at most 1920 wide.
+  them by the clip's clock: 30 of 30 at 720p and 4K, 60 of 60 at 1080p60. Play starts at the playhead, and its picture is at most 1920 wide. The first-steps guide goes away as soon as a clip is loaded, so a clip can be watched before a face photo is added.
 - **The 3.0 preview is no longer black.** On a PC whose browser offers WebGPU (Pinokio's window, the desktop app, Edge, Chrome) the Studio picture was always black: the browser refused the drawing
   program and the picture copy, and WebGPU reports that as an event nobody listened to. The WebGL2 fallback failed as well, so every headless test had only seen the plain 2D path. Both now draw,
   and a WebGPU error moves on to WebGL2 instead of leaving a black view. Save frame, Copy frame and the loupe redraw before they read the picture.

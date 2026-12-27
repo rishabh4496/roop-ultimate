@@ -56,3 +56,14 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     expect(await backendOf(canvas)).toBe(backend);
   });
 }
+
+test('a clip can be watched before a face photo is added', async ({ page }) => {
+  await page.route((url) => url.pathname === '/api/target/preview', (route) => route.fulfill({ contentType: 'image/svg+xml', body: PICTURE }));
+  await page.route((url) => url.pathname === '/api/state', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), source_faces: [], source_faces_info: [] } });
+  });
+  await page.goto('#/studio');
+  await expect.poll(() => colours(page.getByTestId('StudioViewportHost').locator('canvas.viewport__canvas'))).toEqual(['f00', '0f0', '00f', 'ff0', 'f00']);
+  await expect(page.getByText('One clear, front-facing photo')).toHaveCount(0);
+});
