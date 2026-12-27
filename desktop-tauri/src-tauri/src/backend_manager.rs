@@ -135,7 +135,11 @@ impl BackendManager {
         let port = pick_loopback_port(Some(preferred_port))?;
         let token = generate_desktop_token()?;
         let (repo_root, app_dir, python) = locate_backend_runtime()?;
-        let env_vars = build_backend_env(port, &token);
+        let mut env_vars = environment_file_vars(
+            &std::fs::read_to_string(repo_root.join("ENVIRONMENT")).unwrap_or_default(),
+            |key| std::env::var_os(key).is_some(),
+        );
+        env_vars.extend(build_backend_env(port, &token));
 
         let mut owned = spawn_backend_process(&python, &app_dir, &repo_root, &env_vars)?;
         let pid = owned.pid;
@@ -269,6 +273,17 @@ fn build_backend_env(port: u16, token: &str) -> Vec<(String, String)> {
         ("PYTHONUNBUFFERED".to_string(), "1".to_string()),
         ("ROOP_DESKTOP_TOKEN".to_string(), token.to_string()),
     ]
+}
+
+/// The app's own `ROOP_*` lines from Pinokio's ENVIRONMENT file, such as the owner's model approval.
+/// Pinokio loads that file itself; an app opened from Explorer does not. Variables already set win.
+fn environment_file_vars(text: &str, is_set: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| line.trim().split_once('='))
+        .map(|(key, value)| (key.trim(), value.trim()))
+        .filter(|(key, value)| key.starts_with("ROOP_") && !value.is_empty() && !is_set(key))
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
 }
 
 fn locate_backend_runtime() -> Result<(PathBuf, PathBuf, PathBuf), String> {
@@ -731,6 +746,13 @@ mod tests {
         assert_eq!(t2.len(), 64);
         assert!(t1.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         assert_ne!(t1, t2);
+    }
+
+    #[test]
+    fn environment_file_passes_only_unset_roop_lines() {
+        let text = "# ROOP_COMMENT=1\r\nPINOKIO_PORT=1\r\n ROOP_RIGHTS = G:/a=b.json \r\nROOP_EMPTY=\r\nROOP_SET=file\r\n";
+        let vars = environment_file_vars(text, |key| key == "ROOP_SET");
+        assert_eq!(vars, vec![("ROOP_RIGHTS".to_string(), "G:/a=b.json".to_string())]);
     }
 
     #[test]
