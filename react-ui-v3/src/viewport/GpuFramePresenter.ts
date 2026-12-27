@@ -260,7 +260,6 @@ export class GpuFramePresenter {
         const adapter = await navigator.gpu?.requestAdapter();
         if (!context || !adapter) throw new Error('WebGPU unavailable');
         const device = await adapter.requestDevice();
-        if (this.disposed) { device.destroy(); return; }
         // WebGPU reports a refused shader, texture or draw here instead of throwing; unheard, the view stays black.
         device.addEventListener('uncapturederror', (event) => {
           console.warn('WebGPU preview failed, using WebGL2:', event.error.message);
@@ -268,14 +267,17 @@ export class GpuFramePresenter {
         });
         const format = navigator.gpu.getPreferredCanvasFormat();
         context.configure({ device, format, alphaMode: 'opaque' });
-        this.device = device;
-        this.gpuContext = context;
-        this.gpuPipeline = await device.createRenderPipelineAsync({
+        const pipeline = await device.createRenderPipelineAsync({
           layout: 'auto',
           vertex: { module: device.createShaderModule({ code: vertexWGSL }), entryPoint: 'vs' },
           fragment: { module: device.createShaderModule({ code: vertexWGSL }), entryPoint: 'fs', targets: [{ format }] },
           primitive: { topology: 'triangle-list' },
         });
+        // Owned only once it is complete, so a loss or a dispose during start-up cannot start a second fallback.
+        if (this.disposed) { device.destroy(); return; }
+        this.device = device;
+        this.gpuContext = context;
+        this.gpuPipeline = pipeline;
         this.gpuUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         this.backend = 'webgpu';
         void device.lost.then(() => { if (this.device === device) void this.advanceBackend(1); });
@@ -507,15 +509,15 @@ export class GpuFramePresenter {
     }
   }
 
-  /** Compare without a second picture shows the first one whole, as the 2D path does. */
+  /** Compare with only one of its pictures shows that one whole. */
   private modeWord(): number {
-    return this.options.mode === 'quad' ? 2 : this.options.mode === 'compare' && this.sources[1] ? 1 : 0;
+    return this.options.mode === 'quad' ? 2 : this.options.mode === 'compare' && this.sources[0] && this.sources[1] ? 1 : 0;
   }
 
   private slotMask(): number {
-    const slots = this.options.mode === 'quad' ? 4 : this.options.mode === 'compare' || this.options.singleSlot === 1 ? 2 : 1;
+    if (this.options.mode !== 'quad') return 3; // makeSources() fills a missing picture with the other one.
     let mask = 0;
-    for (let i = 0; i < slots; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       if (this.sources[i]) mask |= 1 << i;
     }
     return mask;
