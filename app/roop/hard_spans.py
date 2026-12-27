@@ -23,10 +23,14 @@ MASK_WINDOW = 31
 MAX_TURN = 8.0               # degrees since the frame before
 MAX_JUMP = 0.08              # of the face width, after the head's own movement
 LOWER_FACE_LIMIT = 0.10      # eye distances between the lower face and where the head puts it; 0.08 marks clean frames
+ADAPTIVE_LOWER_FACE_LIMIT = 0.25  # adaptive_fast: 0.10-0.15 fired at the background occlusion rate on real footage
 LOOK_CELLS = (14, 7)         # the lower face as so many grey cells
 LOOK_LIMIT = 20.0            # grey levels; 14 real clips: calm faces 1 to 14, a hand over the mouth 39 to 175
+ADAPTIVE_LOOK_LIMIT = 39.0   # adaptive_fast: lower edge of measured hand-over-mouth changes
 _LOOK_STEPS = np.array([4, 6, 9, 13, 19, 28, 42, 63, 94, 141, 211])     # frames before and after that are compared
 JOIN, PAD = 20, 15
+ADAPTIVE_JOIN, ADAPTIVE_PAD = 10, 8
+ADAPTIVE_MIN_RUN = 2         # adaptive_fast: ignore isolated 1-frame spikes
 LONG, JOINT = 150, 4         # frames after which tracking starts again on a clear frame, and how far inside a clear run
 SHARP_SIZE = 96
 _LOWER_FACE = slice(16, 21)  # nose tip, wings, mouth corners: lips and chin move when someone talks
@@ -138,11 +142,25 @@ def lower_face_miss(points: np.ndarray, head: va.FaceHead) -> np.ndarray:
     return np.concatenate(miss)
 
 
+def _drop_short(mask: np.ndarray, at: np.ndarray, min_run: int) -> np.ndarray:
+    """Keep only runs of at least `min_run` consecutive frames."""
+    if min_run <= 1 or not mask.any():
+        return mask
+    idx = np.flatnonzero(mask)
+    keep = np.zeros_like(mask)
+    for run in np.split(idx, np.flatnonzero(np.diff(at[idx]) > 1) + 1):
+        if len(run) >= min_run:
+            keep[run] = True
+    return keep
+
+
 def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Mapping[int, float]] = None,
-          mask_area: Optional[Mapping[int, float]] = None, full: bool = False, stride: int = 1) -> Signs:
+          mask_area: Optional[Mapping[int, float]] = None, full: bool = False, stride: int = 1,
+          adaptive: bool = False) -> Signs:
     """One person's face records in one shot, {frame: face}. `overlap` is the share of the face inside somebody
     else's, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full`: every frame is hard.
-    `stride`: the face was looked for on every so many frames only, so shorter gaps say nothing about it."""
+    `stride`: the face was looked for on every so many frames only, so shorter gaps say nothing about it.
+    `adaptive`: adaptive_fast rules — cover and loss signs only, higher thresholds, no single-frame spikes."""
     n = last - first + 1
     hard, clear, filled = np.zeros((3, n), bool)
     frames = [f for f in sorted(faces) if first <= f <= last and _field(faces[f], "kps") is not None]
@@ -158,8 +176,9 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
 
     sharp = np.array([np.nan if v is None else float(v) for v in (_field(x, "_sharp") for x in rows)])
     known = ~invented & np.isfinite(sharp)
-    if known.any():
-        sign |= known & (sharp < MIN_SHARPNESS * np.median(sharp[known]))
+    blur_hit = known & (sharp < MIN_SHARPNESS * np.median(sharp[known])) if known.any() else np.zeros(len(rows), bool)
+    if not adaptive:
+        sign |= blur_hit
     if overlap:
         share = np.array([overlap.get(f, 0.0) for f in frames])
         sign |= share > MAX_OVERLAP + np.percentile(share, 10)      # cheeks that touch all the time are no cover
@@ -171,19 +190,23 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
 
     kps = np.array([np.asarray(_field(x, "kps"), np.float64) for x in rows])
     boxes = np.array([np.asarray(_field(x, "bbox"), np.float64) for x in rows])
+    turn_jump_hit = np.zeros(len(rows), bool)
     now = np.flatnonzero(np.diff(at) == 1) + 1
     if len(now):
         turn, jump = _change(kps, np.column_stack([now - 1, now]), boxes[:, 2] - boxes[:, 0])
-        sign[now] |= (turn > MAX_TURN) | (jump > MAX_JUMP)
+        turn_jump_hit[now] = (turn > MAX_TURN) | (jump > MAX_JUMP)
+        if not adaptive:
+            sign |= turn_jump_hit
 
     looks = [None if invented[i] else _field(x, "_look") for i, x in enumerate(rows)]
     seen = np.array([i for i, v in enumerate(looks) if v is not None], int)
+    look_limit = ADAPTIVE_LOOK_LIMIT if adaptive else LOOK_LIMIT
     if len(seen):
-        sign[seen] |= look_change(np.stack([looks[i] for i in seen])) > LOOK_LIMIT
+        sign[seen] |= look_change(np.stack([looks[i] for i in seen])) > look_limit
 
     dense = [_field(x, "landmark_2d_106") for x in rows]
     usable = np.array([d is not None and np.shape(d) == (106, 2) for d in dense])
-    good = np.flatnonzero(usable & ~sign & ~skipped)
+    good = np.flatnonzero(usable & ~sign & ~blur_hit & ~turn_jump_hit & ~skipped)
     if len(good):
         pick = good[np.linspace(0, len(good) - 1, min(_HEAD_FRAMES, len(good))).astype(int)]
         index = list(va.POINT_106)
@@ -191,9 +214,12 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
         if head is not None:
             some = np.flatnonzero(usable)
             miss = lower_face_miss(np.array([np.asarray(dense[i], np.float64)[index] for i in some]), head)
-            sign[some] |= miss > LOWER_FACE_LIMIT
+            sign[some] |= miss > (ADAPTIVE_LOWER_FACE_LIMIT if adaptive else LOWER_FACE_LIMIT)
+    if adaptive:
+        sign = _drop_short(sign, at, ADAPTIVE_MIN_RUN)
     hard[at] = True if full else sign
-    clear[at], filled[at] = ~sign & ~skipped, ~sign & skipped
+    clear[at] = ~sign & ~skipped & (~invented if adaptive else True)
+    filled[at] = ~sign & skipped
     return Signs(hard, clear, filled)
 
 
@@ -232,4 +258,5 @@ def split_long(stretch: Stretch, limit: int = LONG) -> List[Stretch]:
         cuts.append(start)
     firsts, lasts = [stretch.first, *cuts], [*cuts, stretch.last]
     return [Stretch(a, b, stretch.hard_first if i == 0 else a + 1, stretch.hard_last if i == len(cuts) else b - 1,
-                    tuple(f for f in stretch.clear if a <= f <= b)) for i, (a, b) in enumerate(zip(firsts, lasts))]
+                    tuple(f for f in stretch.clear if a <= f <= b),
+                    tuple(f for f in stretch.filled if a <= f <= b)) for i, (a, b) in enumerate(zip(firsts, lasts))]

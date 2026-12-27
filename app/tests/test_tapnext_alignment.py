@@ -731,7 +731,7 @@ class TrueTracker:
     def __init__(self, blind=(), shift=0.0):
         self.blind, self.shift, self.seen = set(blind), shift, []
 
-    def track(self, feed, stretch, boxes, seeds, quality):
+    def track(self, feed, stretch, boxes, seeds, quality, between_anchors=False):
         self.seen.append(stretch)
         if not seeds:
             return None
@@ -816,8 +816,8 @@ def test_change_fades_in_and_out_from_the_clear_frames():
     old = {f: faces[f][0].kps.copy() for f in range(N)}
 
     class Shifted(TrueTracker):
-        def track(self, *a):
-            t = super().track(*a)
+        def track(self, *a, **kw):
+            t = super().track(*a, **kw)
             t.points[:] += 6.0                     # the tracker sees the whole face 6 px further on every frame
             return t
     run_step(faces, Shifted())
@@ -842,8 +842,8 @@ def test_unsolved_frames_are_carried_then_left_alone():
 class Slipping(TrueTracker):
     """Half of the points slide over the skin while the head is turned, so no placement of the head fits them."""
 
-    def track(self, *a):
-        t = super().track(*a)
+    def track(self, *a, **kw):
+        t = super().track(*a, **kw)
         for i in range(len(t.points)):
             if t.first + i in HARD:
                 t.points[i, ::2] += (26.0, 0.0)
@@ -870,8 +870,8 @@ def test_points_that_do_not_fit_the_head_leave_a_profile_where_the_finder_saw_it
 class EyeOffTheHead(TrueTracker):
     """The left eye sits 5 px lower than the head has it, more and more over the turn, and hides for four frames."""
 
-    def track(self, *a):
-        t = super().track(*a)
+    def track(self, *a, **kw):
+        t = super().track(*a, **kw)
         for i in range(len(t.points)):
             f = t.first + i
             t.points[i, :3, 1] += 5.0 * np.clip((f - 40) / 10, 0, 1) * np.clip((80 - f) / 10, 0, 1)
@@ -894,8 +894,8 @@ class OnlyTheChin(TrueTracker):
         super().__init__()
         self.apart, self.lost = apart, lost
 
-    def track(self, *a):
-        t = super().track(*a)
+    def track(self, *a, **kw):
+        t = super().track(*a, **kw)
         for i in range(len(t.points)):
             if 44 <= t.first + i < 76:
                 t.visibility[i] = 0.1
@@ -975,7 +975,7 @@ def test_heads_side_by_side_are_not_covered_but_a_head_that_moves_in_front_is():
         assert ps.find(beside(job_faces(hard=()), lambda f: apart), SOURCES, (), N, "adaptive_fast") == [], apart
     jobs = ps.find(beside(job_faces(hard=()), lambda f: 0.3 if f in HARD else 4.0), SOURCES, (), N, "adaptive_fast")
     assert [(s.hard_first, s.hard_last) for s in jobs[0].stretches] == [(40, 79)]
-    assert len(jobs[0].stretches[0].clear) == 30
+    assert len(jobs[0].stretches[0].clear) == 2 * hs.ADAPTIVE_PAD
 
 
 def test_a_tracker_that_lands_on_the_partner_of_a_kiss_is_refused():
@@ -1113,7 +1113,7 @@ def test_the_step_reads_the_trimmed_clip_and_renews_what_depends_on_the_faces(mo
     pm, tracker = Manager(job_faces()), TrueTracker()
     pm.run(monkeypatch, tracker, start=40)
     assert pm.fed == [320, ("clip.mp4", 40, N)]                 # the feed counts from the trim, like the faces
-    assert [(s.hard_first, s.hard_last) for s in tracker.seen] == [(40, 80)]
+    assert [(s.hard_first, s.hard_last) for s in tracker.seen] == [(40, 79)]
     assert pm._temporal_faces[60][0]["_points_tracked"] and pm._points_mode == "adaptive_fast"
     fresh = build_stage2_plan(pm._temporal_faces, SOURCES)[0]
     assert serialize_plan(pm.stage2_frame_plan, 0) == serialize_plan(fresh, 0) and pm.sealed == [(40, N)]
@@ -1169,7 +1169,7 @@ def test_nothing_is_loaded_when_off_when_easy_or_without_the_model(monkeypatch, 
 
 def test_tracker_error_keeps_todays_points_and_prints_one_points_line(monkeypatch, capsys):
     class Broken(TrueTracker):
-        def track(self, *a):
+        def track(self, *a, **kw):
             raise RuntimeError("no luck")
     pm = Manager(job_faces())
     was = frozen(pm._temporal_faces, range(N))
@@ -1184,7 +1184,7 @@ def test_a_dead_gpu_is_not_swallowed(monkeypatch):
     from roop import gpu_recovery
 
     class Dead(TrueTracker):
-        def track(self, *a):
+        def track(self, *a, **kw):
             raise RuntimeError("gone")
     monkeypatch.setattr(gpu_recovery, "is_fatal_cuda_error", lambda e: True)
     pm = Manager(job_faces())
@@ -1388,6 +1388,152 @@ def test_speed_and_memory():
         print("TAPNext++ %d, both ways: %.1f ms per frame (%.0f FPS), peak %.0f MB" % (size, ms, 1000 / ms, peak))
         if size == 320:
             assert peak <= 1536
+
+
+def test_points_are_skipped_when_a_split_piece_has_no_dense_clear_frame():
+    """A piece whose clear frames lack 106-point landmarks must report 'no clear frame', not read error."""
+    faces = job_faces(320, [*range(20, 120), *range(160, 300)])
+    # Strip 106-point landmarks from the inner clear bridge (120..159) and trailing pad (300..319):
+    # piece 1 keeps clear frames 0..19, while piece 2 has no dense clear frame.
+    for f in [*range(120, 160), *range(300, 320)]:
+        faces[f][0]["landmark_2d_106"] = None
+    stretch = hs.Stretch(0, 319, 20, 299, tuple([*range(0, 20), *range(120, 160), *range(300, 320)]))
+    seen = {f: faces[f][0] for f in range(320)}
+    tracker = TrueTracker()
+    report = ps.run([ps.Job(seen, [stretch], {}, 1, {})], None, tracker)
+    assert len(tracker.seen) == 1
+    assert report.reasons["no clear frame"] == report.kept > 0
+
+
+def test_adaptive_signs_skip_turn_jump_mild_blur_and_single_frame_blips():
+    at = lambda **kw: list(np.flatnonzero(hs.signs(still(60, **kw), 0, 59, adaptive=True).hard))  # noqa: E731
+    # Turn, jump, and blur alone do not fire in adaptive_fast.
+    assert list(np.flatnonzero(hs.signs({f: face_at(yaw=0.0 if f < 30 else 25.0) for f in range(60)}, 0, 59, adaptive=True).hard)) == []
+    assert at(**{"30": dict(sharp=20.0), "31": dict(sharp=20.0)}) == []
+    jumped = still(60)
+    for f in (30, 31):
+        jumped[f]["kps"][0] += (30.0, 0.0)
+    assert list(np.flatnonzero(hs.signs(jumped, 0, 59, adaptive=True).hard)) == []
+    # Single-frame spikes are dropped, and a dropped interpolated frame is not marked clear.
+    one_inv = hs.signs(still(60, **{"30": dict(_interpolated=True)}), 0, 59, adaptive=True)
+    assert not one_inv.hard.any() and not one_inv.clear[30]
+    # Real runs (>= 2 frames) of loss / low_conf / overlap / mask drop fire in adaptive_fast.
+    assert at(**{"30": dict(_interpolated=True), "31": dict(_interpolated=True)}) == [30, 31]
+    assert at(**{"30": dict(score=0.5), "31": dict(score=0.5)}) == [30, 31]
+    assert list(np.flatnonzero(hs.signs(still(60), 0, 59, overlap={30: 0.2, 31: 0.2}, adaptive=True).hard)) == [30, 31]
+    area = {f: 1000.0 for f in range(60)}
+    assert list(np.flatnonzero(hs.signs(still(60), 0, 59, mask_area={**area, 30: 700.0, 31: 700.0}, adaptive=True).hard)) == [30, 31]
+    # Mild look change (25) and mild lower-face miss (~0.15) are ignored in adaptive_fast, kept in default (ultra).
+    e = eye_distance(own_head())
+    mild_lower = {f: face_at(lower=lower_offset(range(16, 24), (0.0, 0.16 * e)) if f in (30, 31) else None) for f in range(60)}
+    assert list(np.flatnonzero(hs.signs(mild_lower, 0, 59, adaptive=True).hard)) == []
+    assert set((30, 31)) <= set(np.flatnonzero(hs.signs(mild_lower, 0, 59, adaptive=False).hard))
+    strong_lower = {f: face_at(lower=lower_offset(range(16, 24), (0.0, 0.35 * e)) if f in (30, 31) else None) for f in range(60)}
+    assert set((30, 31)) <= set(np.flatnonzero(hs.signs(strong_lower, 0, 59, adaptive=True).hard))
+    # Default adaptive=False still flags mild blur, turn, jump (ultra unchanged).
+    assert list(np.flatnonzero(hs.signs(still(60, **{"30": dict(sharp=40.0)}), 0, 59).hard)) == [30]
+
+
+def test_adaptive_look_limit_filters_mild_changes_and_keeps_hand_covers():
+    # A mild 28-level look change is ignored by adaptive_fast; a 55-level hand cover (>= 2 frames) fires.
+    for delta, want_adaptive in ((28, False), (55, True)):
+        rng = np.random.default_rng(7)
+        base = rng.uniform(-40, 40, hs.LOOK_CELLS[0] * hs.LOOK_CELLS[1])
+        seq = np.tile(base, (80, 1))
+        seq[35:39] = base + delta
+        seq = seq.round().astype(np.int16)
+        faces = still(80)
+        for f, lk in enumerate(seq):
+            faces[f]["_look"] = lk
+        got_ad = hs.signs(faces, 0, 79, adaptive=True).hard[35:39].any()
+        got_full = hs.signs(faces, 0, 79, adaptive=False).hard[35:39].any()
+        assert bool(got_full) is True
+        assert bool(got_ad) is want_adaptive, delta
+
+
+def test_find_uses_tighter_join_and_pad_for_adaptive_fast_only():
+    faces = job_faces(120, [*range(40, 44), *range(58, 62)])   # 14-frame gap: joined in ultra, split in adaptive_fast
+    ad = ps.find(faces, SOURCES, (), 120, "adaptive_fast")[0].stretches
+    ul = ps.find(faces, SOURCES, (), 120, "ultra")[0].stretches
+    assert len(ad) == 2 and ad[0].first == 40 - hs.ADAPTIVE_PAD
+    assert len(ul) == 1 and ul[0].first == 40 - hs.PAD and ul[0].last == 62 + hs.PAD
+    fs = ps.find(faces, SOURCES, (), 120, "full_shot")[0].stretches
+    assert len(fs) == 1 and (fs[0].first, fs[0].last) == (0, 119)
+
+
+def test_between_anchors_skips_unused_frames_outside_anchors_and_matches_full_run():
+    requested = []
+
+    class RecordingFeed(ArrayFeed):
+        def frames(self, first, last):
+            requested.append((first, last))
+            return super().frames(first, last)
+
+    clear = [*range(0, 15), *range(45, 60)]
+    stretch = hs.Stretch(0, 59, 15, 44, tuple(clear))
+    boxes = {f: np.array([110.0, 70, 210, 170]) for f in range(60)}
+    seed = np.random.default_rng(0).uniform(-20, 20, (24, 2)) + (160, 120)
+    move = DRIFT * round(100 * 2.2) / 256
+    seeds = {f: seed + f * move for f in clear}
+    quality = {f: 1.0 for f in clear}
+    clip = numbered_clip(60)
+    with ArrayFeed(clip, device="cpu") as feed_full:
+        full = tracker_with(FakeNet()).track(feed_full, stretch, boxes, seeds, quality)
+    with RecordingFeed(clip, device="cpu") as feed_fast:
+        fast = tracker_with(FakeNet()).track(feed_fast, stretch, boxes, seeds, quality, between_anchors=True)
+    ahead, back = full.anchors
+    assert fast.anchors == full.anchors
+    assert requested == [(ahead, back)]
+    assert np.allclose(fast.points[ahead:back + 1], full.points[ahead:back + 1], atol=1e-6)
+    assert np.allclose(fast.visibility[ahead:back + 1], full.visibility[ahead:back + 1], atol=1e-6)
+
+
+def test_point_tracker_drops_finished_lane_from_batch_on_real_tapnext_cpu():
+    import torch
+    tapnext_torch = pytest.importorskip("tapnet.tapnext.tapnext_torch")
+    torch.manual_seed(0)
+    net = tapnext_torch.TAPNext(image_size=(32, 32), width=24, num_heads=2, lru_width=24, depth=1).eval()
+    with torch.no_grad():                                   # several TAPNext layers use torch.empty()
+        for p in net.parameters():
+            p.normal_(0.0, 0.02)
+
+    batches = []
+
+    class SpyNet:
+        def __call__(self, video, query_points=None, state=None):
+            batches.append(int(video.shape[0]))
+            return net(video, query_points=query_points, state=state)
+
+    # One-sided shot with anchors at frame 2 and frame 5: forward lane runs 2..9 (len 8), backward 5..0 (len 6).
+    boxes = {f: np.array([10.0, 10.0, 42.0, 42.0]) for f in range(10)}
+    seeds = {f: np.tile([[26.0, 26.0]], (24, 1)) for f in (2, 5)}
+    clip = [np.full((64, 64, 3), (f * 20 % 256, f * 13 % 256, 40), np.uint8) for f in range(10)]
+    stretch = hs.Stretch(0, 9, 0, 9, (2, 5))
+
+    def make_tracker(m):
+        t = pt.TapNextFaceTubeTracker(size=32, device="cpu", window=300)
+        t._net = m
+        return t
+
+    # Reference: run each lane alone (batch 1).
+    with ArrayFeed(clip, device="cpu") as feed:
+        ref_t = make_tracker(net)
+        centres, sides = pt._path(boxes, stretch, pt.MARGIN * 32 / pt.FULL)
+        ref_pts, ref_vis = np.zeros((2, 10, 24, 2)), np.zeros((2, 10, 24))
+        lanes = [(list(range(2, 10)), seeds[2]), (list(range(5, -1, -1)), seeds[5])]
+        for idx in (0, 1):
+            ref_t._run(feed, [lanes[idx]], 0, centres, sides, ref_pts, ref_vis, [idx])
+
+    # Batched with SpyNet: must drop finished lane (batch 2 -> batch 1) and match single-lane output.
+    with ArrayFeed(clip, device="cpu") as feed:
+        got_pts, got_vis = np.zeros((2, 10, 24, 2)), np.zeros((2, 10, 24))
+        make_tracker(SpyNet())._run(feed, lanes, 0, centres, sides, got_pts, got_vis, [0, 1])
+
+    assert batches == [2, 2, 2, 2, 2, 2, 1, 1]
+    pts_diff = float(np.abs(got_pts - ref_pts).max())
+    vis_diff = float(np.abs(got_vis - ref_vis).max())
+    assert np.allclose(got_pts, ref_pts, atol=1e-4), f"pts_diff={pts_diff}, vis_diff={vis_diff}"
+    assert np.allclose(got_vis, ref_vis, atol=1e-4), f"pts_diff={pts_diff}, vis_diff={vis_diff}"
 
 
 def load_tests(loader, tests, pattern):

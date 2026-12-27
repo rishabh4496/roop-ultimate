@@ -73,9 +73,11 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
                 mine = masks.get(f, {}).get(person.id)
                 if mine is not None:
                     area[f] = 0.0 if mine.rle is None else float(rle_decode(mine.rle).sum())
+            adaptive = mode == "adaptive_fast"
             s = hs.signs(seen, first, last, overlap, area if len(area) == len(seen) else None, mode == "full_shot",
-                         stride)
-            found = hs.stretches(s.hard, s.clear, first, filled=s.filled)
+                         stride, adaptive=adaptive)
+            found = hs.stretches(s.hard, s.clear, first, join=hs.ADAPTIVE_JOIN if adaptive else hs.JOIN,
+                                 pad=hs.ADAPTIVE_PAD if adaptive else hs.PAD, filled=s.filled)
             if found:
                 others = {f: [np.mean(_field(x, "kps"), axis=0) for x in faces_by_frame[f]
                               if x is not face and _field(x, "kps") is not None] for f, face in seen.items()}
@@ -223,7 +225,10 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
     points, vis, anchors = np.full((n, 24, 2), np.nan), np.zeros((n, 24)), []
     lo, hi = stretch.last, stretch.first
     for piece in hs.split_long(stretch):
-        t = tracker.track(feed, piece, boxes, {f: seeds[f] for f in piece.clear if f in seeds}, quality)
+        piece_seeds = {f: seeds[f] for f in piece.clear if f in seeds}
+        if not piece_seeds:
+            return keep("no clear frame")
+        t = tracker.track(feed, piece, boxes, piece_seeds, quality, between_anchors=True)
         if not keep_going():
             raise _Stopped
         if t is None:
