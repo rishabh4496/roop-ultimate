@@ -313,6 +313,14 @@ class NeuFlowV2Backend(PointTracker):
         if providers is None:
             providers, decision = providers_for("flow:neuflow_v2", roop.globals.execution_providers, path)
             precision = decision.effective
+        # Isolate NeuFlow's cached TRT engine prefix from other `main_graph` models
+        # (e.g. VQFRv2) so aux_canary's engine-hash lookup does not invalidate them.
+        providers = [
+            (p[0], {**dict(p[1]), "trt_engine_cache_prefix": dict(p[1]).get("trt_engine_cache_prefix") or "neuflow_v2"})
+            if isinstance(p, (tuple, list)) and p[0] == "TensorrtExecutionProvider"
+            else p
+            for p in (providers or ())
+        ]
         gpu = has_gpu_provider(providers) and torch.cuda.is_available()
         device = "cuda:%d" % int(getattr(roop.globals, "cuda_device_id", 0) or 0) if gpu else "cpu"
         with TrackModelLifecycle(self.name, device=device, precision=precision) as life:

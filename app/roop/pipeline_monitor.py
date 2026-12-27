@@ -223,6 +223,10 @@ class PipelineMonitor:
             return 'queues n/a'
         if self._unit == 'chunks':
             return 'chunk queue samples'
+        if self._tot_work > 0 and self._w_work == 0:
+            # Non-target pass-through bursts retire at 500+ fps and briefly drain/fill queues;
+            # they are not decode or encode bottlenecks on active face frames.
+            return 'OK (pass-through)'
         starved = self._w_in_empty / self._w_samples
         backed_up = self._w_out_full / self._w_samples
         if starved >= STARVE_SHARE and starved >= backed_up:
@@ -254,9 +258,10 @@ class PipelineMonitor:
         if self._tot_work > 0:
             line += ' | %.2f faces/frame, %.1f faces/s' % (
                 self._w_work / max(1, self._w_frames), self._w_work / win)
-        self._tot_samples += self._w_samples
-        self._tot_starved += self._w_in_empty
-        self._tot_backed_up += self._w_out_full
+        if not (self._tot_work > 0 and self._w_work == 0):
+            self._tot_samples += self._w_samples
+            self._tot_starved += self._w_in_empty
+            self._tot_backed_up += self._w_out_full
         self._emit_line(line)
         self._reset_window(now)
 

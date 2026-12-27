@@ -16,6 +16,7 @@ Pure functions, no models: `tests/test_sam2_runs.py`.
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections import Counter
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
@@ -148,18 +149,61 @@ def _same_head(faces: Mapping[int, Any], targets: List[Mapping[int, Any]]) -> bo
 
 
 def _in_doubt(targets, close, sights, boxes) -> List[int]:
-    """Frames of a shot where the finder alone may be wrong: a target it lost, or somebody right next to one."""
+    """Frames where the finder may be wrong: a loss, a suspect observation, or contact."""
+    from roop import hard_spans
+
     out = set()
     for t in targets:
         seen = sorted(sights[t])
+        real = [f for f in seen if not (_field(sights[t][f], "_interpolated") or _field(sights[t][f], "_coasted"))]
         out.update(f for f in seen if _field(sights[t][f], "_interpolated") or _field(sights[t][f], "_coasted"))
-        out.update(f for a, b in zip(seen, seen[1:]) if b - a <= GAP for f in range(a + 1, b))
-        for pid in close:
-            known = np.array(sorted(boxes[pid]))
+
+        # A target commonly has an observation cadence greater than one frame. Only
+        # treat a gap as a loss when it exceeds that target's usual cadence; short,
+        # regular sampling intervals are not evidence that the finder lost them.
+        deltas = [b - a for a, b in zip(real, real[1:])]
+        if deltas:
+            counts = Counter(deltas)
+            cadence = max(counts, key=lambda step: (counts[step], -step))
+            out.update(f for a, b in zip(real, real[1:])
+                       if cadence < b - a <= GAP for f in range(a + 1, b))
+
+        if seen:
+            signs = hard_spans.signs(sights[t], min(seen), max(seen))
+            out.update(min(seen) + int(f) for f in np.flatnonzero(signs.hard))
+
+        # Keep quality markers usable even when a caller has no keypoints for the
+        # face record (hard_spans.signs needs keypoints to evaluate its full set).
+        sharp = [(f, float(value)) for f in seen
+                 if (value := _field(sights[t][f], "_sharp")) is not None
+                 and not (_field(sights[t][f], "_interpolated") or _field(sights[t][f], "_coasted"))
+                 and np.isfinite(value)]
+        if sharp:
+            floor = hard_spans.MIN_SHARPNESS * float(np.median([value for _, value in sharp]))
+            out.update(f for f, value in sharp if value < floor)
+        for f in seen:
+            face = sights[t][f]
+            score = _field(face, "det_score")
+            if score is not None and np.isfinite(score) and float(score) < hard_spans.MIN_CONFIDENCE:
+                out.add(f)
+            pose = _field(face, "pose")
+            if pose is not None:
+                try:
+                    pose = np.asarray(pose, dtype=float).reshape(-1)
+                    if pose.size >= 2 and np.isfinite(pose[1]) and abs(float(pose[1])) >= 55.0:
+                        out.add(f)
+                except (TypeError, ValueError):
+                    pass
+
+        # Target-to-target contact matters too; those faces are all targets and
+        # therefore never appear in the bystander candidate list.
+        neighbours = list(close) + [other for other in targets if other != t]
+        for pid in neighbours:
             for f, box in boxes[t].items():  # where the finder lost them they may still be: it often does in a hug
-                i = int(np.searchsorted(known, f))
-                last_seen = boxes[pid][int(min(known[max(0, i - 1):i + 1], key=lambda g: abs(g - f)))]
-                if contact_closeness(last_seen, box, max(1.0, box[3] - box[1])) >= TOUCHING:
+                other_box = boxes[pid].get(f)
+                if other_box is None:
+                    continue
+                if contact_closeness(other_box, box, max(1.0, box[3] - box[1])) >= TOUCHING:
                     out.add(f)
     return sorted(out)
 
@@ -170,9 +214,14 @@ def _doubtful_shots(first, last, targets, close, groups, boxes, seeds) -> List[S
     starts = {pid: sorted(s.frame for s in seeds if s.person_id == pid) for pid in [t.id for t in targets] + close}
 
     def present(a, b):
-        near = [pid for pid in close if any(
-            a <= f <= b and f in boxes[t.id] and contact_closeness(box, boxes[t.id][f], max(1.0, box[3] - box[1])) >= NEAR
-            for t in targets for f, box in boxes[pid].items())]
+        near = []
+        for pid in close:
+            reach = max((contact_closeness(box, boxes[t.id][f], max(1.0, box[3] - box[1]))
+                         for t in targets for f, box in boxes[pid].items()
+                         if a <= f <= b and f in boxes[t.id]), default=0.0)
+            if reach >= NEAR:
+                near.append((reach, pid))
+        near = [pid for _, pid in sorted(near, key=lambda item: (-item[0], item[1]))[:MAX_BYSTANDERS]]
         return [t.id for t in targets if any(a <= f <= b for f in sights[t.id])] + near
 
     spans = _spans(_in_doubt([t.id for t in targets], close, sights, boxes), first, last, PAD)
@@ -192,7 +241,9 @@ def _doubtful_shots(first, last, targets, close, groups, boxes, seeds) -> List[S
     for a, b in grown:
         who = [people[pid] for pid in present(a, b) if any(a <= f <= b for f in starts[pid])]
         if any(p.role == TARGET for p in who):
-            out.append((a, b, who, seeds))
+            member_ids = {p.id for p in who}
+            span_seeds = [s for s in seeds if s.person_id in member_ids and a <= s.frame <= b]
+            out.append((a, b, who, span_seeds))
     return out
 
 
@@ -211,7 +262,9 @@ def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_
             if p.role == BYSTANDER:
                 reach[p.id] = max((contact_closeness(box, boxes[t.id][f], max(1.0, box[3] - box[1]))
                                    for t in targets for f, box in boxes[p.id].items() if f in boxes[t.id]), default=0.0)
-        close = sorted((pid for pid, c in reach.items() if c >= NEAR), key=lambda pid: -reach[pid])[:MAX_BYSTANDERS]
+        close = sorted((pid for pid, c in reach.items() if c >= NEAR), key=lambda pid: -reach[pid])
+        if everywhere:
+            close = close[:MAX_BYSTANDERS]
         people = targets + [p for p, _ in groups if p.id in close]
 
         seeds = []

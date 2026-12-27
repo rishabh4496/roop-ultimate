@@ -38,6 +38,8 @@ class Job(NamedTuple):
     others: Mapping[int, List[np.ndarray]] = {}      # per frame, the middle of everybody else's five points
     person: Any = None
     overlap: Mapping[int, float] = {}    # per frame, the share of the face that lies inside another one
+    cue_counts: Optional[Mapping[str, int]] = None
+    skipped: Optional[Mapping[str, int]] = None
 
 
 @dataclass
@@ -49,6 +51,7 @@ class PointReport:
     reasons: Counter = field(default_factory=Counter)    # why hard frames kept today's points
     # {person: {frame: visible share of the upper points, of all}}, also for frames without a face
     seen: Dict[Any, Dict[int, Tuple[float, float]]] = field(default_factory=dict)
+    cue_counts: Counter = field(default_factory=Counter)
 
 
 class _Stopped(Exception):
@@ -76,11 +79,32 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
             s = hs.signs(seen, first, last, overlap, area if len(area) == len(seen) else None, mode == "full_shot",
                          stride)
             found = hs.stretches(s.hard, s.clear, first, filled=s.filled)
-            if found:
-                others = {f: [np.mean(_field(x, "kps"), axis=0) for x in faces_by_frame[f]
+            cue_counts = {name: int(count) for name, count in (s.cue_counts or {}).items() if count}
+            runnable, skipped = [], Counter()
+            for stretch in found:
+                if not stretch.clear or not any(_has_dense_seed(seen[f]) for f in stretch.clear if f in seen):
+                    # Preserve the old report accounting while avoiding a tracker call for a span that cannot seed.
+                    skipped["no clear frame"] += sum(
+                        f in seen for f in range(stretch.hard_first, stretch.hard_last + 1))
+                else:
+                    runnable.append(stretch)
+            # hs.stretches partitions hard runs and caps padding at their midpoints, so these spans cannot
+            # duplicate or subsume one another. split_long's shared clear boundary is intentional and later.
+            if runnable or cue_counts or skipped:
+                others = ({f: [np.mean(_field(x, "kps"), axis=0) for x in faces_by_frame[f]
                               if x is not face and _field(x, "kps") is not None] for f, face in seen.items()}
-                jobs.append(Job(seen, found, others, person.id, overlap))
+                          if runnable else {})
+                jobs.append(Job(seen, runnable, others, person.id, overlap, cue_counts, dict(skipped)))
     return jobs
+
+
+def _has_dense_seed(face: Any) -> bool:
+    """A clear frame can seed TAPNext++ only if all of its dense 106 points are finite."""
+    try:
+        dense = np.asarray(_field(face, "landmark_2d_106"), np.float64)
+    except (TypeError, ValueError):
+        return False
+    return dense.shape == (106, 2) and bool(np.isfinite(dense).all())
 
 
 def _inside(face: Any, other: Any) -> float:
@@ -105,8 +129,12 @@ def run(jobs: List[Job], feed: Any, tracker: Any, keep_going: Callable[[], bool]
     report = PointReport()
     done, total = 0, length(jobs)
     for job in jobs:
+        report.cue_counts.update(job.cue_counts or {})
         edits: List[Tuple[Any, Dict[str, Any]]] = []
-        mine = PointReport(stretches=len(job.stretches))
+        skipped = Counter(job.skipped or {})
+        skipped_frames = sum(skipped.values())
+        mine = PointReport(stretches=len(job.stretches), frames=skipped_frames, kept=skipped_frames,
+                           reasons=skipped)
         try:
             for stretch in job.stretches:
                 edits += _correct(job, stretch, feed, tracker, keep_going, mine,
@@ -211,7 +239,7 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
 
     boxes = {f: np.asarray(_field(seen[f], "bbox"), np.float64) for f in range(stretch.first, stretch.last + 1)
              if f in seen}
-    dense = {f: _dense(seen[f]) for f in stretch.clear if np.shape(_field(seen[f], "landmark_2d_106")) == (106, 2)}
+    dense = {f: _dense(seen[f]) for f in stretch.clear if _has_dense_seed(seen[f])}
     if not dense:
         return keep("no clear frame")
     sharp = [s for s in (_field(seen[f], "_sharp") for f in dense) if s is not None]

@@ -77,7 +77,7 @@ def _integer(value: Any, default: int = 0) -> int:
 
 # Recovery needs this much more of the card / RAM free than the step down did, so a render sitting on the line does
 # not switch back and forth.
-_RECOVERY_BAND = 0.02
+_RECOVERY_BAND = 0.06
 
 
 def _commit_available_gb() -> Optional[float]:
@@ -314,6 +314,7 @@ class UnifiedRuntimeScheduler:
         self._tickets: dict = {}
         self._route = ("", 0, 0, 0, "")      # name, bytes per lease, max live, floor live, job id
         self.last_pressure: Optional[byte_budget.PressureDecision] = None
+        self._vram_critical_seen = False
 
     @property
     def worker_count(self) -> int:
@@ -629,8 +630,12 @@ class UnifiedRuntimeScheduler:
         # The ceiling holds whatever ROOP_SCHEDULER_VRAM_MARGIN says: a margin set under 10% must
         # not let a render run past 90% of the card (above ~95% the Windows driver pages to RAM).
         from roop import vram_governor
-        over_ceiling = bool(vram_total and
-                            (1.0 - vram_free / vram_total) >= vram_governor.RUNTIME_FRACTION)
+        used_fraction = (1.0 - vram_free / vram_total) if vram_total else 0.0
+        over_ceiling = bool(vram_total and used_fraction >= vram_governor.RUNTIME_FRACTION)
+        if vram_total and used_fraction >= vram_governor.CRITICAL_FRACTION:
+            # Once a render spills into Windows sysmem paging (>=95%), require much deeper
+            # headroom (>=25% free) before promoting in-flight frames or swap batch back up.
+            self._vram_critical_seen = True
         if below_floor or over_ceiling:
             self._flush_vram_cache()
         vram_pressure = bool(vram_total and
@@ -640,7 +645,8 @@ class UnifiedRuntimeScheduler:
         # A full queue is NOT pressure: a GPU-bound render keeps its input queues full, and counting that as
         # memory pressure stepped every healthy render down to 1 and never let a lowered swap batch recover.
         pressured = vram_pressure or ram_pressure
-        vram_clear = not vram_total or vram_free > _RECOVERY_BAND * vram_total + max(
+        recovery_band = max(_RECOVERY_BAND, 0.13) if self._vram_critical_seen else _RECOVERY_BAND
+        vram_clear = not vram_total or vram_free > recovery_band * vram_total + max(
             vram_total * self.budget.vram_margin_ratio, floor_gb,
             vram_total * (1.0 - vram_governor.RUNTIME_FRACTION))
         ram_clear = ram_known and ram_available > ram_total * (self.budget.ram_margin_ratio + _RECOVERY_BAND)

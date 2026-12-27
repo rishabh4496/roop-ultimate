@@ -599,7 +599,8 @@ def _check_session(stem: str, session, model_file: str,
             if key is not None:
                 hit = _MEMO.get("verdict:" + key)
                 if hit is not None:
-                    return hit
+                    reason = hit.reason if "cached" in hit.reason else hit.reason + " [cached in memory]"
+                    return CanaryResult(tag, hit.passed, reason, hit.min_ssim, dict(hit.per_case or {}), 0.0)
                 rec = store["verdicts"].get(key)
                 if rec is not None:
                     res = CanaryResult(tag, rec["passed"], rec["reason"] + " [cached by engine hash]", rec.get("min_ssim"),

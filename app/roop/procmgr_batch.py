@@ -1073,7 +1073,8 @@ class BatchProcessingMixin:
                     # one (when it matches the restored faces exactly) or rebuild it from them.
                     self._seal_trajectory(frame_start, frame_count, restored=True)
                 if not _stage2_restored:
-                    self._precompute_temporal(source_video, awebp_frames, frame_start, frame_end, frame_count)
+                    self._precompute_temporal(source_video, awebp_frames, frame_start, frame_end, frame_count,
+                                              seal=bool(is_awebp))
                 # SAM 2 follows Stage 2 (the plan names the frames it may track) and runs BEFORE the analysis
                 # models are released below, since a run seeded by detection needs them. Its own failure is
                 # contained inside the helper; it must not read as a failed pre-pass.

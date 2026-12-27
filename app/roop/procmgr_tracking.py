@@ -261,8 +261,11 @@ class TrackingMixin:
         report.update(people='mask engine' if sam2_p else self._sam2_ran or 'off',
                       people_frames=len(getattr(people, 'precomputed', None) or ()))
         self._find_again(int(frame_count or 0), people)
-        self._run_point_stage(source_video, frame_start, frame_count, people)
-        self._run_lock_stage(frame_start, frame_count, people)
+        self._run_point_stage(source_video, frame_start, frame_count, people, seal=False)
+        self._run_lock_stage(frame_start, frame_count, people, seal=False)
+        # Seal the smoothed trajectory once after Points and Lock are final
+        # (instead of rebuilding ~6s x 3 across intermediate states).
+        self._seal_trajectory(frame_start, frame_count)
         # nothing of this may still hold video memory when the swap models load
         from roop.model_lifecycle import end_stage
         end_stage('stage2')
@@ -383,7 +386,7 @@ class TrackingMixin:
             face[track_lock.RAW] = (face['kps'].copy(), face.get('landmark_2d_106'), face['bbox'].copy())
         return face
 
-    def _run_point_stage(self, source_video, frame_start, frame_count, sam2_p=None):
+    def _run_point_stage(self, source_video, frame_start, frame_count, sam2_p=None, seal=True):
         """Place the covered, blurred or fast-turning faces by tracked points (roop/point_stage.py), between tracking
         and the swap. `_points_mode` says afterwards what the face records hold. Only a dead GPU gets through."""
         import time as _time
@@ -427,8 +430,15 @@ class TrackingMixin:
             if going():
                 self._points_mode = mode
             why = ', '.join(f'{n} {name}' for name, n in r.reasons.items())
-            print(f'[Points] {r.stretches} hard stretch(es), {r.frames} face(s) on them: {r.corrected} placed by tracked '
-                  f'points, {r.kept} kept as they were{f" ({why})" if why else ""}; '
+            cue_counts = getattr(r, 'cue_counts', None)
+            cues = ''
+            if cue_counts:
+                cue_items = cue_counts.most_common() if hasattr(cue_counts, 'most_common') else cue_counts.items()
+                cue_parts = [f'{name}={n}' for name, n in cue_items if n]
+                if cue_parts:
+                    cues = f' | cues: {", ".join(cue_parts)}'
+            print(f'[Points] mode={mode} crop={size}px | {r.stretches} hard stretch(es), {r.frames} face(s) on them: {r.corrected} placed by tracked '
+                  f'points, {r.kept} kept as they were{f" ({why})" if why else ""}{cues}; '
                   f'{_time.perf_counter() - t0:.0f} s', flush=True)
         except Exception as e:
             if gpu_recovery.is_fatal_cuda_error(e):
@@ -441,9 +451,10 @@ class TrackingMixin:
             vram_governor.release_transient('point_tracker')
         if tracker is not None:                      # both are made from the faces, and a resume compares them
             self.stage2_frame_plan = build_stage2_plan(faces, source_map)[0]
-            self._seal_trajectory(frame_start, frame_count)
+            if seal:
+                self._seal_trajectory(frame_start, frame_count)
 
-    def _run_lock_stage(self, frame_start, frame_count, sam2_p=None):
+    def _run_lock_stage(self, frame_start, frame_count, sam2_p=None, seal=True):
         """Final positions, swap on or off and identity freeze per face (roop/track_lock.py). A failure leaves the faces
         as tracked, with the causal filter's positions."""
         faces, source_map = getattr(self, '_temporal_faces', None), getattr(self, '_track_source_map', None) or {}
@@ -467,7 +478,8 @@ class TrackingMixin:
                             smoothed=r.smoothed, fading=r.faded, frozen=r.frozen)
         self._mark_people_in_front(int(frame_count or 0), sam2_p)
         self.stage2_frame_plan = build_stage2_plan(faces, source_map)[0]
-        self._seal_trajectory(frame_start, frame_count)
+        if seal:
+            self._seal_trajectory(frame_start, frame_count)
 
     def _note_tracking(self, **facts):
         """For the readouts (GET /api/trajectory/tracking): what the tracking stages did on this job."""
@@ -776,7 +788,19 @@ class TrackingMixin:
                 _want = int(os.environ.get('ROOP_SMALL_CARD_PREPASS_WORKERS', '2'))
             except ValueError:
                 _want = 2
-            if _want > 1 and _fu.prepass_pool_headroom_ok():
+            _hybrid_serial = (
+                bool(_fu._hybrid_engine_active())
+                and session_pool.detector_pool_size() <= 1
+            )
+            if _hybrid_serial and _want > 1:
+                # Hybrid detectors (retinaface, retinaface_r50, yoloface, yunet) are
+                # clamped to pool size 1 on sub-7GB cards; widening FACE_ANALYSER_POOL
+                # would waste VRAM on a 2nd FaceAnalysis whose detect calls still
+                # serialize on the single detector instance.
+                print(f'[Track] small-card scan: keeping 1 FaceAnalysis instance for '
+                      f'{_fu._current_engine()} (detector pool is 1 on sub-7GB VRAM; '
+                      f'a 2nd analyser would serialize on one detector while wasting VRAM).')
+            elif _want > 1 and _fu.prepass_pool_headroom_ok():
                 _fu.set_prepass_pool(_want)
                 _fu._ensure_face_analyser()
                 pool_workers = _want
@@ -1678,11 +1702,6 @@ class TrackingMixin:
                     if cut:
                         shot_boundaries.add(idx)
                         flush_pipeline_temporal_buffers(self)
-                        # Freeing the previous shot's cached frames here is the
-                        # behaviour this hook already had; it is kept, but it is
-                        # no longer the ONLY thing a cut does.
-                        import gc
-                        gc.collect()
 
                 # Skip frames to speed up detection and save memory
                 if TRACK_STEP > 1 and idx > 0 and idx % TRACK_STEP != 0:
@@ -3396,7 +3415,7 @@ class TrackingMixin:
                     and getattr(self, '_temporal_faces', None) is not None
                     and frame_idx < int(getattr(self, '_temporal_covered', 0) or 0))
 
-    def _precompute_temporal(self, source_video, awebp_frames, frame_start, frame_end, frame_count):
+    def _precompute_temporal(self, source_video, awebp_frames, frame_start, frame_end, frame_count, seal=True):
         """Temporal detection pre-pass (anti-flicker).
 
         Runs the tracked scan at step=1 collecting every frame's Face objects,
@@ -3603,7 +3622,8 @@ class TrackingMixin:
             self._temporal_mode = False
             self._temporal_faces = None
             self.stage2_frame_plan = {}
-        self._seal_trajectory(frame_start, frame_count)
+        if seal:
+            self._seal_trajectory(frame_start, frame_count)
 
     def _seal_trajectory(self, frame_start, frame_count=None, restored=False):
         """The smoothed trajectory of this job's faces: build it (or map the project's checkpointed one when
@@ -3991,33 +4011,53 @@ class TrackingMixin:
             right = idxs[pos + 1] if pos + 1 < len(idxs) else hi
             return _cut_between(left, right)
 
-        def _run(order):
-            """One directional pass; returns {frame_index: coasted Face}."""
+        # Build merged windows around actual holes so long observation stretches
+        # between gaps do not run full-timeline Kalman updates forward & backward.
+        # `pad` gives the constant-velocity filter full warm-up convergence on both sides.
+        pad = max(45, _COAST_MIN_HITS + max_coast)
+        windows = []
+        for h in holes:
+            w_lo = max(lo, h - pad)
+            w_hi = min(hi, h + pad)
+            if windows and w_lo <= windows[-1][1] + 1:
+                windows[-1] = (windows[-1][0], max(windows[-1][1], w_hi))
+            else:
+                windows.append((w_lo, w_hi))
+
+        def _run(reverse=False):
+            """One directional pass across merged hole windows; returns {frame_index: coasted Face}."""
             found = {}
-            tracker = FaceTracker(max_age=max(max_coast, _COAST_LOST_FRAMES),
-                                  max_coast=max_coast,
-                                  min_hits_to_coast=_COAST_MIN_HITS)
-            for step, i in enumerate(order):
-                real = merged.get(i)
-                # `update` is given the real observation when there is one and an
-                # empty list when there is not, which is precisely the condition
-                # `coast` keys off. Frames the interpolator already filled count
-                # as observations: they are the best geometry available there,
-                # and treating them as misses would coast over a filled frame.
-                tracker.update([real] if real is not None else [], step)
-                if i not in hole_set:
-                    continue
-                produced = tracker.coast(step, frame_shape=shape, occupied=[])
-                if produced:
-                    # `coast` walks tracks in id order, so the first is the
-                    # oldest -- the established one. A second track here means
-                    # association broke mid-gap, and its prediction is the one
-                    # with no history behind it.
-                    found[i] = produced[0]
+            win_iter = reversed(windows) if reverse else windows
+            for w_lo, w_hi in win_iter:
+                tracker = FaceTracker(max_age=max(max_coast, _COAST_LOST_FRAMES),
+                                      max_coast=max_coast,
+                                      min_hits_to_coast=_COAST_MIN_HITS)
+                order = range(w_hi, w_lo - 1, -1) if reverse else range(w_lo, w_hi + 1)
+                for step, i in enumerate(order):
+                    real = merged.get(i)
+                    if real is None and not tracker.tracks:
+                        # With no live tracks, update([]) only sets _last_frame_index, which
+                        # the next real observation overwrites anyway.
+                        continue
+                    # `update` is given the real observation when there is one and an
+                    # empty list when there is not, which is precisely the condition
+                    # `coast` keys off. Frames the interpolator already filled count
+                    # as observations: they are the best geometry available there,
+                    # and treating them as misses would coast over a filled frame.
+                    tracker.update([real] if real is not None else [], step)
+                    if i not in hole_set:
+                        continue
+                    produced = tracker.coast(step, frame_shape=shape, occupied=[])
+                    if produced:
+                        # `coast` walks tracks in id order, so the first is the
+                        # oldest -- the established one. A second track here means
+                        # association broke mid-gap, and its prediction is the one
+                        # with no history behind it.
+                        found[i] = produced[0]
             return found
 
-        forward = _run(list(range(lo, hi + 1)))
-        backward = _run(list(range(hi, lo - 1, -1)))
+        forward = _run(reverse=False)
+        backward = _run(reverse=True)
 
         filled = refused = 0
         for i in holes:

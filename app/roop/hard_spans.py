@@ -92,6 +92,7 @@ class Signs(NamedTuple):
     hard: np.ndarray
     clear: np.ndarray        # really seen, and no sign
     filled: np.ndarray       # not looked at on purpose (a detection interval above 1), and no sign
+    cue_counts: Optional[Mapping[str, int]] = None
 
 
 @dataclass(frozen=True)
@@ -146,44 +147,68 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
     n = last - first + 1
     hard, clear, filled = np.zeros((3, n), bool)
     frames = [f for f in sorted(faces) if first <= f <= last and _field(faces[f], "kps") is not None]
+    cue_counts = {}
     if not frames:
-        return Signs(hard, clear, filled)
+        return Signs(hard, clear, filled, cue_counts)
     rows = [faces[f] for f in frames]
     at = np.array(frames) - first
     invented = np.array([bool(_field(x, "_interpolated") or _field(x, "_coasted")) for x in rows])
     score = np.array([1.0 if s is None else float(s) for s in (_field(x, "det_score") for x in rows)])
     run = np.cumsum(np.r_[0, (np.diff(at) != 1) | np.diff(invented)])
     skipped = invented & (np.bincount(run)[run] < stride)
-    sign = ~skipped & (invented | ~(score >= MIN_CONFIDENCE))
+    invented_cue = invented & ~skipped
+    low_conf_cue = ~skipped & ~(score >= MIN_CONFIDENCE)
+    sign = invented_cue | low_conf_cue
+    cue_counts["invented"] = int(invented_cue.sum())
+    cue_counts["low_conf"] = int(low_conf_cue.sum())
 
     sharp = np.array([np.nan if v is None else float(v) for v in (_field(x, "_sharp") for x in rows)])
     known = ~invented & np.isfinite(sharp)
+    blur_cue = np.zeros(len(rows), bool)
     if known.any():
-        sign |= known & (sharp < MIN_SHARPNESS * np.median(sharp[known]))
+        blur_cue = known & (sharp < MIN_SHARPNESS * np.median(sharp[known]))
+        sign |= blur_cue
+    cue_counts["blur"] = int(blur_cue.sum())
     if overlap:
         share = np.array([overlap.get(f, 0.0) for f in frames])
-        sign |= share > MAX_OVERLAP + np.percentile(share, 10)      # cheeks that touch all the time are no cover
+        overlap_cue = share > MAX_OVERLAP + np.percentile(share, 10)  # cheeks that touch all the time are no cover
+        sign |= overlap_cue
+    else:
+        overlap_cue = np.zeros(len(rows), bool)
+    cue_counts["overlap"] = int(overlap_cue.sum())
     if mask_area:
         area = np.array([mask_area.get(f, 0.0) for f in frames], np.float64)
         half = MASK_WINDOW // 2
         usual = np.array([np.median(area[max(0, i - half):i + half + 1]) for i in range(len(area))])
-        sign |= area < (1.0 - MASK_DROP) * usual
+        mask_drop_cue = area < (1.0 - MASK_DROP) * usual
+        sign |= mask_drop_cue
+    else:
+        mask_drop_cue = np.zeros(len(rows), bool)
+    cue_counts["mask_drop"] = int(mask_drop_cue.sum())
 
     kps = np.array([np.asarray(_field(x, "kps"), np.float64) for x in rows])
     boxes = np.array([np.asarray(_field(x, "bbox"), np.float64) for x in rows])
     now = np.flatnonzero(np.diff(at) == 1) + 1
+    turn_cue, jump_cue = np.zeros(len(rows), bool), np.zeros(len(rows), bool)
     if len(now):
         turn, jump = _change(kps, np.column_stack([now - 1, now]), boxes[:, 2] - boxes[:, 0])
-        sign[now] |= (turn > MAX_TURN) | (jump > MAX_JUMP)
+        turn_cue[now], jump_cue[now] = turn > MAX_TURN, jump > MAX_JUMP
+        sign[now] |= turn_cue[now] | jump_cue[now]
+    cue_counts["turn"] = int(turn_cue.sum())
+    cue_counts["jump"] = int(jump_cue.sum())
 
     looks = [None if invented[i] else _field(x, "_look") for i, x in enumerate(rows)]
     seen = np.array([i for i, v in enumerate(looks) if v is not None], int)
+    appearance_cue = np.zeros(len(rows), bool)
     if len(seen):
-        sign[seen] |= look_change(np.stack([looks[i] for i in seen])) > LOOK_LIMIT
+        appearance_cue[seen] = look_change(np.stack([looks[i] for i in seen])) > LOOK_LIMIT
+        sign[seen] |= appearance_cue[seen]
+    cue_counts["appearance"] = int(appearance_cue.sum())
 
     dense = [_field(x, "landmark_2d_106") for x in rows]
     usable = np.array([d is not None and np.shape(d) == (106, 2) for d in dense])
     good = np.flatnonzero(usable & ~sign & ~skipped)
+    lower_miss_cue = np.zeros(len(rows), bool)
     if len(good):
         pick = good[np.linspace(0, len(good) - 1, min(_HEAD_FRAMES, len(good))).astype(int)]
         index = list(va.POINT_106)
@@ -191,10 +216,12 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
         if head is not None:
             some = np.flatnonzero(usable)
             miss = lower_face_miss(np.array([np.asarray(dense[i], np.float64)[index] for i in some]), head)
-            sign[some] |= miss > LOWER_FACE_LIMIT
+            lower_miss_cue[some] = miss > LOWER_FACE_LIMIT
+            sign[some] |= lower_miss_cue[some]
+    cue_counts["lower_miss"] = int(lower_miss_cue.sum())
     hard[at] = True if full else sign
     clear[at], filled[at] = ~sign & ~skipped, ~sign & skipped
-    return Signs(hard, clear, filled)
+    return Signs(hard, clear, filled, cue_counts)
 
 
 def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN, pad: int = PAD,

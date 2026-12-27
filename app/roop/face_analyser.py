@@ -497,12 +497,27 @@ def _fit_alignment(kps: np.ndarray, template: np.ndarray, weights: np.ndarray,
     return matrix
 
 
-def _safe_bbox_alignment(kps: np.ndarray, bbox: np.ndarray, template: np.ndarray) -> np.ndarray:
-    center = (np.asarray(bbox, np.float64).reshape(2, 2).mean(axis=0))
+def _safe_bbox_alignment(kps: np.ndarray, bbox: np.ndarray, template: np.ndarray,
+                         image_shape=None) -> np.ndarray:
+    box = np.asarray(bbox, np.float64).reshape(2, 2).copy()
+    if not np.all(np.isfinite(box)):
+        pts = np.asarray(kps, np.float64).reshape(-1, 2)
+        pts = pts[np.all(np.isfinite(pts), axis=1)]
+        if len(pts):
+            box = np.stack([pts.min(axis=0), pts.max(axis=0)], axis=0)
+        elif image_shape is not None and len(image_shape) >= 2:
+            h, w = float(image_shape[0]), float(image_shape[1])
+            box = np.array([[0.0, 0.0], [w, h]], np.float64)
+    if image_shape is not None and len(image_shape) >= 2:
+        h, w = float(image_shape[0]), float(image_shape[1])
+        box[:, 0] = np.clip(box[:, 0], 0.0, max(w, 1.0))
+        box[:, 1] = np.clip(box[:, 1], 0.0, max(h, 1.0))
+    lo = np.minimum(box[0], box[1])
+    hi = np.maximum(box[0], box[1])
+    center = 0.5 * (lo + hi)
     span = max(float(np.max(np.ptp(np.asarray(template, np.float64), axis=0))), 1.0)
-    extent = max(float(np.max(np.asarray(bbox, np.float64).reshape(2, 2)[1] -
-                               np.asarray(bbox, np.float64).reshape(2, 2)[0])), 1.0)
-    scale = span / extent
+    extent = max(float(np.max(hi - lo)), 1.0)
+    scale = max(span / extent, 0.02)
     destination = np.asarray(template, np.float64).mean(axis=0)
     return np.array([[scale, 0.0, destination[0] - scale * center[0]],
                      [0.0, scale, destination[1] - scale * center[1]]], np.float32)
@@ -674,9 +689,12 @@ def canonicalize_face_alignment(image: Frame, face: Any, image_size: int, mode: 
 
     paste_matrix = va.regularize_alignment(paste_matrix)
     if paste_matrix is None:
-        paste_matrix = va.regularize_alignment(_safe_bbox_alignment(kps, bbox, template))
+        fallback_matrix = _safe_bbox_alignment(kps, bbox, template, image_shape=image.shape)
+        paste_matrix = va.regularize_alignment(fallback_matrix)
     if paste_matrix is None:
-        raise ValueError("could not construct a finite face alignment matrix")
+        raise ValueError(
+            f"could not construct a finite face alignment matrix "
+            f"(bbox={np.asarray(bbox).tolist()}, image_shape={getattr(image, 'shape', None)})")
     inv_paste = cv2.invertAffineTransform(paste_matrix)
     if dst is not None:
         cv2.warpAffine(image, paste_matrix, (image_size, image_size), dst=dst,

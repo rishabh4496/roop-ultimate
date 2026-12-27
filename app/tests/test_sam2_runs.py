@@ -103,6 +103,14 @@ def test_only_lasting_bystanders_who_come_near_a_target_are_followed():
     assert ids(shot, BYSTANDER) == [3]
 
 
+def test_full_shot_foreground_cutouts_keep_the_existing_bystander_cap():
+    faces = {f: [face(1, 100)] + [face(tid, 260, np.eye(4)[tid % 4]) for tid in range(2, 7)]
+             for f in range(20)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), **{tid: (None, np.eye(4)[tid % 4]) for tid in range(2, 7)}},
+                                   None, 20)
+    assert len(ids(shot, BYSTANDER)) == sr.MAX_BYSTANDERS
+
+
 def test_the_back_of_a_targets_head_is_no_second_person():
     """Where a head turns away the finder sees a face in hair or on an ear. Followed as somebody else, its mask was
     taken for a person in front and cut half of the swap out, long after the face was back."""
@@ -171,6 +179,55 @@ def test_nothing_is_followed_when_nothing_is_in_doubt():
     assert sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, None, 200, everywhere=False) == []
 
 
+def test_regular_sparse_observation_cadence_is_not_a_doubt_span():
+    faces = {f: [face(1, 100)] for f in range(0, 120, 4)}
+    assert sr.shots_from_tracks(faces, {1: (0, ANNA)}, None, 120, everywhere=False) == []
+
+
+def test_a_real_multi_frame_loss_still_gets_a_padded_doubt_span():
+    faces = {f: [face(1, 100)] for f in range(60) if not 30 <= f < 36}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA)}, None, 60, everywhere=False)
+    assert shot[:2] == (20, 45)
+    assert ids(shot, TARGET) == [1]
+
+
+def test_low_confidence_blur_profile_and_landmark_jump_are_doubtful():
+    kps = np.array([[30, 40], [70, 40], [50, 65], [34, 90], [66, 90]], np.float32)
+    faces = {f: [face(1, 100, kps=kps.copy(), _sharp=100.0)] for f in range(25)}
+    faces[5][0].det_score = 0.4
+    faces[10][0]._sharp = 20.0
+    faces[15][0].pose = np.array([0.0, 60.0, 0.0])
+    faces[20][0].kps[2, 0] += 30.0
+    seen = {1: {f: frame[0] for f, frame in faces.items()}}
+    boxes = {1: {f: x.bbox for f, x in seen[1].items()}}
+
+    assert {5, 10, 15, 20} <= set(sr._in_doubt([1], [], seen, boxes))
+
+
+def test_bystanders_are_selected_per_doubt_span():
+    faces = {}
+    for f in range(100):
+        people = [face(1, 100, score=0.4 if f in (20, 60) else 0.9)]
+        if 15 <= f < 25:
+            people.append(face(2, 260, BEN))
+        if 55 <= f < 65:
+            people.append(face(3, 260, np.eye(4)[2]))
+        faces[f] = people
+
+    shots = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN), 3: (None, np.eye(4)[2])},
+                                 None, 100, everywhere=False)
+    assert len(shots) == 2
+    assert ids(shots[0], BYSTANDER) == [2]
+    assert ids(shots[1], BYSTANDER) == [3]
+
+
+def test_contact_between_two_targets_is_still_followed_with_padding():
+    faces = {f: [face(1, 100), face(2, 200 if 20 <= f < 30 else 900, BEN)] for f in range(60)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (1, BEN)}, None, 60, everywhere=False)
+    assert shot[:2] == (10, 39)
+    assert ids(shot, TARGET) == [1, 2]
+
+
 def test_a_stretch_reaches_to_the_next_clear_frame_of_everybody_in_it():
     faces = {f: [face(1, 100), face(2, 130 if f < 60 else 2000, BEN)] for f in range(400)}
     (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, None, 400, everywhere=False)
@@ -180,7 +237,7 @@ def test_a_stretch_reaches_to_the_next_clear_frame_of_everybody_in_it():
 def test_somebody_the_finder_loses_while_they_touch_is_followed_on():
     faces = {f: [face(1, 100)] + ([face(2, 215, BEN)] if 200 <= f < 260 else []) for f in range(400)}
     (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, None, 400, everywhere=False)
-    assert shot[:2] == (0, 399) and ids(shot, BYSTANDER) == [2]
+    assert shot[:2] == (190, 269) and ids(shot, BYSTANDER) == [2]
 
 
 # ── from where ───────────────────────────────────────────────────────────────────────────────────────────────

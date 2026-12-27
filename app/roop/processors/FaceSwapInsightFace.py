@@ -2721,7 +2721,11 @@ class FaceSwapInsightFace():
         feed = {self.image_input_name: dummy_blob, self.embed_input_name: dummy_latent}
         t0 = time.time()
         try:
-            self._infer(feed)
+            # Cold dynamic-batch TRT compilation can take minutes; keep output
+            # validation active without tripping the 30s per-frame watchdog.
+            from roop import trt_health as _trt_health
+            with _trt_health.exempt_deadline():
+                self._infer(feed)
             dt = time.time() - t0
             note = " (engine build)" if dt > 5.0 else ""
             print(f"[Warmup] swapper:{self.loaded_model_key} batch {batch_size}: in {dt:.2f}s{note}", flush=True)
@@ -2743,8 +2747,15 @@ class FaceSwapInsightFace():
             self.secondary = None
             self.secondary_template = None
         if self.pool is not None:
+            for _sess in getattr(self.pool, '_items', None) or ():
+                _rel = getattr(_sess, '_roop_release_replay', None)
+                if callable(_rel):
+                    _rel()
             self.pool.release()
             self.pool = None
+        _rel_primary = getattr(getattr(self, 'model_swap_insightface', None), '_roop_release_replay', None)
+        if callable(_rel_primary):
+            _rel_primary()
         self._dfm = None
         if getattr(self, '_native', None) is not None:
             self._native.release()

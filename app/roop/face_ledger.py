@@ -76,7 +76,7 @@ class FaceLedger:
         self.frames[frame] = tuple(r._replace(status=status, reason=reason, changed=0.0) for r in rows)
 
 
-def _review_rows(frames):
+def _review_rows(frames, max_lost_gap=45):
     """(frame, row) of every face that was, or may have been, wrongly left alone."""
     painted = {}
     for frame, rows in frames.items():
@@ -95,9 +95,15 @@ def _review_rows(frames):
             elif row.track in painted:      # this very track was swapped elsewhere in the clip
                 yield frame, row._replace(status=S.AMBIGUOUS_ID)
     for track, hits in painted.items():
-        for frame in range(min(hits), max(hits)):
-            if frame in frames and frame not in present[track]:
-                yield frame, FaceRow(track, None, S.NO_VISIBLE_FACE, LOST_BETWEEN, (), 0.0, 0)
+        ordered = sorted(set(hits))
+        for prev_f, next_f in zip(ordered, ordered[1:]):
+            # Only flag short dropouts between consecutive hits; tracks stitched across
+            # scene cuts otherwise generate tens of thousands of false LOST_BETWEEN rows.
+            if next_f - prev_f > max_lost_gap:
+                continue
+            for frame in range(prev_f + 1, next_f):
+                if frame in frames and frame not in present[track]:
+                    yield frame, FaceRow(track, None, S.NO_VISIBLE_FACE, LOST_BETWEEN, (), 0.0, 0)
 
 
 def build_report(ledger, video, frame_start, frame_count, fps, times=None):

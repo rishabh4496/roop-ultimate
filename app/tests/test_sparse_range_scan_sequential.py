@@ -77,6 +77,26 @@ class GpuThumbTest(unittest.TestCase):
         self.assertEqual(tuple(thumbs.shape), (2, 36, 64))
         self.assertAlmostEqual(float((thumbs[0] - thumbs[1]).abs().mean()), cpu, delta=1.0)
 
+    def test_batched_matching_shapes_and_heterogeneous_fallback(self):
+        rng = torch.Generator().manual_seed(0)
+        same = [torch.randint(0, 256, (3, 72, 128), dtype=torch.uint8, generator=rng) for _ in range(16)]
+        batched = gpu_luma_thumbs(same, torch)
+        ref = torch.stack([gpu_luma_thumbs([t], torch)[0] for t in same])
+        self.assertEqual(tuple(batched.shape), (16, 36, 64))
+        self.assertTrue(torch.allclose(batched, ref, atol=1e-5))
+
+        mixed = [
+            torch.full((3, 72, 128), 30, dtype=torch.uint8),
+            torch.full((3, 90, 160), 180, dtype=torch.uint8),
+        ]
+        out = gpu_luma_thumbs(mixed, torch)
+        self.assertEqual(tuple(out.shape), (2, 36, 64))
+        self.assertAlmostEqual(float(out[0].mean()), 30.0, delta=0.5)
+        self.assertAlmostEqual(float(out[1].mean()), 180.0, delta=0.5)
+
+        empty = gpu_luma_thumbs([], torch)
+        self.assertEqual(tuple(empty.shape), (0, 36, 64))
+
 
 class SequentialDemuxTest(unittest.TestCase):
     def test_every_frame_is_decoded_in_order_and_sampled_on_the_grid(self):
@@ -164,6 +184,33 @@ class SequentialDemuxTest(unittest.TestCase):
         reader = FakeReader([DARK] * 100)
         run_demux_hw(reader, 100, 6, lambda item: True, lambda: False)
         self.assertEqual(reader.batches, [1] + [6] * 16 + [3])          # every batch ends on a sample, none passes the end
+
+    def test_reads_scale_to_reader_buffer_size_keeping_stride_edges(self):
+        class BufferedReader(FakeReader):
+            buffer_size = 16
+
+        reader = BufferedReader([DARK] * 100)
+        got = []
+        info = run_demux_hw(reader, 100, 6, lambda item: got.append(item) or True, lambda: False)
+        self.assertEqual(reader.batches, [1] + [12] * 8 + [3])
+        self.assertEqual([i for _, i, _ in got], list(range(0, 100, 6)) + [99])
+        self.assertEqual({k for k, _, _ in got}, {'sample'})
+        self.assertEqual(info['event_samples'], 0)
+
+        # With a cut and an odd_frames blip inside a 12-frame batch: grid/shot edges stay 'sample', blip is 'event'.
+        values = [DARK] * 25
+        values[3] = DARK + 12     # blip between 0 and 6 -> 'event'
+        values[10] = DARK + 12    # blip between 6 and 12 -> 'event'
+        values[18:] = [BRIGHT] * 7
+        reader2 = BufferedReader(values)
+        got2 = []
+        info2 = run_demux_hw(reader2, len(values), 6, lambda item: got2.append(item) or True, lambda: False)
+        kinds = {i: k for k, i, _ in got2}
+        self.assertEqual(info2['scene_cuts'], [18])
+        for edge in (0, 6, 12, 17, 18, 24):
+            self.assertEqual(kinds[edge], 'sample', edge)
+        self.assertEqual(kinds[3], 'event')
+        self.assertEqual(kinds[10], 'event')
 
 
 class ShortAppearanceTest(unittest.TestCase):

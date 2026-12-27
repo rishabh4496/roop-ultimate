@@ -182,8 +182,15 @@ class TapNextFaceTubeTracker:
         before = [f for f in before if f < stretch.hard_first - EDGE] or before or clear
         after = [f for f in after if f > stretch.hard_last + EDGE] or after or clear
         ahead, back = _anchor(before, stretch.hard_first, quality), _anchor(after, stretch.hard_last, quality)
-        lanes = [(list(range(ahead, stretch.last + 1)), seeds[ahead]),
-                 (list(range(back, stretch.first - 1, -1)), seeds[back])]
+        if ahead > back:
+            # When only one side has clear seeds, keep anchors ordered so neither lane is empty.
+            ahead, back = back, ahead
+        # point_stage only consumes outputs between the opposite anchor bounds when they
+        # lie outside the hard interval; skip trailing rollout steps that would be discarded.
+        fwd_end = back if (back > stretch.hard_last and back >= ahead) else stretch.last
+        bwd_end = ahead if (ahead < stretch.hard_first and ahead <= back) else stretch.first
+        lanes = [(list(range(ahead, fwd_end + 1)), seeds[ahead]),
+                 (list(range(back, bwd_end - 1, -1)), seeds[back])]
         centres, sides = _path(boxes, stretch, MARGIN * self.size / FULL)
         n = stretch.last - stretch.first + 1
         points, vis = np.zeros((2, n, 24, 2)), np.zeros((2, n, 24))

@@ -6933,7 +6933,8 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             if expression_stage_active(payload.get) or payload.get('lipsync_enabled'):
                 _mode = 'heavy'
             roop_globals.execution_threads = roop_globals.CFG.resolve_threads(_mode)
-            print(f"[Auto Thread Selection] Resolved {roop_globals.execution_threads} threads for '{_mode}' workload mode.", flush=True)
+            _max_t = getattr(roop_globals.CFG, 'max_threads', None)
+            print(f"[Auto Thread Selection] Resolved {roop_globals.execution_threads} threads for '{_mode}' workload mode (auto_thread_selection=true overrides max_threads={_max_t}).", flush=True)
         else:
             roop_globals.execution_threads = roop_globals.CFG.max_threads
         roop_globals.color_transfer_mode = payload.get("color_transfer_mode", roop_globals.CFG.color_transfer_mode)
@@ -7289,6 +7290,14 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
                 release_resources()
             except (AttributeError, OSError, RuntimeError, TypeError) as _degrade_error:
                 _swallowed("api.py:_run_swap.release_resources", _degrade_error, "cleanup continued")
+            else:
+                try:
+                    import torch as _torch
+                    if _torch.cuda.is_available():
+                        _free_b, _tot_b = _torch.cuda.mem_get_info()
+                        print(f"[Memory] stage=phase3:after-release-resources vram_free={_free_b / 2**30:.4f}GB vram_total={_tot_b / 2**30:.4f}GB", flush=True)
+                except Exception:
+                    pass
         # Safety net: normally end_processing() clears this, but if batch_process
         # raised before reaching it, clear here so a later terminal Ctrl-C doesn't
         # block in destroy() waiting on a batch that's no longer running.

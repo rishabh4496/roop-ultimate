@@ -88,6 +88,9 @@ _BATCH_BAND: Tuple[int, int, int] = (1, 8, 16)
 # batched caller is ever added; every card rebuilds the engine once.
 _BATCH_BAND_OVERRIDES: Dict[str, Tuple[int, int, int]] = {
     "codeformer.fp16": (1, 1, 1),
+    # Mask_FaceParser / Mask_RealityUX always feed one 512x512 face crop at a time;
+    # the generic (1, 8, 16) band sized TRT activation buffers for batch 16 across 2 pooled contexts.
+    "resnet18": (1, 1, 1),
 }
 
 _DEFAULT_SPATIAL_BAND: Tuple[int, int, int] = (128, 256, 512)

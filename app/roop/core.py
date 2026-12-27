@@ -2043,8 +2043,11 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                             metadata=_synth.metadata_tags() if _synth.label_enabled() else None)
                         roop.globals.last_finalize.append(_fin)
                         from roop import terminal_dashboard as _dash
+                        _full_decode_s = ((_fin.get('full_decode') or {}).get('elapsed_s') or 0)
                         _dash.s4_step('audio remux', _fin.get('mux_s'))
                         _dash.s4_step('output verification', ((_fin.get('verify') or {}).get('probe_ms') or 0) / 1000.0)
+                        if _full_decode_s:
+                            print(f"[Finalize] mux={(_fin.get('mux_s') or 0):.1f}s full_decode={_full_decode_s:.1f}s", flush=True)
                         _dash.s4_end(ok=bool(_fin.get('ok')))
                         if not _fin['ok']:
                             update_status(f'FINALIZE FAILED for {os.path.basename(destination)}: '

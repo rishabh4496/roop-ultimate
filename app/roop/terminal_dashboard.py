@@ -1925,6 +1925,11 @@ class TerminalProgressManager:
                 label = s.get("phase") or label
                 done, total = s["done"], s["total"]
                 since, ended = wall_to_mono(s["since"]), wall_to_mono(s["ended"])
+                if s2_state == DONE:
+                    # While running, keep the active phase's start so rate/ETA stay accurate;
+                    # once S2 finishes, span from the first sub-stage so Pre-scan time isn't lost.
+                    sub_starts = [wall_to_mono(sub_s["since"]) for _, _, _, sub_s in subs if sub_s.get("since") is not None]
+                    since = min((t for t in sub_starts if t is not None), default=since)
                 if s["state"] in (DONE, RESTORED):
                     pct = 100.0
                 elif total:

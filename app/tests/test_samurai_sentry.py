@@ -12,6 +12,7 @@ import sys
 import time
 from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -572,6 +573,101 @@ def test_hd_speed_and_memory(ready):
     left = torch.cuda.memory_allocated()
     print(f"after close(): {left / 2**20:.1f} MB still allocated by torch")
     assert left < 100 * 2**20
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# lane batches and substage timings: no model, the network steps are stubs and the bookkeeping is the real code
+# --------------------------------------------------------------------------------------------------------------------
+def _bare_tracker(torch, max_lanes=8):
+    it = object.__new__(ss.SamuraiSentryTracker)
+    it._t, it.device, it.dtype, it.size, it.grid = torch, torch.device("cpu"), torch.bfloat16, 512, 32
+    it.model = SimpleNamespace()                                  # not None: track_shots checks it, nothing else reads it
+    it.max_lanes = max_lanes
+    it.stats = {"frames": 0, "windows": 0, "admitted": 0, "refused": {}, "rejected_jumps": 0, "coasted": 0,
+                "seconds": 0.0, "feed_wait_s": 0.0, "encode_s": 0.0, "propagate_s": 0.0, "finish_s": 0.0}
+    it._sharpness = lambda window, frame, box: 1.0
+    it._encode = lambda images: None
+    return it
+
+
+def _plain_lanes(count, last=99):
+    """`count` lanes in the middle of a 100-frame window, forward and backward, as `_start` makes them."""
+    lanes = []
+    for i in range(count):
+        step = 1 if i % 2 == 0 else -1
+        start = ss._Found(1.0, np.array([100.0, 100, 180, 200]), 1.0, False, False, None)
+        lanes.append(ss._Lane(ss.Person(1 + i // 6, ss.BYSTANDER), ss._Note(50, None, None), start, step,
+                              last if step > 0 else 0, 500.0))
+    return lanes
+
+
+def test_max_lanes_is_16_on_a_card_with_10_gb_or_more_and_8_otherwise(monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.delenv("ROOP_SAM2_MAX_LANES", raising=False)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    for gb, want in ((12, 16), (10, 16), (9.9, 8), (6, 8)):
+        monkeypatch.setattr(torch.cuda, "get_device_properties",
+                            lambda d, gb=gb: SimpleNamespace(total_memory=int(gb * 2 ** 30)))
+        assert ss._max_lanes(torch.device("cuda:0")) == want, gb
+    assert ss._max_lanes(torch.device("cpu")) == ss.MAX_LANES == 8
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert ss._max_lanes(torch.device("cuda:0")) == 8
+
+
+def test_the_env_override_sets_the_lane_batch(monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.setenv("ROOP_SAM2_MAX_LANES", "4")
+    assert ss._max_lanes(torch.device("cpu")) == 4
+    for junk in ("0", "many", "-2"):
+        monkeypatch.setenv("ROOP_SAM2_MAX_LANES", junk)
+        assert ss._max_lanes(torch.device("cpu")) == ss.MAX_LANES, junk
+
+
+def test_advance_takes_16_lanes_per_batch_on_a_big_card_and_8_on_a_small_one():
+    torch = pytest.importorskip("torch")
+    from collections import deque
+    for cap, want in ((16, [16, 16, 4]), (8, [8, 8, 8, 8, 4])):
+        it = _bare_tracker(torch, max_lanes=cap)
+        it._seeds = {1: {10: (np.array([100.0, 100, 180, 200]), 0.9)}}
+        it._usual = {1: deque(maxlen=300)}
+        it._start = lambda window, starts, persons, found: _plain_lanes(36)   # 36 directional lanes, one start
+        it._plan_lanes = lambda lanes, first, last: None
+        sizes = []
+
+        def advance(window, batch, found):
+            sizes.append(len(batch))
+            for lane in batch:
+                lane.frame = lane.stop + lane.step               # done after this one call
+
+        it._advance = advance
+        it._window(SimpleNamespace(images=[], times=None), 0, 99, {}, {})
+        assert sizes == want, (cap, sizes)
+
+
+def test_substage_timings_are_counted_and_printed(capsys):
+    torch = pytest.importorskip("torch")
+    it = _bare_tracker(torch)
+    it._start = lambda window, starts, persons, found: []            # no lanes: encode and finish still run
+    it._encode = lambda images: time.sleep(0.02)
+    it._finish = lambda frames, found, persons, shape: (time.sleep(0.01), [(f, {}) for f in frames])[1]
+
+    class Feed:
+        shape = (270, 480)
+
+        def read(self, first, last):
+            time.sleep(0.01)
+            n = last - first + 1
+            return SimpleNamespace(first=first, images=[None] * n, times=np.arange(first, last + 1) / 25.0)
+
+    persons = [ss.Person(1, ss.TARGET)]
+    seeds = [ss.Seed(1, 3, np.array([200.0, 100, 280, 220]), 0.9)]
+    out = list(it.track_shots(Feed(), [(0, 9, persons, seeds)]))
+    assert [f for f, _ in out] == list(range(10))
+    s = it.stats
+    assert s["feed_wait_s"] >= 0.009 and s["encode_s"] >= 0.015 and s["finish_s"] >= 0.009, s
+    assert s["propagate_s"] >= 0.0 and s["seconds"] >= s["finish_s"]
+    line = capsys.readouterr().out
+    assert "[SAM2] timing: feed=" in line and " encode=" in line and " prop=" in line and " finish=" in line, line
 
 
 def load_tests(loader, tests, pattern):

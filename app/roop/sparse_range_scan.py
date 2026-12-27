@@ -31,6 +31,7 @@ decode errors, a stream that ends before the window does, user stop) fails SAFE 
 
 from __future__ import annotations
 
+import inspect
 import math
 import os
 import threading
@@ -272,11 +273,29 @@ class ShotLedger:
 
 
 def gpu_luma_thumbs(tensors: Sequence[Any], torch: Any) -> Any:
-    """(n, 36, 64) float32 luma of n CUDA ``(3, H, W)`` RGB frames: one pooling kernel per frame, no host sync.
-    The same 64x36 area-averaged luma the cv2 path compares (``luma_thumb``), so ``CUT_DELTA_Y`` means the same."""
+    """(n, 36, 64) float32 luma of n CUDA ``(3, H, W)`` RGB frames: batched pooling kernel(s), no host sync.
+    The same 64x36 area-averaged luma the cv2 path compares (``luma_thumb``), so ``CUT_DELTA_Y`` means the same.
+    Stacks matching shapes into a single GPU pooling/luma op (chunked only when float32 staging would exceed
+    512 MiB, e.g. 4K on a 6 GB card); falls back per-frame when shapes, dtypes, or devices differ."""
+    target_hw = (CUT_THUMB_SIZE[1], CUT_THUMB_SIZE[0])
+    if not tensors:
+        return torch.empty((0, target_hw[0], target_hw[1]), dtype=torch.float32)
+    shape0 = tuple(tensors[0].shape)
+    dtype0 = tensors[0].dtype
+    device0 = tensors[0].device
+    if all(tuple(t.shape) == shape0 and t.dtype == dtype0 and t.device == device0 for t in tensors[1:]):
+        bytes_per_frame = max(1, int(tensors[0].numel()) * 4)
+        max_chunk = max(1, (512 * 1024 * 1024) // bytes_per_frame)
+        chunks = []
+        for start in range(0, len(tensors), max_chunk):
+            batch = torch.stack(tensors[start:start + max_chunk], dim=0)
+            small = torch.nn.functional.adaptive_avg_pool2d(batch.float(), target_hw)
+            chunks.append(0.299 * small[:, 0] + 0.587 * small[:, 1] + 0.114 * small[:, 2])
+            del batch, small
+        return chunks[0] if len(chunks) == 1 else torch.cat(chunks, dim=0)
     out = []
     for t in tensors:
-        small = torch.nn.functional.adaptive_avg_pool2d(t.unsqueeze(0).float(), (CUT_THUMB_SIZE[1], CUT_THUMB_SIZE[0]))[0]
+        small = torch.nn.functional.adaptive_avg_pool2d(t.unsqueeze(0).float(), target_hw)[0]
         out.append(0.299 * small[0] + 0.587 * small[1] + 0.114 * small[2])
     return torch.stack(out)
 
@@ -306,21 +325,25 @@ def odd_frames(thumbs: np.ndarray, lo: int, hi: int) -> List[int]:
 
 def _demux(read_batch: Callable[[int], Sequence[Any]], thumbs_of: Callable[[Sequence[Any]], np.ndarray],
            total_frames: int, stride: int, put: Callable[[Tuple[str, int, Optional[np.ndarray]]], bool],
-           stopped: Callable[[], bool], ledger: Optional[ShotLedger], info: Dict[str, Any]) -> Dict[str, Any]:
+           stopped: Callable[[], bool], ledger: Optional[ShotLedger], info: Dict[str, Any],
+           batch_size: Optional[int] = None) -> Dict[str, Any]:
     """Decode every frame of the window once, in order, and hand the ones a detector must see to ``put``.
 
     Sampled: every ``stride``-th frame, the first and the last frame of every shot, the window's last frame, and the
     frames in between that look like neither neighbour (``odd_frames``). Every frame is compared with the one before it,
     so a cut is an exact frame. Each batch ends on a sample: a batch is all that has to be held to judge the frames
-    between two samples. ``put(('sample', clip_relative_index, bgr_or_None))`` returns False when the scan was stopped."""
+    between two samples. ``put((kind, clip_relative_index, bgr_or_None))`` returns False when the scan was stopped;
+    ``kind`` is ``'sample'`` for base-stride / shot-edge frames and ``'event'`` for ``odd_frames`` samples."""
     info.update(decoded=0, samples=0, event_samples=0, cuts=0, read_failures=0, stopped=False, scene_cuts=[])
+    stride = max(1, int(stride))
+    step = stride if batch_size is None else max(1, int(batch_size))
     prev: Optional[np.ndarray] = None       # thumbnail of the last frame of the batch before: a sample
     shot = idx = 0
     while idx < total_frames:
         if stopped():
             info['stopped'] = True
             break
-        frames = read_batch(1 if prev is None else min(stride, total_frames - idx))
+        frames = read_batch(1 if prev is None else min(step, total_frames - idx))
         if not len(frames):
             break
         seq = thumbs_of(frames)
@@ -335,8 +358,15 @@ def _demux(read_batch: Callable[[int], Sequence[Any]], thumbs_of: Callable[[Sequ
                 shot += 1
                 info['cuts'] += 1
                 info['scene_cuts'].append(base + lo)
-            odd = odd_frames(seq, lo, end - 1)
-            for pos in sorted({lo, end - 1, *odd}):
+            # When batching multiple strides, keep every stride boundary as a 'sample' edge and run
+            # odd_frames between consecutive grid/shot edges so moving B-roll matches the per-stride schedule.
+            grid_splits = [p for p in range(lo + 1, end - 1) if (base + p) % stride == 0]
+            sub_pts = [lo, *grid_splits, end - 1]
+            edge_set = set(sub_pts)
+            odd_set = set()
+            for sa, sb in zip(sub_pts, sub_pts[1:]):
+                odd_set.update(odd_frames(seq, sa, sb))
+            for pos in sorted(edge_set | odd_set):
                 i = base + pos
                 if i < idx or (ledger is not None and ledger.resolved(shot)):
                     continue        # sampled with the batch before, or in a shot already known to be active
@@ -348,9 +378,10 @@ def _demux(read_batch: Callable[[int], Sequence[Any]], thumbs_of: Callable[[Sequ
                     bgr = None
                 if ledger is not None:
                     ledger.register(i, shot)
+                is_odd = pos in odd_set
                 info['samples'] += 1
-                info['event_samples'] += pos in odd
-                if not put(('sample', i, bgr)):
+                info['event_samples'] += is_odd
+                if not put(('event' if is_odd else 'sample', i, bgr)):
                     info['stopped'] = True
                     break
             if info['stopped']:
@@ -410,10 +441,18 @@ def run_demux_hw(reader: Any, total_frames: int, stride: int,
         reader.consumed()       # thumbnails and samples are on the host: wait for this thread, not for the detectors too
         return reader.read_batch(n)
 
+    stride = max(1, int(stride))
+    buf = getattr(reader, 'buffer_size', None)
+    if isinstance(buf, int) and not isinstance(buf, bool) and buf > 0:
+        batch_size = (buf // stride) * stride if buf >= stride else buf
+    else:
+        batch_size = stride
+
     return _demux(read_batch,
                   lambda frames: gpu_luma_thumbs([f.tensor for f in frames], torch).cpu().numpy(),
-                  total_frames, max(1, int(stride)), put, stopped, ledger,
-                  dict(start_mismatch=False, decode_backend='nvdec_sequential'))
+                  total_frames, stride, put, stopped, ledger,
+                  dict(start_mismatch=False, decode_backend='nvdec_sequential'),
+                  batch_size=batch_size)
 
 
 # --------------------------------------------------------------------------------------
@@ -461,16 +500,19 @@ class FaceAnalyserProbe:
                 frame, det_thresh=self.det_floor, embed=self.target_matrix is not None, turn=turn)
         return frame_is_positive(faces, self.det_floor, self.target_matrix, self.sim_floor)
 
-    def positive(self, frame: np.ndarray) -> bool:
-        """Upright pass, then (when ``rescue``) one pass per cardinal turn until one is positive.
+    def positive(self, frame: np.ndarray, allow_turns: bool = True) -> bool:
+        """Upright pass, then (when ``rescue`` and ``allow_turns``) one pass per cardinal turn until one is positive.
 
         The trigger for the turns is "the upright pass was not POSITIVE", not "it found nothing": at
         the relaxed pre-scan floor a junk 0.42 detection makes the frame non-empty, which would switch
-        the rescue off exactly when it is needed (a real inverted face was one turn away)."""
+        the rescue off exactly when it is needed (a real inverted face was one turn away).
+        ``allow_turns=False`` is used on ``odd_frames`` event samples so moving non-target B-roll does
+        not pay 4x detector passes per frame; rotated faces are still checked on every base stride ``S``
+        sample and shot edge."""
         from roop import face_util
         if self._pass(frame, None):
             return True
-        return self.rescue and any(self._pass(frame, turn) for turn in face_util.PRESCAN_TURNS)
+        return self.rescue and allow_turns and any(self._pass(frame, turn) for turn in face_util.PRESCAN_TURNS)
 
     @property
     def targeted(self) -> bool:
@@ -665,6 +707,15 @@ def scan_active_ranges(
                 if is_fatal_cuda_error(exc):
                     raise
 
+        try:
+            _sig = inspect.signature(probe.positive)
+            _probe_takes_allow_turns = (
+                'allow_turns' in _sig.parameters
+                or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in _sig.parameters.values())
+            )
+        except (TypeError, ValueError):
+            _probe_takes_allow_turns = False
+
         work_q: Queue = Queue(maxsize=worker_count * 2)
         result_q: Queue = Queue()
         fatal_errors: List[BaseException] = []
@@ -720,7 +771,13 @@ def scan_active_ranges(
                         continue
                     t_det = time.perf_counter()
                     try:
-                        result_q.put((kind, idx, bool(probe.positive(frame)), False))
+                        # Skip the 3 rotated rescue turns on odd_frames ('event') samples only;
+                        # base stride S and shot-edge ('sample') frames keep all 3 rescue turns.
+                        if _probe_takes_allow_turns:
+                            is_pos = bool(probe.positive(frame, allow_turns=(kind != 'event')))
+                        else:
+                            is_pos = bool(probe.positive(frame))
+                        result_q.put((kind, idx, is_pos, False))
                     except Exception as exc:
                         _swallowed("sparse_range_scan:detect", exc, "sample frame skipped")
                         from roop.gpu_recovery import is_fatal_cuda_error
@@ -757,7 +814,7 @@ def scan_active_ranges(
             if positive:
                 positives.append(idx)
                 ledger.mark_positive(idx)
-            if kind == 'sample':
+            if kind in ('sample', 'event'):
                 samples_done += 1
                 if progress_cb is not None:
                     try:

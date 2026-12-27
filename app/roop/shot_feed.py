@@ -3,11 +3,11 @@
 A window is a span of frames squashed to S x S on the GPU, with a sharpness score per frame. Consecutive
 windows share their overlap: the frames already on the device are copied, not decoded again.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 import subprocess
-from typing import Any, Callable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -67,10 +67,15 @@ class Window:
     images: torch.Tensor     # (N, 3, S, S) uint8 RGB on the feed's device
     sharp: np.ndarray        # (N, GRID, GRID) float32
     times: np.ndarray        # (N,) float64 seconds of each frame in the source
+    _gray_cache: Dict[int, np.ndarray] = field(default_factory=dict, repr=False, compare=False)
 
     def gray(self, frame: int) -> np.ndarray:
         """The grey S x S picture (uint8, C-contiguous) of read() index `frame`."""
-        return np.ascontiguousarray(_grey(self.images[frame - self.first]).to(torch.uint8).cpu().numpy())
+        hit = self._gray_cache.get(frame)
+        if hit is None:
+            hit = np.ascontiguousarray(_grey(self.images[frame - self.first]).to(torch.uint8).cpu().numpy())
+            self._gray_cache[frame] = hit
+        return hit
 
 
 class _ArrayDecoder:

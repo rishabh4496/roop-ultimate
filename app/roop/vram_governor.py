@@ -316,7 +316,14 @@ def estimate_budget_mb(job: JobSpec, batch_cap: int, gpen_size: Optional[int]) -
                         * max(1, int(job.swap_contexts)))
     parts['detector'] = _slot_mb('detector', job.detector_size) * max(1, int(job.detmask_contexts))
     masks = [m for m in job.mask_engines if m and m != 'None']
-    parts['masks'] = sum(_slot_mb('mask:' + m, 256) for m in masks) * max(1, int(job.detmask_contexts))
+    def _mask_mb(name: str) -> float:
+        # RealityUX runs both XSeg (256 px) and BiSeNet (512 px) inside one engine.
+        if name == 'mask_realityux':
+            return _slot_mb('mask:xseg', 256) + _slot_mb('mask:bisenet', 512)
+        if name in ('mask_faceparser', 'mask_bisenet'):
+            return _slot_mb('mask:bisenet', 512)
+        return _slot_mb('mask:' + name, 256)
+    parts['masks'] = sum(_mask_mb(m) for m in masks) * max(1, int(job.detmask_contexts))
     if gpen_size:
         parts['enhancer'] = _slot_mb('enhancer:gpen', gpen_size) * max(1, int(job.enhancer_contexts))
     elif str(job.enhancer) in _ENHANCER_INPUT:

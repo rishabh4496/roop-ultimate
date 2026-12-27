@@ -57,6 +57,31 @@ def measure_primary():
         _frame.measure_primary = saved
 
 
+_report_lock = threading.Lock()
+_reported = set()
+_replay_counts = {}
+
+
+@contextmanager
+def exempt_deadline():
+    """Skip the per-frame inference deadline during cold engine warmup builds.
+
+    Output validation still runs, and real render calls keep the watchdog.
+    """
+    saved = getattr(_frame, 'exempt_deadline', False)
+    _frame.exempt_deadline = True
+    try:
+        yield
+    finally:
+        _frame.exempt_deadline = saved
+
+
+def replay_counts():
+    """Return a snapshot of how many times each tag replayed on CUDA."""
+    with _report_lock:
+        return dict(_replay_counts)
+
+
 @contextmanager
 def allow_batch_split(size):
     saved = getattr(_frame, 'batch_size', 1)
@@ -69,6 +94,7 @@ def allow_batch_split(size):
 
 def _report(tag, error):
     with _report_lock:
+        _replay_counts[tag] = _replay_counts.get(tag, 0) + 1
         if tag in _reported:
             return
         _reported.add(tag)
@@ -107,10 +133,11 @@ def validate(outputs, reject_zero=True):
 def run_with_cuda_replay(tag, primary, replay, *, timeout=30.0):
     if getattr(_frame, 'measure_primary', False):
         return primary()
+    skip_deadline = bool(getattr(_frame, 'exempt_deadline', False))
     started = time.monotonic()
     try:
         result = validate(primary())
-        if time.monotonic() - started >= timeout:
+        if not skip_deadline and time.monotonic() - started >= timeout:
             raise TimeoutError('TensorRT inference deadline exceeded')
         return result
     except Exception as error:
@@ -235,6 +262,15 @@ def cuda_replay_session(model, providers):
     options.pop('user_compute_stream', None)
     options.pop('has_user_compute_stream', None)
     options['enable_cuda_graph'] = '0'
+    # A replay session is single-operation recovery, not a pooled render session;
+    # keep its ORT arena bounded so a rare fallback cannot reserve 10 GiB.
+    try:
+        _limit = int(options.get('gpu_mem_limit', 0) or 0)
+    except (TypeError, ValueError):
+        _limit = 0
+    _replay_cap = 3 * 1024 * 1024 * 1024
+    if _limit <= 0 or _limit > _replay_cap:
+        options['gpu_mem_limit'] = str(_replay_cap)
     # Stage 3: the replay is the FP32 re-run of a frame the TensorRT engine got wrong, so it must not drop to
     # TF32 (10-bit mantissa) convolutions, which the chain's CUDA entry enables for speed. A replay is rare
     # (one per failed operation), so strict FP32 costs nothing that matters.
@@ -281,12 +317,19 @@ def guard_session(session, model=None, providers=None, tag=None):
                 fallback = cuda_replay_session(model, providers)
             return fallback
 
+    def release_replay():
+        nonlocal fallback
+        with lock:
+            fallback = None
+
     def call(primary, replay, run_options):
         if getattr(_frame, 'measure_primary', False):
             return primary(run_options)
         options = run_options if run_options is not None else ort.RunOptions()
 
         def watched():
+            if getattr(_frame, 'exempt_deadline', False):
+                return primary(options)
             with _deadlines.watch(options, timeout):
                 return primary(options)
 
@@ -318,6 +361,7 @@ def guard_session(session, model=None, providers=None, tag=None):
 
     session.disable_fallback()
     session._roop_trt_guard = True
+    session._roop_release_replay = release_replay
     session.run = run
     session.io_binding = io_binding
     session.run_with_iobinding = run_bound

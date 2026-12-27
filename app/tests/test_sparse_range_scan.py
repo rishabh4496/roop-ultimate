@@ -558,6 +558,43 @@ class FaceAnalyserProbeTest(unittest.TestCase):
         self.assertFalse(probe.positive(self.FRAME))
         self.assertEqual([t for t, _, _ in calls], [None])
 
+    def test_allow_turns_false_skips_rotated_passes_even_when_rescue_on(self):
+        probe, calls = self._probe_with({"180": [PositiveGateTest.F(det_score=0.9)]},
+                                        det_floor=0.45, rescue=True)
+        self.assertFalse(probe.positive(self.FRAME, allow_turns=False))
+        self.assertEqual([t for t, _, _ in calls], [None])
+        calls.clear()
+        self.assertTrue(probe.positive(self.FRAME, allow_turns=True))
+        self.assertEqual([t for t, _, _ in calls], [None, "clockwise", "anticlockwise", "180"])
+
+    def test_scan_passes_allow_turns_false_only_for_odd_frames(self):
+        class RecordingProbe:
+            targeted = False
+
+            def __init__(self):
+                self.calls = []
+                self._lock = threading.Lock()
+
+            def prepare(self):
+                return 1
+
+            def positive(self, frame, allow_turns=True):
+                if threading.current_thread().name.startswith('sparse_det'):
+                    with self._lock:
+                        self.calls.append((int(frame[0, 0, 0]), allow_turns))
+                return False
+
+        # Frame 0..39 dark (20); frame 15 has a luma blip of 32 (delta 12 > EVENT_DELTA_Y, < CUT_DELTA_Y),
+        # so odd_frames picks 15 while grid samples are 0, 6, 12, 18, 24, 30, 36, 39.
+        values = [DARK] * 40
+        values[15] = DARK + 12
+        probe = RecordingProbe()
+        scan_active_ranges('', capture=FakeCap(values, fps=30.0), detector=probe)
+        by_val = dict(probe.calls)
+        self.assertIn(DARK + 12, by_val)
+        self.assertFalse(by_val[DARK + 12])
+        self.assertTrue(by_val[DARK])
+
     def test_stage1_never_reaches_the_cudnn_probe(self):
         # cudnn_algo.probe is only reached for SUSPECT_MODEL_KEYS (enhancers) via
         # precision_policy; the analyser's keys are not among them.

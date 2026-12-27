@@ -24,6 +24,7 @@ Written from the papers (SAMURAI, arXiv 2411.11922; SENTRY); no code of either. 
 """
 from __future__ import annotations
 
+import os
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -52,8 +53,21 @@ MEMORY = 7
 ANCHORS, ANCHOR_SPACING = 3, 100
 WINDOW, OVERLAP = 300, 15           # frames on the GPU at a time: 2 MB of features and 0.8 MB of picture each
 ENCODE_BATCH = 4                    # 8 is 5% faster and needs 0.4 GB more
-MAX_LANES = 8
+MAX_LANES = 8                       # anchors per `_start` call; lanes per `_advance` unless `_max_lanes` allows more
 MASK_SIDE = 640                     # longest side of the masks handed on
+
+
+def _max_lanes(device) -> int:
+    """Lanes per `_advance` batch: 16 on a CUDA card with 10 GB or more (a 36-lane window is 3 batches, not 5), else
+    MAX_LANES. ROOP_SAM2_MAX_LANES overrides it."""
+    env = os.environ.get("ROOP_SAM2_MAX_LANES", "").strip()
+    if env.isdigit() and int(env) >= 1:
+        return int(env)
+    import torch
+    if torch.device(device).type == "cuda" and torch.cuda.is_available():
+        if torch.cuda.get_device_properties(device).total_memory >= 10 * 2 ** 30:
+            return 16
+    return MAX_LANES
 
 
 @dataclass(frozen=True)
@@ -342,11 +356,14 @@ class SamuraiSentryTracker:
         # bfloat16 needs Ampere; is_bf16_supported() also says yes for cards that only emulate it, slowly
         native = self.device.type != "cuda" or torch.cuda.get_device_capability(self.device)[0] >= 8
         self.dtype = torch.bfloat16 if native else torch.float16
+        self.max_lanes = _max_lanes(self.device)
         self._features: Optional[List[Any]] = None
         self._flow: Optional[Any] = None
         self._no_prompt: Optional[Tuple[Any, Any, Any]] = None
+        # wall seconds per substage; host clocks, see `_window`
         self.stats: Dict[str, Any] = {"frames": 0, "windows": 0, "admitted": 0, "refused": {}, "rejected_jumps": 0,
-                                      "coasted": 0, "seconds": 0.0}
+                                      "coasted": 0, "seconds": 0.0, "feed_wait_s": 0.0, "encode_s": 0.0,
+                                      "propagate_s": 0.0, "finish_s": 0.0}
 
     def close(self) -> None:
         if self.model is None:
@@ -378,7 +395,9 @@ class SamuraiSentryTracker:
         with ThreadPoolExecutor(1, thread_name_prefix="shot-feed") as ahead:
             coming = ahead.submit(feed.read, *plan[0][2][0]) if plan else None
             for i, ((first, last, persons, seeds), k, spans) in enumerate(plan):
+                waited = time.perf_counter()
                 window = coming.result()
+                self.stats["feed_wait_s"] += time.perf_counter() - waited
                 if i + 1 < len(plan):
                     coming = ahead.submit(feed.read, *plan[i + 1][2][plan[i + 1][1]])
                 (a, b), n = spans[k], len(window.images)
@@ -411,11 +430,16 @@ class SamuraiSentryTracker:
                     seen = [(f, p[pid]) for f, p in held.items() if pid in p and p[pid].pointer is not None]
                     if seen:
                         carried[pid] = max(seen, key=lambda item: item[1].score)
+                finishing = time.perf_counter()
                 out = self._finish(range(a, border), found, by_id, (height, width))
+                self.stats["finish_s"] += time.perf_counter() - finishing
                 self.stats["seconds"] += time.perf_counter() - started
                 self.stats["frames"] += len(out)
                 self.stats["windows"] += 1
                 yield from out
+        t = self.stats
+        print(f"[SAM2] timing: feed={t['feed_wait_s']:.1f}s encode={t['encode_s']:.1f}s "
+              f"prop={t['propagate_s']:.1f}s finish={t['finish_s']:.1f}s", flush=True)
 
     def _window(self, window, first, last, persons, carried) -> Dict[int, Dict[int, _Found]]:
         torch = self._t
@@ -434,16 +458,22 @@ class SamuraiSentryTracker:
                     starts.append((pid, f, seen.box, seen))
             if not starts:
                 return found
+            # shortcut: host wall clock; the GPU is not synchronised here, so encode's GPU work is counted in propagate
+            # until the first read-back. A sync per stage would change the speed being measured. Upgrade: CUDA events.
+            encoding = time.perf_counter()
             self._encode(window.images)
+            self.stats["encode_s"] += time.perf_counter() - encoding
             self._window_times = window.times
+            propagating = time.perf_counter()
             lanes: List[_Lane] = []
             for i in range(0, len(starts), MAX_LANES):
                 lanes += self._start(window, starts[i:i + MAX_LANES], persons, found)
             self._plan_lanes(lanes, first, last)
             lanes = sorted((lane for lane in lanes if not lane.done), key=lambda x: (x.anchor.frame, x.step))
             while lanes:
-                self._advance(window, lanes[:MAX_LANES], found)
+                self._advance(window, lanes[:self.max_lanes], found)
                 lanes = [lane for lane in lanes if not lane.done]
+            self.stats["propagate_s"] += time.perf_counter() - propagating
         return found
 
     @staticmethod

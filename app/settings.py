@@ -2002,11 +2002,11 @@ class Settings:
                     max_cap = min(cores, 8)
 
                 if mode == 'heavy':
-                    return int(min(max_cap, max(4, int(vram_gb / 1.5))))
+                    return int(min(max_cap, max(4, round(vram_gb / 1.5))))
                 elif mode == 'enhanced':
-                    return int(min(max_cap, max(6, int(vram_gb / 1.0))))
+                    return int(min(max_cap, max(6, round(vram_gb / 1.0))))
                 else:
-                    return int(min(max_cap, max(8, int(vram_gb / 0.75))))
+                    return int(min(max_cap, max(8, round(vram_gb / 0.75))))
         except Exception as _degrade_error:
             _swallowed("settings.py:1062", _degrade_error, "fallback continued")
             pass
