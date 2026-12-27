@@ -1,5 +1,7 @@
 # Benchmarks and validation
 
+> Some one-off scripts named below were removed on 2026-12-27. Their last version is in commit `76861598`: `git show 76861598:<path>`.
+
 How performance and quality are measured on the two validation targets (RTX 4070 12 GB
 desktop and RTX 3060 Laptop 6 GB). Moved here from the README on 2026-09-22; the text is
 unchanged. The maintained result tables are
