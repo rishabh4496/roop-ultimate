@@ -1390,6 +1390,78 @@ def test_speed_and_memory():
             assert peak <= 1536
 
 
+def test_adaptive_clear_stays_strict_and_fallback_excludes_raw_spikes_and_invented():
+    # Blur, turn, jump, mild lower_face are excluded from strict clear, but allowed as fallback.
+    blurred = hs.signs(still(60, **{"30": dict(sharp=20.0), "31": dict(sharp=20.0)}), 0, 59, adaptive=True)
+    assert not blurred.hard.any()
+    assert not blurred.clear[30] and not blurred.clear[31]
+    assert blurred.fallback[30] and blurred.fallback[31]
+
+    turned = hs.signs({f: face_at(yaw=0.0 if f < 30 else 25.0) for f in range(60)}, 0, 59, adaptive=True)
+    assert not turned.hard.any() and not turned.clear[30] and turned.fallback[30]
+
+    jumped = still(60)
+    jumped[30]["kps"][0] += (30.0, 0.0)
+    j = hs.signs(jumped, 0, 59, adaptive=True)
+    assert not j.hard.any() and not j.clear[30] and j.fallback[30]
+
+    e = eye_distance(own_head())
+    mild_lower = {f: face_at(lower=lower_offset(range(16, 24), (0.0, 0.16 * e)) if f in (30, 31) else None) for f in range(60)}
+    ml = hs.signs(mild_lower, 0, 59, adaptive=True)
+    assert not ml.hard.any() and not ml.clear[30] and ml.fallback[30]
+
+    # Single-frame spikes of raw adaptive signs or invented frames are excluded from BOTH clear AND fallback.
+    for kw, ov in ((dict(_interpolated=True), None), (dict(score=0.5), None), ({}, {30: 0.2})):
+        s = hs.signs(still(60, **({"30": kw} if kw else {})), 0, 59, overlap=ov, adaptive=True)
+        assert not s.hard.any() and not s.clear[30] and not s.fallback[30], (kw, ov)
+
+    # Mild look (28) is fallback only; strong look spike (55, 1 frame) is neither clear nor fallback.
+    for delta, in_fb in ((28, True), (55, False)):
+        rng = np.random.default_rng(7)
+        base = rng.uniform(-40, 40, hs.LOOK_CELLS[0] * hs.LOOK_CELLS[1])
+        seq = np.tile(base, (80, 1))
+        seq[35] = base + delta
+        faces = still(80)
+        for f, lk in enumerate(seq.round().astype(np.int16)):
+            faces[f]["_look"] = lk
+        s = hs.signs(faces, 0, 79, adaptive=True)
+        assert not s.hard[35] and not s.clear[35] and bool(s.fallback[35]) is in_fb
+
+    # Default adaptive=False leaves fallback as None (bit-identical to before).
+    assert hs.signs(still(60), 0, 59).fallback is None
+
+
+def test_point_stage_uses_strict_clear_first_and_fallback_only_when_empty():
+    # 1) When strict clear frames exist, fallback frames are NOT passed as clear anchors.
+    faces = job_faces(120, HARD)
+    seen = {f: faces[f][0] for f in range(120)}
+    stretch = hs.Stretch(32, 87, 40, 79, tuple(range(32, 36)), fallback=tuple(range(32, 40)) + tuple(range(80, 88)))
+    tracker = TrueTracker()
+    ps.run([ps.Job(seen, [stretch], {}, 1, {})], None, tracker)
+    assert tracker.seen[0].clear == tuple(range(32, 36))
+
+    # 2) When a stretch has no strict clear frame, fallback frames are used.
+    stretch_fb = hs.Stretch(32, 87, 40, 79, (), fallback=tuple(range(32, 40)) + tuple(range(80, 88)))
+    tracker_fb = TrueTracker()
+    report_fb = ps.run([ps.Job(seen, [stretch_fb], {}, 1, {})], None, tracker_fb)
+    assert tracker_fb.seen[0].clear == stretch_fb.fallback
+    assert report_fb.corrected > 0
+
+    # 3) A split_long piece lacking strict clear frames falls back to its own fallback frames.
+    faces_long = job_faces(320, [*range(20, 120), *range(160, 300)])
+    seen_long = {f: faces_long[f][0] for f in range(320)}
+    # Strict clear on 0..19 and 120..159 (with 120..159 stripped of 106-pt landmarks), fallback on 300..319.
+    for f in range(120, 160):
+        seen_long[f]["landmark_2d_106"] = None
+    st_long = hs.Stretch(0, 319, 20, 299, tuple([*range(0, 20), *range(120, 160)]), fallback=tuple(range(300, 320)))
+    tracker_long = TrueTracker()
+    ps.run([ps.Job(seen_long, [st_long], {}, 1, {})], None, tracker_long)
+    assert len(tracker_long.seen) == 2
+    assert set(range(0, 20)) <= set(tracker_long.seen[0].clear)
+    assert set(tracker_long.seen[0].clear).isdisjoint(range(300, 320))
+    assert tracker_long.seen[1].clear == tuple(range(300, 320))
+
+
 def test_points_are_skipped_when_a_split_piece_has_no_dense_clear_frame():
     """A piece whose clear frames lack 106-point landmarks must report 'no clear frame', not read error."""
     faces = job_faces(320, [*range(20, 120), *range(160, 300)])

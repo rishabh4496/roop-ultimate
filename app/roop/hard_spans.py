@@ -96,6 +96,7 @@ class Signs(NamedTuple):
     hard: np.ndarray
     clear: np.ndarray        # really seen, and no sign
     filled: np.ndarray       # not looked at on purpose (a detection interval above 1), and no sign
+    fallback: Optional[np.ndarray] = None  # adaptive_fast only: non-strict, non-spike, non-invented frames
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,7 @@ class Stretch:
     hard_last: int
     clear: Tuple[int, ...]   # its frames that show the face clearly
     filled: Tuple[int, ...] = ()
+    fallback: Tuple[int, ...] = ()
 
 
 def _change(kps: np.ndarray, pairs: np.ndarray, widths: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -177,8 +179,6 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
     sharp = np.array([np.nan if v is None else float(v) for v in (_field(x, "_sharp") for x in rows)])
     known = ~invented & np.isfinite(sharp)
     blur_hit = known & (sharp < MIN_SHARPNESS * np.median(sharp[known])) if known.any() else np.zeros(len(rows), bool)
-    if not adaptive:
-        sign |= blur_hit
     if overlap:
         share = np.array([overlap.get(f, 0.0) for f in frames])
         sign |= share > MAX_OVERLAP + np.percentile(share, 10)      # cheeks that touch all the time are no cover
@@ -195,18 +195,19 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
     if len(now):
         turn, jump = _change(kps, np.column_stack([now - 1, now]), boxes[:, 2] - boxes[:, 0])
         turn_jump_hit[now] = (turn > MAX_TURN) | (jump > MAX_JUMP)
-        if not adaptive:
-            sign |= turn_jump_hit
 
+    strict_sign = sign | blur_hit | turn_jump_hit
+    raw_ad = sign.copy()
     looks = [None if invented[i] else _field(x, "_look") for i, x in enumerate(rows)]
     seen = np.array([i for i, v in enumerate(looks) if v is not None], int)
-    look_limit = ADAPTIVE_LOOK_LIMIT if adaptive else LOOK_LIMIT
     if len(seen):
-        sign[seen] |= look_change(np.stack([looks[i] for i in seen])) > look_limit
+        look_vals = look_change(np.stack([looks[i] for i in seen]))
+        strict_sign[seen] |= look_vals > LOOK_LIMIT
+        raw_ad[seen] |= look_vals > ADAPTIVE_LOOK_LIMIT
 
     dense = [_field(x, "landmark_2d_106") for x in rows]
     usable = np.array([d is not None and np.shape(d) == (106, 2) for d in dense])
-    good = np.flatnonzero(usable & ~sign & ~blur_hit & ~turn_jump_hit & ~skipped)
+    good = np.flatnonzero(usable & ~strict_sign & ~skipped)
     if len(good):
         pick = good[np.linspace(0, len(good) - 1, min(_HEAD_FRAMES, len(good))).astype(int)]
         index = list(va.POINT_106)
@@ -214,17 +215,21 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
         if head is not None:
             some = np.flatnonzero(usable)
             miss = lower_face_miss(np.array([np.asarray(dense[i], np.float64)[index] for i in some]), head)
-            sign[some] |= miss > (ADAPTIVE_LOWER_FACE_LIMIT if adaptive else LOWER_FACE_LIMIT)
+            strict_sign[some] |= miss > LOWER_FACE_LIMIT
+            raw_ad[some] |= miss > ADAPTIVE_LOWER_FACE_LIMIT
+    clear[at] = ~strict_sign & ~skipped
+    filled[at] = ~strict_sign & skipped
     if adaptive:
-        sign = _drop_short(sign, at, ADAPTIVE_MIN_RUN)
-    hard[at] = True if full else sign
-    clear[at] = ~sign & ~skipped & (~invented if adaptive else True)
-    filled[at] = ~sign & skipped
+        hard[at] = True if full else _drop_short(raw_ad, at, ADAPTIVE_MIN_RUN)
+        fallback = np.zeros(n, bool)
+        fallback[at] = ~raw_ad & ~skipped & ~invented
+        return Signs(hard, clear, filled, fallback)
+    hard[at] = True if full else strict_sign
     return Signs(hard, clear, filled)
 
 
 def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN, pad: int = PAD,
-              filled: Optional[np.ndarray] = None) -> List[Stretch]:
+              filled: Optional[np.ndarray] = None, fallback: Optional[np.ndarray] = None) -> List[Stretch]:
     """Hard frames fewer than `join` frames apart are one stretch, with `pad` frames before and after it. Where two
     paddings would overlap they are cut in the middle, so no frame is corrected twice."""
     runs: List[List[int]] = []
@@ -237,9 +242,9 @@ def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN,
     for i, (a, b) in enumerate(runs):
         lo = max(0, a - pad, (runs[i - 1][1] + a) // 2 + 1 if i else 0)
         hi = min(len(hard) - 1, b + pad, (b + runs[i + 1][0]) // 2 if i + 1 < len(runs) else len(hard))
-        seen, skipped = (() if x is None else tuple((np.flatnonzero(x[lo:hi + 1]) + lo + first).tolist())
-                         for x in (clear, filled))
-        out.append(Stretch(lo + first, hi + first, a + first, b + first, seen, skipped))
+        seen, skipped, loose = (() if x is None else tuple((np.flatnonzero(x[lo:hi + 1]) + lo + first).tolist())
+                                for x in (clear, filled, fallback))
+        out.append(Stretch(lo + first, hi + first, a + first, b + first, seen, skipped, loose))
     return out
 
 
@@ -259,4 +264,5 @@ def split_long(stretch: Stretch, limit: int = LONG) -> List[Stretch]:
     firsts, lasts = [stretch.first, *cuts], [*cuts, stretch.last]
     return [Stretch(a, b, stretch.hard_first if i == 0 else a + 1, stretch.hard_last if i == len(cuts) else b - 1,
                     tuple(f for f in stretch.clear if a <= f <= b),
-                    tuple(f for f in stretch.filled if a <= f <= b)) for i, (a, b) in enumerate(zip(firsts, lasts))]
+                    tuple(f for f in stretch.filled if a <= f <= b),
+                    tuple(f for f in stretch.fallback if a <= f <= b)) for i, (a, b) in enumerate(zip(firsts, lasts))]

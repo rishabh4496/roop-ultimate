@@ -77,7 +77,7 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
             s = hs.signs(seen, first, last, overlap, area if len(area) == len(seen) else None, mode == "full_shot",
                          stride, adaptive=adaptive)
             found = hs.stretches(s.hard, s.clear, first, join=hs.ADAPTIVE_JOIN if adaptive else hs.JOIN,
-                                 pad=hs.ADAPTIVE_PAD if adaptive else hs.PAD, filled=s.filled)
+                                 pad=hs.ADAPTIVE_PAD if adaptive else hs.PAD, filled=s.filled, fallback=s.fallback)
             if found:
                 others = {f: [np.mean(_field(x, "kps"), axis=0) for x in faces_by_frame[f]
                               if x is not face and _field(x, "kps") is not None] for f, face in seen.items()}
@@ -213,7 +213,14 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
 
     boxes = {f: np.asarray(_field(seen[f], "bbox"), np.float64) for f in range(stretch.first, stretch.last + 1)
              if f in seen}
-    dense = {f: _dense(seen[f]) for f in stretch.clear if np.shape(_field(seen[f], "landmark_2d_106")) == (106, 2)}
+    def dense_map(frames: Iterable[int]) -> Dict[int, np.ndarray]:
+        return {f: _dense(seen[f]) for f in frames if np.shape(_field(seen[f], "landmark_2d_106")) == (106, 2)}
+
+    dense = dense_map(stretch.clear)
+    clear = stretch.clear
+    if not dense and stretch.fallback:
+        dense = dense_map(stretch.fallback)
+        clear = stretch.fallback
     if not dense:
         return keep("no clear frame")
     sharp = [s for s in (_field(seen[f], "_sharp") for f in dense) if s is not None]
@@ -224,8 +231,19 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
     n = stretch.last - stretch.first + 1
     points, vis, anchors = np.full((n, 24, 2), np.nan), np.zeros((n, 24)), []
     lo, hi = stretch.last, stretch.first
-    for piece in hs.split_long(stretch):
+    work = hs.Stretch(stretch.first, stretch.last, stretch.hard_first, stretch.hard_last, clear, stretch.filled,
+                      stretch.fallback)
+    for piece in hs.split_long(work):
         piece_seeds = {f: seeds[f] for f in piece.clear if f in seeds}
+        if not piece_seeds and piece.fallback:
+            fb_dense = dense_map(piece.fallback)
+            if fb_dense:
+                dense.update(fb_dense)
+                seeds.update({f: d[_INDEX] for f, d in fb_dense.items()})
+                quality.update({f: _quality(seen[f], usual) for f in fb_dense})
+                piece_seeds = {f: seeds[f] for f in piece.fallback if f in fb_dense}
+                piece = hs.Stretch(piece.first, piece.last, piece.hard_first, piece.hard_last,
+                                   tuple(piece_seeds), piece.filled, piece.fallback)
         if not piece_seeds:
             return keep("no clear frame")
         t = tracker.track(feed, piece, boxes, piece_seeds, quality, between_anchors=True)
