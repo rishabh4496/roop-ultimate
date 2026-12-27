@@ -2,10 +2,11 @@ import DecoderWorker from '@engine/workers/frameDecoder.worker.ts?worker';
 import { frameSocket as engineFrameSocket } from '@engine/transport/frameSocket';
 import { setTransient } from '@state/transientStore';
 import { NewestFrameQueue } from './NewestFrameQueue';
-import { unpackPreviewFrame } from './PreviewFrameParser';
+import { PlaybackClock } from './PlaybackClock';
+import { unpackPreviewFrames } from './PreviewFrameParser';
 
 export interface IncomingFrame { frame: number; width: number; height: number; bytes: ArrayBuffer }
-export interface PlayRequest { index: number; range: readonly [number, number]; width?: number }
+export interface PlayRequest { index: number; range: readonly [number, number]; fps: number; width?: number }
 export interface DisplayFrame { bitmap: ImageBitmap; frame: number; width: number; height: number; kind: 'live' | 'play' }
 
 interface SocketFrame extends IncomingFrame { stream?: number }
@@ -31,13 +32,12 @@ interface QueuedFrame {
   height: number;
   bytes: ArrayBuffer;
   kind: 'live' | 'play';
-  grant?: () => void;
 }
 type WorkerReply =
   | { id: number; ok: true; bitmap: ImageBitmap; width: number; height: number }
   | { id: number; ok: false; aborted?: boolean; message?: string };
 
-/** Socket and decoder lifecycle for LIVE and credit-gated PLAY frames. */
+/** Socket and decoder lifecycle for LIVE frames and for PLAY frames, which load ahead and show by the clip's clock. */
 export class FrameStreamAdapter {
   private worker: Worker;
   private queue = new NewestFrameQueue<QueuedFrame>();
@@ -57,7 +57,10 @@ export class FrameStreamAdapter {
   private playHttpActive = false;
   private playHttpBusy = false;
   private playHttpAbort: AbortController | null = null;
-  private pendingPlayEnd: { generation: number; result: { nextFrame: number; error: boolean } } | null = null;
+  private clock: PlaybackClock<QueuedFrame> | null = null;
+  private clockTimer = 0;
+  /** Set once the last frame has arrived; the buffer still plays out. */
+  private playEnd: { nextFrame: number; error: boolean } | null = null;
   private disposed = false;
 
   constructor(
@@ -87,6 +90,8 @@ export class FrameStreamAdapter {
     if (this.disposed) return;
     this.playRequest = request;
     this.playCursor = request.range[0];
+    this.clock = new PlaybackClock(request.fps);
+    this.clockTimer = requestAnimationFrame(this.tick);
     this.releaseHold = frameSocket.hold();
     this.offStatus = frameSocket.onStatus((open) => { if (open) this.startPlaySocket(); });
     if (frameSocket.isOpen()) this.startPlaySocket();
@@ -105,8 +110,7 @@ export class FrameStreamAdapter {
 
   private enqueue(frame: QueuedFrame): void {
     if (this.disposed) return;
-    const dropped = this.queue.push(frame);
-    dropped?.grant?.();
+    this.queue.push(frame);
     if (!this.current) this.decodeNext();
   }
 
@@ -129,15 +133,14 @@ export class FrameStreamAdapter {
     if (!reply.ok) {
       this.current = null;
       if (!reply.aborted) this.onError?.(reply.message || 'Frame decoding failed');
-      current.frame.grant?.();
-      if (!this.finishPendingPlayEnd()) this.decodeNext();
+      this.decodeNext();
       return;
     }
-    if (current.generation !== this.generation || this.queue.hasPending) {
+    // Shown even when a newer one waits: dropping it would freeze the picture whenever decoding is slower than the clip.
+    if (current.generation !== this.generation) {
       this.current = null;
       reply.bitmap.close();
-      current.frame.grant?.();
-      if (!this.finishPendingPlayEnd()) this.decodeNext();
+      this.decodeNext();
       return;
     }
     void (async () => {
@@ -161,9 +164,8 @@ export class FrameStreamAdapter {
         reply.bitmap.close();
         this.onError?.(error instanceof Error ? error.message : String(error));
       } finally {
-        current.frame.grant?.();
         if (this.current === current) this.current = null;
-        if (!this.disposed && !this.finishPendingPlayEnd()) this.decodeNext();
+        if (!this.current) this.decodeNext();
       }
     })();
   };
@@ -182,10 +184,10 @@ export class FrameStreamAdapter {
     this.playHttpActive = false;
     this.playHttpBusy = false;
     this.playRequest = null;
-    this.pendingPlayEnd = null;
+    this.stopClock();
     this.releaseHold?.();
     this.releaseHold = null;
-    this.queue.clear()?.grant?.();
+    this.queue.clear();
     this.current = null;
   }
 
@@ -198,17 +200,16 @@ export class FrameStreamAdapter {
       end: request.range[1],
       width: request.width ?? 960,
       quality: 82,
-      credit: 1,
+      credit: this.ahead(),
     }, {
       onFrame: (frame) => {
         this.playCursor = frame.frame + 1;
-        this.enqueue({ ...frame, kind: 'play', grant: () => this.stream?.grant(1) });
+        this.clock?.push({ ...frame, kind: 'play' });
       },
       onEnd: (result) => {
         this.stream = null;
         if (result.error) this.startPlayHttp(Math.max(this.playCursor, result.nextFrame));
-        else if (this.current || this.queue.hasPending) this.pendingPlayEnd = { generation: this.generation, result };
-        else this.finishPlay(result);
+        else this.playEnd = result;
       },
       onError: () => {
         this.stream = null;
@@ -228,27 +229,25 @@ export class FrameStreamAdapter {
 
   private async fetchNextPlayFrame(): Promise<void> {
     const request = this.playRequest;
-    if (this.disposed || !request || !this.playHttpActive || this.playHttpBusy) return;
+    if (this.disposed || !request || !this.playHttpActive || this.playHttpBusy || this.playEnd) return;
     if (this.playCursor > request.range[1]) {
-      this.finishPlay({ nextFrame: this.playCursor, error: false });
+      this.playEnd = { nextFrame: this.playCursor, error: false };
       return;
     }
     const frame = this.playCursor;
+    const count = Math.min(Math.ceil(this.ahead() / 2), request.range[1] - frame + 1);
     const controller = new AbortController();
     this.playHttpAbort = controller;
     this.playHttpBusy = true;
     try {
-      const query = new URLSearchParams({ index: String(request.index), start: String(frame), count: '1', width: String(request.width ?? 960) });
+      const query = new URLSearchParams({ index: String(request.index), start: String(frame), count: String(count), width: String(request.width ?? 960) });
       const response = await fetch(`/api/target/preview_seq?${query}`, { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw new Error(`Playback fallback returned HTTP ${response.status}`);
-      const bytes = unpackPreviewFrame(await response.arrayBuffer());
+      const pictures = unpackPreviewFrames(await response.arrayBuffer());
       if (controller.signal.aborted || this.disposed) return;
-      if (!bytes) {
-        this.finishPlay({ nextFrame: frame, error: false });
-        return;
-      }
-      this.playCursor = frame + 1;
-      this.enqueue({ frame, width: request.width ?? 960, height: 0, bytes, kind: 'play', grant: () => { void Promise.resolve().then(() => this.fetchNextPlayFrame()); } });
+      pictures.forEach((bytes, i) => this.clock?.push({ frame: frame + i, width: request.width ?? 960, height: 0, bytes, kind: 'play' }));
+      this.playCursor = frame + pictures.length;
+      if (pictures.length < count) this.playEnd = { nextFrame: this.playCursor, error: false }; // The clip ended early.
     } catch (error) {
       if (!controller.signal.aborted) this.failPlay(error instanceof Error ? error.message : String(error));
     } finally {
@@ -260,7 +259,7 @@ export class FrameStreamAdapter {
   private finishPlay(result: { nextFrame: number; error: boolean }): void {
     this.playRequest = null;
     this.playHttpActive = false;
-    this.pendingPlayEnd = null;
+    this.stopClock();
     this.playHttpAbort?.abort();
     this.playHttpAbort = null;
     this.offStatus?.();
@@ -270,16 +269,29 @@ export class FrameStreamAdapter {
     this.onEnd?.(result);
   }
 
-  private finishPendingPlayEnd(): boolean {
-    const pending = this.pendingPlayEnd;
-    if (!pending || pending.generation !== this.generation || this.current || this.queue.hasPending) return false;
-    this.pendingPlayEnd = null;
-    this.finishPlay(pending.result);
-    return true;
+  /** Half a second of frames on the way or waiting. */
+  private ahead(): number { return Math.min(60, Math.max(16, Math.ceil((this.playRequest?.fps ?? 30) / 2))); }
+
+  private tick = (now: number): void => {
+    const clock = this.clock;
+    if (!clock) return;
+    const { frame, used } = clock.take(now);
+    if (used) this.stream?.grant(used);
+    if (frame) this.enqueue(frame);
+    if (this.playHttpActive && clock.size < this.ahead()) void this.fetchNextPlayFrame();
+    if (this.playEnd && !clock.size && !this.current && !this.queue.hasPending) this.finishPlay(this.playEnd);
+    else this.clockTimer = requestAnimationFrame(this.tick);
+  };
+
+  private stopClock(): void {
+    cancelAnimationFrame(this.clockTimer);
+    this.clock = null;
+    this.playEnd = null;
   }
 
   private failPlay(reason: string): void {
     this.playRequest = null;
+    this.stopClock();
     this.playHttpActive = false;
     this.playHttpAbort?.abort();
     this.playHttpAbort = null;

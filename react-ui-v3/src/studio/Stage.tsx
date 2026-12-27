@@ -179,7 +179,7 @@ function Picture() {
       <Suspense fallback={<div className="st-wait"><Skeleton lines={3} label="Loading the picture" /></div>}>
         <StudioViewportHost original={target ? frameUrl(index, frame, Math.min(w, 1920)) : null} swap={swap} reference={reference?.url ?? null} diagnostic={preview.diagnostics?.mask_overlay ?? null}
           mode={mode} tool={tool} faces={still && (tool === 'pick' || tool === 'pin') ? faces : []} frameWidth={w} frameHeight={h}
-          busy={preview.loading} error={preview.error} playing={playing} targetIndex={index} range={range} live={processing && watch}
+          busy={preview.loading} error={preview.error} playing={playing} targetIndex={index} range={range} fps={target?.fps || 30} live={processing && watch}
           onPickFace={pickFace} onPlayEnd={stopPlaying}>
           {still && target && tool === 'mask' && <MaskLayer w={w} h={h} />}
           {still && overlay === 'mask' && diagnostics?.mask_overlay && <OnPicture w={w} h={h}><img src={diagnostics.mask_overlay} alt="Mask layers the engine used" className="st-fill" /></OnPicture>}

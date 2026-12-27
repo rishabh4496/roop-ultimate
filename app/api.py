@@ -10,7 +10,6 @@ from roop.degrade import swallowed as _swallowed
 
 import os
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False,max_split_size_mb:128"
-import io
 import copy
 import collections
 import hashlib
@@ -35,7 +34,7 @@ import numpy as np
 import uvicorn
 from fastapi import FastAPI, UploadFile, File, Body, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse, Response
+from fastapi.responses import JSONResponse, Response
 
 import api_state as state
 from source_gallery import (
@@ -3746,8 +3745,8 @@ def target_preview_grid(index: int = 0, frames: str = "", width: int = 200,
         data = encoded.get(f, b"")
         parts.append(len(data).to_bytes(4, "big"))
         parts.append(data)
-    return StreamingResponse(io.BytesIO(b"".join(parts)),
-                             media_type="application/octet-stream")
+    # Whole, never StreamingResponse(BytesIO): that sends one chunk per newline byte, thousands in a JPEG.
+    return Response(b"".join(parts), media_type="application/octet-stream")
 
 
 @app.get("/api/target/scene_cuts")
@@ -3957,8 +3956,8 @@ def target_preview_seq(index: int = 0, start: int = 1, count: int = 16,
             break
         parts.append(len(data).to_bytes(4, "big"))
         parts.append(data)
-    return StreamingResponse(io.BytesIO(b"".join(parts)),
-                             media_type="application/octet-stream")
+    # Whole, never StreamingResponse(BytesIO): that sends one chunk per newline byte, thousands in a JPEG.
+    return Response(b"".join(parts), media_type="application/octet-stream")
 
 
 def _target_groups_ranked():

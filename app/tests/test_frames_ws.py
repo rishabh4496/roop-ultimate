@@ -231,6 +231,12 @@ class RealSourceTests(unittest.TestCase):
         self.assertEqual([m["frame"] for m in plays], list(range(1, len(plays) + 1)))
         self.assertEqual(msgs[-1]["flags"], 0)
 
+        # The HTTP frame batches go out whole (a known length), not one chunk per newline byte.
+        for path in ("preview_seq?index=0&start=1&count=4&width=160", "preview_grid?index=0&frames=1,5&width=160"):
+            batch = client.get(f"/api/target/{path}")
+            self.assertEqual(batch.status_code, 200)
+            self.assertEqual(int(batch.headers["content-length"]), len(batch.content))
+
 
 if __name__ == "__main__":
     unittest.main()
