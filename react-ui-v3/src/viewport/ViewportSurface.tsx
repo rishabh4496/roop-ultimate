@@ -221,7 +221,7 @@ export function ViewportSurface({ controller, sources, mode, frameWidth, frameHe
   const saveFrame = () => {
     const canvas = presenter.current?.element;
     if (!canvas || !sources.some(Boolean) || !dynamic && matchingLoadState?.state !== 'ready') { notify('There is no frame to save yet', 'warn'); return; }
-    canvas.toBlob((blob) => {
+    presenter.current?.paintedCanvas().toBlob((blob) => {
       if (!blob) { notify('Could not encode the frame', 'error'); return; }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -233,7 +233,7 @@ export function ViewportSurface({ controller, sources, mode, frameWidth, frameHe
     const canvas = presenter.current?.element;
     if (!canvas || !dynamic && matchingLoadState?.state !== 'ready') { notify('There is no frame to copy yet', 'warn'); return; }
     if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') { notify('Copying a frame is not supported by this browser', 'warn'); return; }
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const blob = await new Promise<Blob | null>((resolve) => presenter.current ? presenter.current.paintedCanvas().toBlob(resolve, 'image/png') : resolve(null));
     if (!blob) { notify('Could not encode the frame', 'error'); return; }
     try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); notify('Frame copied', 'success'); }
     catch { notify('The browser refused clipboard access', 'warn'); }

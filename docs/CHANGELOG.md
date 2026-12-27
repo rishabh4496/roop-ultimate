@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-27
 
+- **The 3.0 preview is no longer black.** On a PC whose browser offers WebGPU (Pinokio's window, the desktop app, Edge, Chrome) the Studio picture was always black: the browser refused the drawing
+  program and the picture copy, and WebGPU reports that as an event nobody listened to. The WebGL2 fallback failed as well, so every headless test had only seen the plain 2D path. Both now draw,
+  and a WebGPU error moves on to WebGL2 instead of leaving a black view. Save frame, Copy frame and the loupe redraw before they read the picture.
+  The timeline's hover card loads the frame under the pointer first, and a thumbnail that failed is tried again.
 - **JPG and BMP pictures load again.** Since 2026-12-22 every JPG and BMP was refused as a source face and as a target ("image metadata missing or invalid"), because the picture library
   gives those formats no frame count. 2.0 and 3.0 still said "Added", so nothing looked wrong. They now name each refused file with its reason. BMP and TIFF count as pictures, FLV, MXF,
   TS, MTS, M2TS and MKV as videos. The desktop "Add face" window also shows `.fsz` and `.fsz3d`. The Face Manager keeps its faces when a chosen faceset has none.

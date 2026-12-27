@@ -27,11 +27,12 @@ struct Params { viewportImage: vec4f, transform: vec4f, mode: vec4u, extra: vec4
   let xy = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(-1,1), vec2f(-1,1), vec2f(1,-1), vec2f(1,1));
   return vec4f(xy[i], 0, 1);
 }
+// Explicit level: plain textureSample is a compile error behind these per-pixel branches.
 fn sampleImage(which: u32, uv: vec2f) -> vec4f {
-  if (which == 0u) { return textureSample(tex0, smp, uv); }
-  if (which == 1u) { return textureSample(tex1, smp, uv); }
-  if (which == 2u) { return textureSample(tex2, smp, uv); }
-  return textureSample(tex3, smp, uv);
+  if (which == 0u) { return textureSampleLevel(tex0, smp, uv, 0); }
+  if (which == 1u) { return textureSampleLevel(tex1, smp, uv, 0); }
+  if (which == 2u) { return textureSampleLevel(tex2, smp, uv, 0); }
+  return textureSampleLevel(tex3, smp, uv, 0);
 }
 fn background(pos: vec2f) -> vec4f {
   if (p.mode.z == 1u) { return vec4f(0, 0, 0, 1); }
@@ -104,6 +105,14 @@ uniform int u_backdrop;
 uniform int u_slot;
 uniform int u_mode;
 uniform int u_mask;
+// GLSL ES 3.00 only indexes a sampler array with a constant.
+vec4 sampleImage(int which, vec2 uv) {
+  vec2 at = vec2(uv.x, 1.0 - uv.y);
+  if (which == 0) return textureLod(u_tex[0], at, 0.0);
+  if (which == 1) return textureLod(u_tex[1], at, 0.0);
+  if (which == 2) return textureLod(u_tex[2], at, 0.0);
+  return textureLod(u_tex[3], at, 0.0);
+}
 void main() {
   vec2 pos = vec2((v_pos.x + 1.0) * 0.5 * u_view.x, (1.0 - v_pos.y) * 0.5 * u_view.y);
   vec2 cell = u_mode == 2 ? u_view * 0.5 : u_view;
@@ -122,10 +131,10 @@ void main() {
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { outColor = bg; return; }
   if (u_mode == 1 && u_style == 0) which = (u_orient == 0 ? pos.x / u_view.x : pos.y / u_view.y) < u_wipe ? 0 : 1;
   if ((u_mask & (1 << which)) == 0) { outColor = bg; return; }
-  if (u_mode == 1 && u_style == 1 && (u_mask & 3) == 3) { outColor = mix(texture(u_tex[0], vec2(uv.x, 1.0-uv.y)), texture(u_tex[1], vec2(uv.x,1.0-uv.y)), u_blend); return; }
-  if (u_mode == 1 && u_style == 2 && (u_mask & 3) == 3) { vec3 d = abs(texture(u_tex[0], vec2(uv.x,1.0-uv.y)).rgb - texture(u_tex[1], vec2(uv.x,1.0-uv.y)).rgb); outColor = vec4(clamp(d*4.0,0.0,1.0),1.0); return; }
+  if (u_mode == 1 && u_style == 1 && (u_mask & 3) == 3) { outColor = mix(sampleImage(0, uv), sampleImage(1, uv), u_blend); return; }
+  if (u_mode == 1 && u_style == 2 && (u_mask & 3) == 3) { vec3 d = abs(sampleImage(0, uv).rgb - sampleImage(1, uv).rgb); outColor = vec4(clamp(d*4.0,0.0,1.0),1.0); return; }
   if (u_mode == 0) which = u_slot;
-  outColor = texture(u_tex[which], vec2(uv.x, 1.0 - uv.y));
+  outColor = sampleImage(which, uv);
 }`;
 
 function createCanvas(host: HTMLElement, previous?: HTMLCanvasElement): HTMLCanvasElement {
@@ -142,7 +151,8 @@ function bitmapCanvas(bitmap: ImageBitmap): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
-  const context = canvas.getContext('2d');
+  // Held in main memory: a graphics driver reset empties a GPU canvas, and the fallback redraws from this copy.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('2D canvas is unavailable');
   context.drawImage(bitmap, 0, 0);
   return canvas;
@@ -165,6 +175,7 @@ function shader(gl: WebGL2RenderingContext, type: number, source: string): WebGL
 export class GpuFramePresenter {
   private canvas: HTMLCanvasElement;
   private backend: Backend | null = null;
+  private starting: Promise<void> | null = null;
   private device: GPUDevice | null = null;
   private gpuContext: GPUCanvasContext | null = null;
   private gl: WebGL2RenderingContext | null = null;
@@ -187,12 +198,18 @@ export class GpuFramePresenter {
 
   get element(): HTMLCanvasElement { return this.canvas; }
 
+  /** The canvas, freshly drawn: a GPU canvas reads back blank once the browser has shown it. Read it in the same task. */
+  paintedCanvas(): HTMLCanvasElement {
+    void this.render();
+    return this.canvas;
+  }
+
   async draw(images: readonly (ImageBitmap | null)[], options: PresenterOptions): Promise<void> {
     try {
       this.sources = images.slice(0, 4).map((image) => (image ? bitmapCanvas(image) : null));
       this.textureDirty = true;
       this.options = options;
-      await this.initialize(0);
+      await (this.starting ??= this.initialize(0));
       this.resize();
       await this.render();
     } finally {
@@ -206,7 +223,7 @@ export class GpuFramePresenter {
   }
 
   async capturePixels(): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
-    const bitmap = await createImageBitmap(this.canvas);
+    const bitmap = await createImageBitmap(this.paintedCanvas());
     const sample = document.createElement('canvas');
     sample.width = bitmap.width;
     sample.height = bitmap.height;
@@ -244,23 +261,36 @@ export class GpuFramePresenter {
         const adapter = await navigator.gpu?.requestAdapter();
         if (!context || !adapter) throw new Error('WebGPU unavailable');
         const device = await adapter.requestDevice();
+        // WebGPU reports a refused shader, texture or draw here instead of throwing; unheard, the view stays black.
+        device.addEventListener('uncapturederror', (event) => {
+          console.warn('WebGPU preview failed, using WebGL2:', event.error.message);
+          if (this.device === device) void this.advanceBackend(1);
+        });
         const format = navigator.gpu.getPreferredCanvasFormat();
         context.configure({ device, format, alphaMode: 'opaque' });
-        this.device = device;
-        this.gpuContext = context;
-        this.gpuPipeline = device.createRenderPipeline({
+        const pipeline = await device.createRenderPipelineAsync({
           layout: 'auto',
           vertex: { module: device.createShaderModule({ code: vertexWGSL }), entryPoint: 'vs' },
           fragment: { module: device.createShaderModule({ code: vertexWGSL }), entryPoint: 'fs', targets: [{ format }] },
           primitive: { topology: 'triangle-list' },
         });
+        // Owned only once it is complete, so a loss or a dispose during start-up cannot start a second fallback.
+        if (this.disposed) { device.destroy(); return; }
+        this.device = device;
+        this.gpuContext = context;
+        this.gpuPipeline = pipeline;
         this.gpuUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         this.backend = 'webgpu';
-        void device.lost.then(() => { if (this.device === device) void this.advanceBackend(1); });
+        void device.lost.then((info) => {
+          if (this.device !== device) return;
+          console.warn('WebGPU preview lost its device, using WebGL2:', info.message);
+          void this.advanceBackend(1);
+        });
         this.resize();
         await this.render();
         return;
-      } catch {
+      } catch (reason) {
+        console.warn('WebGPU preview unavailable, using WebGL2:', reason);
         await this.advanceBackend(1);
         return;
       }
@@ -291,7 +321,8 @@ export class GpuFramePresenter {
         this.resize();
         await this.render();
         return;
-      } catch {
+      } catch (reason) {
+        console.warn('WebGL2 preview unavailable, using 2D:', reason);
         await this.advanceBackend(2);
         return;
       }
@@ -353,7 +384,7 @@ export class GpuFramePresenter {
         const height = source.height;
         const texture = device.createTexture({
           size: [width, height], format: 'rgba8unorm',
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
         });
         device.queue.copyExternalImageToTexture({ source }, { texture }, [width, height]);
         return texture;
@@ -371,7 +402,7 @@ export class GpuFramePresenter {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     floats.set([this.options.zoom, this.options.wipeRatio, this.options.pan.x * ratio, this.options.pan.y * ratio], 4);
     const modeWords = new Uint32Array(data, 32, 4);
-    modeWords[0] = this.options.mode === 'compare' ? 1 : this.options.mode === 'quad' ? 2 : 0;
+    modeWords[0] = this.modeWord();
     modeWords[1] = this.slotMask();
     modeWords[2] = ({ void: 0, black: 1, grey: 2, checker: 3 } as const)[this.options.backdrop ?? 'void'];
     modeWords[3] = ({ wipe: 0, blend: 1, diff: 2 } as const)[this.options.compareStyle ?? 'wipe'];
@@ -424,9 +455,9 @@ export class GpuFramePresenter {
     gl.uniform1i(gl.getUniformLocation(program, 'u_style'), ({ wipe: 0, blend: 1, diff: 2 } as const)[this.options.compareStyle ?? 'wipe']);
     gl.uniform1i(gl.getUniformLocation(program, 'u_backdrop'), ({ void: 0, black: 1, grey: 2, checker: 3 } as const)[this.options.backdrop ?? 'void']);
     gl.uniform1i(gl.getUniformLocation(program, 'u_slot'), this.options.singleSlot ?? 0);
-    gl.uniform1i(gl.getUniformLocation(program, 'u_mode'), this.options.mode === 'compare' ? 1 : this.options.mode === 'quad' ? 2 : 0);
+    gl.uniform1i(gl.getUniformLocation(program, 'u_mode'), this.modeWord());
     gl.uniform1i(gl.getUniformLocation(program, 'u_mask'), this.slotMask());
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
   }
 
   private render2d(): void {
@@ -483,10 +514,15 @@ export class GpuFramePresenter {
     }
   }
 
+  /** Compare with only one of its pictures shows that one whole. */
+  private modeWord(): number {
+    return this.options.mode === 'quad' ? 2 : this.options.mode === 'compare' && this.sources[0] && this.sources[1] ? 1 : 0;
+  }
+
   private slotMask(): number {
-    const slots = this.options.mode === 'quad' ? 4 : this.options.mode === 'compare' || this.options.singleSlot === 1 ? 2 : 1;
+    if (this.options.mode !== 'quad') return 3; // makeSources() fills a missing picture with the other one.
     let mask = 0;
-    for (let i = 0; i < slots; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       if (this.sources[i]) mask |= 1 << i;
     }
     return mask;

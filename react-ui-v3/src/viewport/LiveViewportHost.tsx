@@ -50,7 +50,7 @@ export default function LiveViewportHost({ active, fallbackUrl, label, mirror = 
         {active && frameReady && <div className="viewport__live-actions" aria-label="Live picture actions">
           <button type="button" aria-label="Mirror the preview" aria-pressed={mirror} onClick={onMirrorChange}>↔</button>
           <button type="button" aria-label="Save the current frame" onClick={() => {
-            const canvas = presenter.current?.element;
+            const canvas = presenter.current?.paintedCanvas();
             if (!canvas) { notify('There is no frame to save yet', 'warn'); return; }
             canvas.toBlob((blob) => {
               if (!blob) { notify('Could not encode the frame', 'error'); return; }

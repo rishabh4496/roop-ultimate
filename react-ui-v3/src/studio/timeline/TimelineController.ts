@@ -388,7 +388,7 @@ export class TimelineController {
 
   private pumpImages(width: number): void {
     while (this.loading.size < 4 && this.imageQueue.length) {
-      const frame = this.imageQueue.shift();
+      const frame = this.imageQueue.pop(); // Newest first: the frame under the pointer, not every one it passed.
       if (frame === undefined || this.images.has(frame) || this.loading.has(frame)) continue;
       const image = new Image();
       this.loading.set(frame, image);
@@ -404,6 +404,7 @@ export class TimelineController {
         image.onerror = null;
         if (generation !== this.thumbGeneration) return;
         this.loading.delete(frame); this.failedImages.add(frame);
+        window.setTimeout(() => this.failedImages.delete(frame), 2000); // A busy engine answers 503 for a moment.
         if (this.failedImages.size > 64) this.failedImages.delete(this.failedImages.values().next().value as number);
         this.pumpImages(width);
       };
