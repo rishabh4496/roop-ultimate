@@ -23,10 +23,14 @@ MASK_WINDOW = 31
 MAX_TURN = 8.0               # degrees since the frame before
 MAX_JUMP = 0.08              # of the face width, after the head's own movement
 LOWER_FACE_LIMIT = 0.10      # eye distances between the lower face and where the head puts it; 0.08 marks clean frames
+ADAPTIVE_LOWER_FACE_LIMIT = 0.25  # adaptive_fast: 0.10-0.15 fired at the background occlusion rate on real footage
 LOOK_CELLS = (14, 7)         # the lower face as so many grey cells
 LOOK_LIMIT = 20.0            # grey levels; 14 real clips: calm faces 1 to 14, a hand over the mouth 39 to 175
+ADAPTIVE_LOOK_LIMIT = 39.0   # adaptive_fast: lower edge of measured hand-over-mouth changes
 _LOOK_STEPS = np.array([4, 6, 9, 13, 19, 28, 42, 63, 94, 141, 211])     # frames before and after that are compared
 JOIN, PAD = 20, 15
+ADAPTIVE_JOIN, ADAPTIVE_PAD = 10, 8
+ADAPTIVE_MIN_RUN = 2         # adaptive_fast: ignore isolated 1-frame spikes
 LONG, JOINT = 150, 4         # frames after which tracking starts again on a clear frame, and how far inside a clear run
 SHARP_SIZE = 96
 _LOWER_FACE = slice(16, 21)  # nose tip, wings, mouth corners: lips and chin move when someone talks
@@ -92,6 +96,7 @@ class Signs(NamedTuple):
     hard: np.ndarray
     clear: np.ndarray        # really seen, and no sign
     filled: np.ndarray       # not looked at on purpose (a detection interval above 1), and no sign
+    fallback: Optional[np.ndarray] = None  # adaptive_fast only: non-strict, non-spike, non-invented frames
     cue_counts: Optional[Mapping[str, int]] = None
 
 
@@ -103,6 +108,7 @@ class Stretch:
     hard_last: int
     clear: Tuple[int, ...]   # its frames that show the face clearly
     filled: Tuple[int, ...] = ()
+    fallback: Tuple[int, ...] = ()
 
 
 def _change(kps: np.ndarray, pairs: np.ndarray, widths: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -139,11 +145,25 @@ def lower_face_miss(points: np.ndarray, head: va.FaceHead) -> np.ndarray:
     return np.concatenate(miss)
 
 
+def _drop_short(mask: np.ndarray, at: np.ndarray, min_run: int) -> np.ndarray:
+    """Keep only runs of at least `min_run` consecutive frames."""
+    if min_run <= 1 or not mask.any():
+        return mask
+    idx = np.flatnonzero(mask)
+    keep = np.zeros_like(mask)
+    for run in np.split(idx, np.flatnonzero(np.diff(at[idx]) > 1) + 1):
+        if len(run) >= min_run:
+            keep[run] = True
+    return keep
+
+
 def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Mapping[int, float]] = None,
-          mask_area: Optional[Mapping[int, float]] = None, full: bool = False, stride: int = 1) -> Signs:
+          mask_area: Optional[Mapping[int, float]] = None, full: bool = False, stride: int = 1,
+          adaptive: bool = False) -> Signs:
     """One person's face records in one shot, {frame: face}. `overlap` is the share of the face inside somebody
     else's, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full`: every frame is hard.
-    `stride`: the face was looked for on every so many frames only, so shorter gaps say nothing about it."""
+    `stride`: the face was looked for on every so many frames only, so shorter gaps say nothing about it.
+    `adaptive`: adaptive_fast rules — cover and loss signs only, higher thresholds, no single-frame spikes."""
     n = last - first + 1
     hard, clear, filled = np.zeros((3, n), bool)
     frames = [f for f in sorted(faces) if first <= f <= last and _field(faces[f], "kps") is not None]
@@ -164,11 +184,8 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
 
     sharp = np.array([np.nan if v is None else float(v) for v in (_field(x, "_sharp") for x in rows)])
     known = ~invented & np.isfinite(sharp)
-    blur_cue = np.zeros(len(rows), bool)
-    if known.any():
-        blur_cue = known & (sharp < MIN_SHARPNESS * np.median(sharp[known]))
-        sign |= blur_cue
-    cue_counts["blur"] = int(blur_cue.sum())
+    blur_hit = known & (sharp < MIN_SHARPNESS * np.median(sharp[known])) if known.any() else np.zeros(len(rows), bool)
+    cue_counts["blur"] = int(blur_hit.sum())
     if overlap:
         share = np.array([overlap.get(f, 0.0) for f in frames])
         overlap_cue = share > MAX_OVERLAP + np.percentile(share, 10)  # cheeks that touch all the time are no cover
@@ -188,26 +205,31 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
 
     kps = np.array([np.asarray(_field(x, "kps"), np.float64) for x in rows])
     boxes = np.array([np.asarray(_field(x, "bbox"), np.float64) for x in rows])
+    turn_jump_hit = np.zeros(len(rows), bool)
     now = np.flatnonzero(np.diff(at) == 1) + 1
     turn_cue, jump_cue = np.zeros(len(rows), bool), np.zeros(len(rows), bool)
     if len(now):
         turn, jump = _change(kps, np.column_stack([now - 1, now]), boxes[:, 2] - boxes[:, 0])
         turn_cue[now], jump_cue[now] = turn > MAX_TURN, jump > MAX_JUMP
-        sign[now] |= turn_cue[now] | jump_cue[now]
+        turn_jump_hit[now] = turn_cue[now] | jump_cue[now]
     cue_counts["turn"] = int(turn_cue.sum())
     cue_counts["jump"] = int(jump_cue.sum())
 
+    strict_sign = sign | blur_hit | turn_jump_hit
+    raw_ad = sign.copy()
     looks = [None if invented[i] else _field(x, "_look") for i, x in enumerate(rows)]
     seen = np.array([i for i, v in enumerate(looks) if v is not None], int)
     appearance_cue = np.zeros(len(rows), bool)
     if len(seen):
-        appearance_cue[seen] = look_change(np.stack([looks[i] for i in seen])) > LOOK_LIMIT
-        sign[seen] |= appearance_cue[seen]
+        look_vals = look_change(np.stack([looks[i] for i in seen]))
+        appearance_cue[seen] = look_vals > LOOK_LIMIT
+        strict_sign[seen] |= appearance_cue[seen]
+        raw_ad[seen] |= look_vals > ADAPTIVE_LOOK_LIMIT
     cue_counts["appearance"] = int(appearance_cue.sum())
 
     dense = [_field(x, "landmark_2d_106") for x in rows]
     usable = np.array([d is not None and np.shape(d) == (106, 2) for d in dense])
-    good = np.flatnonzero(usable & ~sign & ~skipped)
+    good = np.flatnonzero(usable & ~strict_sign & ~skipped)
     lower_miss_cue = np.zeros(len(rows), bool)
     if len(good):
         pick = good[np.linspace(0, len(good) - 1, min(_HEAD_FRAMES, len(good))).astype(int)]
@@ -217,15 +239,22 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
             some = np.flatnonzero(usable)
             miss = lower_face_miss(np.array([np.asarray(dense[i], np.float64)[index] for i in some]), head)
             lower_miss_cue[some] = miss > LOWER_FACE_LIMIT
-            sign[some] |= lower_miss_cue[some]
+            strict_sign[some] |= lower_miss_cue[some]
+            raw_ad[some] |= miss > ADAPTIVE_LOWER_FACE_LIMIT
     cue_counts["lower_miss"] = int(lower_miss_cue.sum())
-    hard[at] = True if full else sign
-    clear[at], filled[at] = ~sign & ~skipped, ~sign & skipped
-    return Signs(hard, clear, filled, cue_counts)
+    clear[at] = ~strict_sign & ~skipped
+    filled[at] = ~strict_sign & skipped
+    if adaptive:
+        hard[at] = True if full else _drop_short(raw_ad, at, ADAPTIVE_MIN_RUN)
+        fallback = np.zeros(n, bool)
+        fallback[at] = ~raw_ad & ~skipped & ~invented
+        return Signs(hard, clear, filled, fallback, cue_counts)
+    hard[at] = True if full else strict_sign
+    return Signs(hard, clear, filled, None, cue_counts)
 
 
 def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN, pad: int = PAD,
-              filled: Optional[np.ndarray] = None) -> List[Stretch]:
+              filled: Optional[np.ndarray] = None, fallback: Optional[np.ndarray] = None) -> List[Stretch]:
     """Hard frames fewer than `join` frames apart are one stretch, with `pad` frames before and after it. Where two
     paddings would overlap they are cut in the middle, so no frame is corrected twice."""
     runs: List[List[int]] = []
@@ -238,9 +267,9 @@ def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN,
     for i, (a, b) in enumerate(runs):
         lo = max(0, a - pad, (runs[i - 1][1] + a) // 2 + 1 if i else 0)
         hi = min(len(hard) - 1, b + pad, (b + runs[i + 1][0]) // 2 if i + 1 < len(runs) else len(hard))
-        seen, skipped = (() if x is None else tuple((np.flatnonzero(x[lo:hi + 1]) + lo + first).tolist())
-                         for x in (clear, filled))
-        out.append(Stretch(lo + first, hi + first, a + first, b + first, seen, skipped))
+        seen, skipped, loose = (() if x is None else tuple((np.flatnonzero(x[lo:hi + 1]) + lo + first).tolist())
+                                for x in (clear, filled, fallback))
+        out.append(Stretch(lo + first, hi + first, a + first, b + first, seen, skipped, loose))
     return out
 
 
@@ -259,4 +288,6 @@ def split_long(stretch: Stretch, limit: int = LONG) -> List[Stretch]:
         cuts.append(start)
     firsts, lasts = [stretch.first, *cuts], [*cuts, stretch.last]
     return [Stretch(a, b, stretch.hard_first if i == 0 else a + 1, stretch.hard_last if i == len(cuts) else b - 1,
-                    tuple(f for f in stretch.clear if a <= f <= b)) for i, (a, b) in enumerate(zip(firsts, lasts))]
+                    tuple(f for f in stretch.clear if a <= f <= b),
+                    tuple(f for f in stretch.filled if a <= f <= b),
+                    tuple(f for f in stretch.fallback if a <= f <= b)) for i, (a, b) in enumerate(zip(firsts, lasts))]

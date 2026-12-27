@@ -132,6 +132,29 @@ def _anchor(clear: Sequence[int], edge: int, quality: Mapping[int, float]) -> in
     return max(near, key=lambda f: quality.get(f, 0.0) / (1.0 + abs(f - edge) / ANCHOR_CHOICES))
 
 
+def _keep_lanes(state: Any, keep: Sequence[int]) -> Any:
+    """Slice a TAPNextTrackingState along its batch axis, or return None for an unknown state shape."""
+    query = getattr(state, "query_points", None)
+    hidden = getattr(state, "hidden_state", None)
+    step = getattr(state, "step", None)
+    if query is None or hidden is None or step is None or not hasattr(query, "shape"):
+        return None
+    batch = int(query.shape[0])
+    idx = torch.as_tensor(list(keep), dtype=torch.long, device=query.device)
+    new_hidden = []
+    for layer in hidden:
+        if not (hasattr(layer, "rg_lru_state") and hasattr(layer, "conv1d_state")):
+            return None
+        lru, conv = layer.rg_lru_state, layer.conv1d_state
+        if lru.shape[0] % batch != 0 or conv.shape[0] % batch != 0:
+            return None
+        new_hidden.append(type(layer)(
+            rg_lru_state=lru.reshape(batch, -1, *lru.shape[1:])[idx].reshape(-1, *lru.shape[1:]),
+            conv1d_state=conv.reshape(batch, -1, *conv.shape[1:])[idx].reshape(-1, *conv.shape[1:]),
+        ))
+    return type(state)(step=step, query_points=query[idx], hidden_state=new_hidden)
+
+
 class TapNextFaceTubeTracker:
     """Loads the network on the first stretch that needs it and keeps it until `close()`."""
 
@@ -170,9 +193,10 @@ class TapNextFaceTubeTracker:
         self.close()
 
     def track(self, feed: Any, stretch: Stretch, boxes: Mapping[int, Any], seeds: Mapping[int, np.ndarray],
-              quality: Mapping[int, float]) -> Optional[PointTrack]:
+              quality: Mapping[int, float], between_anchors: bool = True) -> Optional[PointTrack]:
         """The 24 points on every frame of `stretch`. `seeds` holds their picture positions on clear frames, `quality`
-        how good each of those is to start from. None when there is none, or when the video stops early."""
+        how good each of those is to start from. None when there is none, or when the video stops early.
+        `between_anchors`: stop each direction at the opposite anchor (frames beyond it are unused by point_stage)."""
         clear = [f for f in stretch.clear if f in seeds and np.isfinite(seeds[f]).all()]
         if not clear or not boxes:
             return None
@@ -187,14 +211,14 @@ class TapNextFaceTubeTracker:
             ahead, back = back, ahead
         # point_stage only consumes outputs between the opposite anchor bounds when they
         # lie outside the hard interval; skip trailing rollout steps that would be discarded.
-        fwd_end = back if (back > stretch.hard_last and back >= ahead) else stretch.last
-        bwd_end = ahead if (ahead < stretch.hard_first and ahead <= back) else stretch.first
-        lanes = [(list(range(ahead, fwd_end + 1)), seeds[ahead]),
-                 (list(range(back, bwd_end - 1, -1)), seeds[back])]
+        lo, hi = (ahead if ahead < stretch.hard_first and ahead <= back else stretch.first,
+                  back if back > stretch.hard_last and back >= ahead else stretch.last) if between_anchors else (stretch.first, stretch.last)
+        lanes = [(list(range(ahead, hi + 1)), seeds[ahead]),
+                 (list(range(back, lo - 1, -1)), seeds[back])]
         centres, sides = _path(boxes, stretch, MARGIN * self.size / FULL)
         n = stretch.last - stretch.first + 1
         points, vis = np.zeros((2, n, 24, 2)), np.zeros((2, n, 24))
-        together = n <= self.window
+        together = (hi - lo + 1) <= self.window
         for group in ([0, 1],) if together else ([0], [1]):
             if not self._run(feed, [lanes[i] for i in group], stretch.first, centres, sides, points, vis, group):
                 return None
@@ -211,12 +235,20 @@ class TapNextFaceTubeTracker:
 
     def _run(self, feed: Any, lanes: List[Tuple[List[int], np.ndarray]], first: int, centres: np.ndarray,
              sides: np.ndarray, points: np.ndarray, vis: np.ndarray, out: List[int]) -> bool:
-        """Lanes side by side, the shorter ones repeating their last frame. Longer stretches go window by window."""
+        """Lanes side by side, dropping finished lanes when state supports batch slicing (else repeating last frame)."""
         steps = max(len(order) for order, _ in lanes)
+        live = list(range(len(lanes)))
         state = None
         for a in range(0, steps, self.window):
             now = range(a, min(a + self.window, steps))
-            part = [[order[min(i, len(order) - 1)] for i in now] for order, _ in lanes]
+            if state is not None:
+                keep_pos = [pos for pos, k in enumerate(live) if a < len(lanes[k][0])]
+                if 0 < len(keep_pos) < len(live):
+                    shrunk = _keep_lanes(state, keep_pos)
+                    if shrunk is not None:
+                        state = shrunk
+                        live = [live[pos] for pos in keep_pos]
+            part = [[lanes[k][0][min(i, len(lanes[k][0]) - 1)] for i in now] for k in live]
             crops = self._crops(feed, {f for p in part for f in p}, first, centres, sides)
             if crops is None:
                 return False
@@ -225,28 +257,41 @@ class TapNextFaceTubeTracker:
             query = None
             if state is None:
                 q = []
-                for p, (_, seed) in zip(part, lanes):
+                for p, k in zip(part, live):
                     M = crops[p[0]][1]
-                    x, y = ((np.asarray(seed, np.float64) @ M[:, :2].T + M[:, 2] + 0.5 + edge) * to_net).T
+                    x, y = ((np.asarray(lanes[k][1], np.float64) @ M[:, :2].T + M[:, 2] + 0.5 + edge) * to_net).T
                     q.append(np.column_stack([np.zeros(24), y, x]))
                 query = torch.tensor(np.stack(q), dtype=torch.float16 if half else torch.float32, device=self.device)
-            tracks, logits = [], []
+            xy_by_lane: Dict[int, List[torch.Tensor]] = {k: [] for k in live}
+            vis_by_lane: Dict[int, List[torch.Tensor]] = {k: [] for k in live}
             with torch.inference_mode(), torch.autocast(self.device.type, dtype=torch.float16, enabled=half):
                 # Frame by frame: 2, 4 and 8 at once are no faster (50 to 62 ms a frame, 50 like this) and move points by up to 4 px.
                 for i in range(len(part[0])):
+                    if state is not None:
+                        keep_pos = [pos for pos, k in enumerate(live) if a + i < len(lanes[k][0])]
+                        if 0 < len(keep_pos) < len(live):
+                            shrunk = _keep_lanes(state, keep_pos)
+                            if shrunk is not None:
+                                state = shrunk
+                                live = [live[pos] for pos in keep_pos]
+                                part = [part[pos] for pos in keep_pos]
                     video = torch.stack([crops[p[i]][0] for p in part]).permute(0, 2, 3, 1)[:, None]
                     video = (video.half() if half else video.float()).div_(127.5).sub_(1.0)
                     yx, _, seen, state = net(video=video, query_points=query, state=state)
                     query = None
-                    tracks.append(yx[:, 0].double())
-                    logits.append(seen[:, 0, :, 0].double())
-                xy = torch.stack(tracks, 1).flip(-1).cpu().numpy() / to_net - edge - 0.5
-                p_seen = torch.stack(logits, 1).sigmoid().cpu().numpy()
-            for lane, (order, _) in enumerate(lanes):
-                for i, f in enumerate(part[lane][:max(0, len(order) - a)]):
-                    M = crops[f][1]
-                    points[out[lane], f - first] = (xy[lane, i] - M[:, 2]) / M[0, 0]
-                    vis[out[lane], f - first] = p_seen[lane, i]
+                    for pos, k in enumerate(live):
+                        if a + i < len(lanes[k][0]):
+                            xy_by_lane[k].append(yx[pos, 0].double())
+                            vis_by_lane[k].append(seen[pos, 0, :, 0].double())
+                for k, tracks in xy_by_lane.items():
+                    if not tracks:
+                        continue
+                    xy = torch.stack(tracks, 0).flip(-1).cpu().numpy() / to_net - edge - 0.5
+                    p_seen = torch.stack(vis_by_lane[k], 0).sigmoid().cpu().numpy()
+                    for i, f in enumerate(lanes[k][0][a:a + len(tracks)]):
+                        M = crops[f][1]
+                        points[out[k], f - first] = (xy[i] - M[:, 2]) / M[0, 0]
+                        vis[out[k], f - first] = p_seen[i]
         return True
 
     def _crops(self, feed: Any, frames: set, first: int, centres: np.ndarray, sides: np.ndarray

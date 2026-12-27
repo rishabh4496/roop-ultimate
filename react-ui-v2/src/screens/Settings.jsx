@@ -43,7 +43,7 @@ const OPTIONS = {
 };
 const HELP = {
   tracking_engine: 'samurai_sentry_tapnext follows people through covers, blur and hugs, and places every swapped face from the frames before and after it. classic is the older frame-by-frame tracking; the settings that then do nothing are hidden.',
-  tracking_speed_mode: 'adaptive_fast: 24 face points on covered, blurred or fast-turning frames, and SAM 2 where someone comes near a swapped face or the finder lost it. full_shot: every frame, much slower. ultra: like adaptive_fast with a wider view around the face, slower there, needs about 3.1 GB of free video memory. off: neither.',
+  tracking_speed_mode: 'adaptive_fast: 24 face points on covered or lost faces (not turns, jumps, or blur alone), and SAM 2 where someone comes near a swapped face or the finder lost it. full_shot: every frame, much slower. ultra: all signs (including turns, jumps, and blur) with a wider view around the face, slower there, needs about 3.1 GB of free video memory. off: neither.',
   temporal_smoother_mode: 'bidirectional_rts smooths each shot forward and backward, so the swap does not trail a fast head. causal only changes the filter of the first scan; the final placement is still smoothed both ways.',
   sam2_tracker_model: 'off: people are not followed, so nobody found that way is cut out of a swap. A separate mask engine still works.',
   occlusion_gated_identity: 'A covered, blurred, turned-away (over 55 degrees) or overlapping face stays swapped while it is on the track it was followed on, even if it does not look like itself on that frame. A track that jumps to the wrong person can therefore stay wrong until the face is clear.',

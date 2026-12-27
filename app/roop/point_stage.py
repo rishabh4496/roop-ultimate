@@ -76,13 +76,18 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
                 mine = masks.get(f, {}).get(person.id)
                 if mine is not None:
                     area[f] = 0.0 if mine.rle is None else float(rle_decode(mine.rle).sum())
+            adaptive = mode == "adaptive_fast"
             s = hs.signs(seen, first, last, overlap, area if len(area) == len(seen) else None, mode == "full_shot",
-                         stride)
-            found = hs.stretches(s.hard, s.clear, first, filled=s.filled)
+                         stride, adaptive=adaptive)
+            found = hs.stretches(s.hard, s.clear, first, join=hs.ADAPTIVE_JOIN if adaptive else hs.JOIN,
+                                 pad=hs.ADAPTIVE_PAD if adaptive else hs.PAD, filled=s.filled, fallback=s.fallback)
             cue_counts = {name: int(count) for name, count in (s.cue_counts or {}).items() if count}
             runnable, skipped = [], Counter()
             for stretch in found:
-                if not stretch.clear or not any(_has_dense_seed(seen[f]) for f in stretch.clear if f in seen):
+                has_seed = any(_has_dense_seed(seen[f]) for f in stretch.clear if f in seen)
+                if not has_seed and stretch.fallback:
+                    has_seed = any(_has_dense_seed(seen[f]) for f in stretch.fallback if f in seen)
+                if not has_seed:
                     # Preserve the old report accounting while avoiding a tracker call for a span that cannot seed.
                     skipped["no clear frame"] += sum(
                         f in seen for f in range(stretch.hard_first, stretch.hard_last + 1))
@@ -239,7 +244,14 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
 
     boxes = {f: np.asarray(_field(seen[f], "bbox"), np.float64) for f in range(stretch.first, stretch.last + 1)
              if f in seen}
-    dense = {f: _dense(seen[f]) for f in stretch.clear if _has_dense_seed(seen[f])}
+    def dense_map(frames: Iterable[int]) -> Dict[int, np.ndarray]:
+        return {f: _dense(seen[f]) for f in frames if f in seen and _has_dense_seed(seen[f])}
+
+    dense = dense_map(stretch.clear)
+    clear = stretch.clear
+    if not dense and stretch.fallback:
+        dense = dense_map(stretch.fallback)
+        clear = stretch.fallback
     if not dense:
         return keep("no clear frame")
     sharp = [s for s in (_field(seen[f], "_sharp") for f in dense) if s is not None]
@@ -250,8 +262,22 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
     n = stretch.last - stretch.first + 1
     points, vis, anchors = np.full((n, 24, 2), np.nan), np.zeros((n, 24)), []
     lo, hi = stretch.last, stretch.first
-    for piece in hs.split_long(stretch):
-        t = tracker.track(feed, piece, boxes, {f: seeds[f] for f in piece.clear if f in seeds}, quality)
+    work = hs.Stretch(stretch.first, stretch.last, stretch.hard_first, stretch.hard_last, clear, stretch.filled,
+                      stretch.fallback)
+    for piece in hs.split_long(work):
+        piece_seeds = {f: seeds[f] for f in piece.clear if f in seeds}
+        if not piece_seeds and piece.fallback:
+            fb_dense = dense_map(piece.fallback)
+            if fb_dense:
+                dense.update(fb_dense)
+                seeds.update({f: d[_INDEX] for f, d in fb_dense.items()})
+                quality.update({f: _quality(seen[f], usual) for f in fb_dense})
+                piece_seeds = {f: seeds[f] for f in piece.fallback if f in fb_dense}
+                piece = hs.Stretch(piece.first, piece.last, piece.hard_first, piece.hard_last,
+                                   tuple(piece_seeds), piece.filled, piece.fallback)
+        if not piece_seeds:
+            return keep("no clear frame")
+        t = tracker.track(feed, piece, boxes, piece_seeds, quality, between_anchors=True)
         if not keep_going():
             raise _Stopped
         if t is None:
