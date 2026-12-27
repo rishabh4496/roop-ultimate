@@ -15,12 +15,15 @@ test('cold start: add source, add target, pick face, preview consent, scrub, set
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId(HOST_TEST_IDS.viewport)).toBeVisible();
 
-  // Each new scope asks for permission 220 ms after the last change. A quick machine is asked once, a slow one after every step.
+  // Each new scope asks for permission 220 ms after the last change, so on a slow machine one question can follow another at once.
+  // Answer only one that waits for an answer, never wait for "no question", and let the blocked click come back here for the next.
   const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog }).last(); // the one before may still be fading out
+  const waiting = consentDialog.filter({ has: page.locator('[data-testid="two-step"][data-state="armed"]') });
   let asked = 0;
   await page.addLocatorHandler(consentDialog, async () => {
-    asked += 1;
-    await consentDialog.getByRole('button', { name: NAMES.twoStepConfirmButton }).click();
+    if (!(await waiting.count())) return;
+    const answered = await waiting.getByRole('button', { name: NAMES.twoStepConfirmButton }).click({ timeout: 2000 }).then(() => true, () => false);
+    if (answered) asked += 1;
   }, { noWaitAfter: true });
 
   // Add source image
@@ -134,6 +137,10 @@ test('roto canvas: add, drag, and keyboard-nudge a vertex', async ({ page }) => 
 
 test('3D inspector opens on demand', async ({ page }) => {
   await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  const consentDialog = page.getByRole('alertdialog', { name: NAMES.twoStepDialog });
+  await expect(consentDialog).toBeVisible();
+  await consentDialog.getByTestId('two-step-cancel').click();
+  await expect(consentDialog).toBeHidden();
   await page.getByRole('button', { name: NAMES.open3dInspectorButton }).click();
   await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toBeVisible();
   await expect(page.getByTestId(HOST_TEST_IDS.meshInspector)).toContainText('Built-in fallback head');

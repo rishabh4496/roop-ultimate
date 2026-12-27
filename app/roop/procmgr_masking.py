@@ -487,6 +487,30 @@ def external_occluder(face, M, size):
         return None
 
 
+def inner_face(face, M, size):
+    """float32 size x size, 1 = inside this face's 106 landmarks, brows to chin, a little in from the edge; else None.
+
+    An occluder engine marks hair and background too. Beside a narrow or turned head those fall inside any fixed oval,
+    and a crop with skin painted over them comes back from the swapper as the original person. No forehead: where it ends
+    and the hair begins is not measured (`landmark_hull` guesses it)."""
+    if face is None or M is None:
+        return None
+    read = face.get if isinstance(face, dict) else lambda key: getattr(face, key, None)
+    try:
+        points = np.asarray(read('landmark_2d_106'), np.float32)[:, :2]
+        if len(points) != 106 or not np.isfinite(points).all():
+            return None
+        hull = cv2.convexHull(cv2.transform(points[None], np.asarray(M, np.float64).reshape(2, 3))[0])
+    except (TypeError, ValueError, IndexError, cv2.error):
+        return None
+    region = np.zeros((size, size), np.float32)
+    cv2.ellipse(region, (size // 2, size // 2), (int(size * 0.36), int(size * 0.45)), 0, 0, 360, 1.0, -1)
+    outline = np.zeros((size, size), np.uint8)
+    cv2.fillConvexPoly(outline, np.rint(hull).astype(np.int32), 1)
+    edge = max(2, round(size / 32))         # landmark error plus the fill's own feather
+    return region * cv2.erode(outline, np.ones((2 * edge + 1,) * 2, np.uint8), borderValue=1)
+
+
 def front_shapes(face, plate):
     """Full-frame float32, 1 = what stands in front of `face` and must stay the original; None when nothing does."""
     out = None

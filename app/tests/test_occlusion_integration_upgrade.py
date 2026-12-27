@@ -16,7 +16,7 @@ import pytest
 import roop.globals
 import settings
 from roop.ProcessMgr import ProcessMgr, _fill_occluded_crop
-from roop.procmgr_masking import build_layer, external_occluder
+from roop.procmgr_masking import build_layer, external_occluder, inner_face
 from roop.procmgr_stabilization import enhancer_gamma, occlusion_damp
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -373,6 +373,48 @@ def test_object_occluder_runs_once_and_reaches_the_crop_fill():
     assert engine.Run.call_count == 2                                             # other pixels: asked again
     mgr.processors = []
     assert mgr._occluder_over(crop, _Face(64, 64, 100), np.eye(2, 3), 128, None) is None
+
+
+def _oval_face(half_width, **extra):
+    """A 256 px crop's face with an upright oval outline around the centre."""
+    t = np.linspace(0.0, 2.0 * np.pi, 106, endpoint=False)
+    outline = np.stack((128 + half_width * np.cos(t), 130 + 100 * np.sin(t)), 1).astype(np.float32)
+    outline[:, 1] = np.maximum(outline[:, 1], 80)               # the model's points stop at the brows
+    kps = np.float32([[100, 105], [156, 105], [128, 140], [105, 180], [151, 180]])
+    return _Face(128, 130, 200, kps=kps, landmark_2d_106=outline, **extra)
+
+
+def _seen_in_front(keep, face, others=None):
+    mgr = ProcessMgr.__new__(ProcessMgr)
+    mgr._tls = types.SimpleNamespace()
+    mgr.options = types.SimpleNamespace(masking_text='')
+    mgr.processors = [mock.Mock(processorname='mask_occluder', pool=None, Run=mock.Mock(return_value=keep))]
+    occ = mgr._occluder_over(np.zeros((256, 256, 3), np.uint8), face, np.eye(2, 3), 256, others)
+    assert mgr._tls.occluder_raw[2] is keep                     # the paste still restores all hair and background
+    return occ
+
+
+@pytest.mark.parametrize('shift', [0, 20])                      # narrow head; turned head, background on one side
+def test_hair_and_background_beside_a_face_are_not_in_front_of_it(shift):
+    face = _oval_face(74)
+    face.landmark_2d_106[:, 0] += shift
+    yy, xx = np.mgrid[:256, :256]
+    background = ((((xx - 128 - shift) / 74.0) ** 2 + ((yy - 130) / 100.0) ** 2) > 1).astype(np.float32)
+    background[:60] = 1.0                                       # a hairline low on the forehead
+    assert _seen_in_front(background, face) is None
+    cutout = np.zeros((256, 256), np.float32)
+    cutout[10:40, 5:30] = 1.0                                   # a person in front is counted wherever they are
+    assert np.array_equal(_seen_in_front(background, face, cutout), cutout)
+
+    hand = background.copy()
+    hand[150:210, 60:140] = 1.0                                 # over the mouth and one cheek, joined to the background
+    occ = _seen_in_front(hand, face)
+    assert occ[180, 90 + shift] == 1.0 and occ[180, 128] == 1.0
+    assert not (occ > 0.5)[:140].any()
+
+
+def test_without_landmarks_the_middle_of_the_crop_is_the_face():
+    assert inner_face(_Face(64, 64, 100), np.eye(2, 3), 128) is None
 
 
 def test_a_covered_face_is_stabilised_with_its_own_carry():

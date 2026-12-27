@@ -24,7 +24,12 @@ test('Face Manager sends the chosen detector and restore option to the builder',
   await page.getByLabel('Restore faces').check();
   const request = page.waitForRequest((r) => r.url().endsWith('/api/facemgr/add'));
   await page.getByLabel('Add face images or a clip').setInputFiles(png);
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Authorize' }).click();
+  const authorization = page.getByRole('alertdialog');
+  const authorize = authorization.getByRole('button', { name: 'Authorize' });
+  await expect(authorization).toBeVisible();
+  await expect(authorize).toBeEnabled();
+  await authorize.click();
+  await expect(authorization).toBeHidden();
   const body = (await request).postData() || '';
   expect(body).toContain('retinaface');
   expect(body).toMatch(/name="restore"\r\n\r\ntrue/);
@@ -129,7 +134,12 @@ test('Face Manager shows what is left when removing several faces fails half way
   await page.getByRole('tab', { name: 'Faceset builder' }).click();
   await page.getByRole('button', { name: 'Select all' }).click();
   await page.getByRole('button', { name: 'Remove selected' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+  const removal = page.getByRole('alertdialog');
+  const remove = removal.getByRole('button', { name: 'Remove' });
+  await expect(removal).toBeVisible();
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect(removal).toBeHidden();
   await expect(page.getByText(/Face set operation failed/)).toBeVisible();
   await expect(page.getByAltText(/^Builder face/)).toHaveCount(2);
   expect(v3.errors.splice(0).filter((e) => !e.includes('status of 500'))).toEqual([]);

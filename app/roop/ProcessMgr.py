@@ -61,8 +61,8 @@ import roop.vr_util as vr
 
 from typing import Any, List, Callable
 from roop.typing import Frame, Face
-from roop.procmgr_masking import (EditSupport, MaskingMixin, alpha_over, build_layer, external_occluder, keep_union,
-                                  nonfrontal_routing_enabled)
+from roop.procmgr_masking import (EditSupport, MaskingMixin, alpha_over, build_layer, external_occluder, inner_face,
+                                  keep_union, nonfrontal_routing_enabled)
 from roop.nonfrontal import NonFrontalRouter
 from roop.procmgr_color import ColorTransferMixin
 from roop.procmgr_merger import MergerMixin
@@ -6199,7 +6199,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 keep = engine.Run(seen, self.options.masking_text, **extra)     # 1 = hidden
             self._tls.occluder_raw = (engine, seen, keep)
             keep = cv2.resize(np.asarray(keep, np.float32), (size, size))
-            return foreground_occluder_mask(keep, others=occ)
+            return foreground_occluder_mask(keep, inner_face(face, M, size), others=occ)
         except Exception as exc:
             _swallowed("roop/ProcessMgr.py:occluder_over", exc, "objects in front not seen")
             return occ
