@@ -280,7 +280,11 @@ export class GpuFramePresenter {
         this.gpuPipeline = pipeline;
         this.gpuUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         this.backend = 'webgpu';
-        void device.lost.then(() => { if (this.device === device) void this.advanceBackend(1); });
+        void device.lost.then((info) => {
+          if (this.device !== device) return;
+          console.warn('WebGPU preview lost its device, using WebGL2:', info.message);
+          void this.advanceBackend(1);
+        });
         this.resize();
         await this.render();
         return;
