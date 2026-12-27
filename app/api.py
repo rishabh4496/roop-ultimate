@@ -4292,8 +4292,8 @@ def _faces_from_frame(idx, frame):
     target_path = list_files_process[idx].filename
     roop_globals.target_path = target_path
     if util.is_image(target_path) and not target_path.lower().endswith("gif"):
-        return extract_face_images(target_path, (False, 0))
-    return extract_face_images(target_path, (True, frame))
+        return extract_face_images(target_path, (False, 0), expected_count=None)
+    return extract_face_images(target_path, (True, frame), expected_count=None)
 
 
 def _face_data_at_index(idx, frame, fi):

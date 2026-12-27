@@ -693,9 +693,9 @@ def on_use_face_from_selected(files, frame_num):
     faces_data = []
 
     if util.is_image(roop.globals.target_path) and not roop.globals.target_path.lower().endswith(('gif')):
-        faces_data = extract_face_images(roop.globals.target_path, (False, 0))
+        faces_data = extract_face_images(roop.globals.target_path, (False, 0), expected_count=None)
     elif util.is_video(roop.globals.target_path) or roop.globals.target_path.lower().endswith(('gif')) or util.is_animated_webp(roop.globals.target_path):
-        faces_data = extract_face_images(roop.globals.target_path, (True, frame_num))
+        faces_data = extract_face_images(roop.globals.target_path, (True, frame_num), expected_count=None)
     else:
         gr.Info('Unknown image/video type!')
         roop.globals.target_path = None

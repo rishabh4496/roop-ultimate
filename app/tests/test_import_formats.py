@@ -71,6 +71,26 @@ class ImportFormatsCase(unittest.TestCase):
         self.assertEqual(len(made.faces), 2)
         self.assertEqual(int(kept.call_args.args[1][0, 0, 0]), 2)       # the frontal photo is the picture shown
 
+    def test_a_source_picture_is_not_searched_for_more_people(self):
+        import numpy as np
+        import cv2
+        import roop.globals
+        from roop import face_util
+        face = mock.MagicMock(bbox=np.array([5.0, 5, 30, 30]))
+        face.__getitem__.side_effect = lambda key: face.bbox
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "0.png")
+            cv2.imwrite(path, np.zeros((40, 40, 3), np.uint8))
+            with mock.patch.object(roop.globals, "INPUT_FACESETS", [1, 2, 3]), \
+                    mock.patch.object(face_util, "_detect_faces_raw", return_value=[face]), \
+                    mock.patch.object(face_util, "_enrich_detected_faces", side_effect=lambda frame, faces: faces), \
+                    mock.patch.object(face_util, "_attach_source_crops"), \
+                    mock.patch.object(face_util, "_rotated_pass", return_value=[]) as turned:
+                self.assertEqual(len(face_util.extract_face_images(path, (False, 0))), 1)
+                turned.assert_not_called()
+                face_util.extract_face_images(path, (False, 0), expected_count=None)
+                turned.assert_called()
+
     def test_a_faceset_picture_cut_too_tight_gets_a_border(self):
         import numpy as np
         import cv2

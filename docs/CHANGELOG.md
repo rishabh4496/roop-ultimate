@@ -12,7 +12,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
   TS, MTS, M2TS and MKV as videos. The desktop "Add face" window also shows `.fsz` and `.fsz3d`. The Face Manager keeps its faces when a chosen faceset has none.
 - **More import repairs.** "Photos of one person" failed every time since a field it read was removed. A faceset saved from one photo could not be loaded again when its picture was cut too tight.
   In 3.0 "Added" had no count, the Face Manager's "Add source photos" did nothing after its question, and a file dropped on the editor's File tools went to the cast. A refused upload now shows its
-  reason instead of "Bad Request", a broken OTIO cut list is refused instead of crashing, and `name.fsz` and `name.fsz3d` no longer share one picture.
+  reason instead of "Bad Request", a broken OTIO cut list is refused instead of crashing, and `name.fsz` and `name.fsz3d` no longer share one picture. With two or more faces in the cast, a new source picture was also searched upside down for more people, and false faces got mixed into a faceset (5 pictures gave up to 7 faces). That search now runs only on targets.
 - **The Heavy Occlusion preset keeps the full new identity.** It set `swap_identity_strength` to 0.9 without saying so. On the drawn-face check (`acceptance_applied_source.py`) that gave
   143 of 263 faces recognised as the new person; with 1.0 it is 263 of 263. Saved settings are not changed: a user who already picked it moves the slider back.
 - **Unused files removed.** 247 files that nothing imports, runs or tests: finished one-off benchmark, probe and comparison scripts, old result dumps, finished stage notes,
