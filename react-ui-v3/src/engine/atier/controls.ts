@@ -317,7 +317,7 @@ export const ATIER_PRESETS: ReadonlyArray<ATierPreset> = [
       mask_engine: 'RealityUX', detector_scale_pyramid: 'auto',
       max_face_distance: 0.8, track_hold_distance: 1.05, occlusion_grace_frames: 30, use_source_bank: true,
       prepass_landmark_filter: 'zero_phase', stabilize_mask: true, stabilize_mask_strength: 0.7, mask_flow_warp: true,
-      far_cheek_feather: 1, swap_identity_strength: 0.9, compositing_mode: 'multiband', occluder_size: 20,
+      far_cheek_feather: 1, swap_identity_strength: 1, compositing_mode: 'multiband', occluder_size: 20,
     },
   },
   {
