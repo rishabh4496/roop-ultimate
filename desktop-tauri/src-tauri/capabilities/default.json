@@ -5,9 +5,13 @@
   "windows": ["main"],
   "local": true,
   "remote": {
-    "urls": ["http://127.0.0.1:*/v3/*", "http://127.0.0.1:*/v3"]
+    "urls": ["http://127.0.0.1:*"]
   },
   "permissions": [
+    "allow-get-backend-info",
+    "allow-reveal-in-explorer",
+    "allow-pick-media-files",
+    "allow-restart-backend",
     "core:default",
     "core:event:default",
     "core:window:allow-set-focus",

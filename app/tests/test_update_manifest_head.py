@@ -120,10 +120,13 @@ class HeadManifestTests(unittest.TestCase):
             self.assertEqual(manifest["tracked_file_hashes"].get(relative), candidate_hashes[relative],
                              f"{relative}: manifest hash differs from HEAD's blob")
 
-    def test_v2_ui_and_model_rights_are_release_inputs(self):
+    def test_v2_and_v3_ui_and_model_rights_are_release_inputs(self):
         required = {
             "react-ui-v2/package.json",
             "react-ui-v2/package-lock.json",
+            "react-ui-v3/package.json",
+            "react-ui-v3/package-lock.json",
+            "start_desktop.js",
             "app/artifact_registry.json",
             "app/update_lock.py",
             "app/install_state.py",

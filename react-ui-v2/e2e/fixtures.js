@@ -158,6 +158,13 @@ export async function readyStudio(page, v2) {
     await expect.poll(() => v2.posted('/api/target/use_face')).toBe(true);
   }
   await expect(page.locator('[data-testid="people"] select').first(), 'a target person exists').toBeVisible();
+  // The permission question of the preview still on its way covers the page, and a raw mouse press does not wait for it.
+  let sent;
+  await expect.poll(async () => {
+    const before = sent;
+    sent = v2.bodiesOf('/api/preview').length;
+    return before === sent && !(await page.getByTestId('two-step').isVisible());
+  }, { intervals: [600] }).toBe(true);
 }
 
 // The question before anything that cannot be undone (ui/TwoStep.jsx): read it, then answer.

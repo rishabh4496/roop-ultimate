@@ -216,6 +216,7 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
         install = self._read('install.js')
         self.assertIn('npm ci --no-audit --no-fund', install)
         self.assertIn('npm run build', install)
+        self.assertIn('path: "react-ui-v3"', install)
         self.assertIn('install_state.py commit --manifest', install)
         self.assertIn('.runtime-verification.json', install)
         self.assertIn('path.resolve(cwd, \'../../bin/miniforge\')', install)
@@ -224,6 +225,7 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
         update = self._read('update.js')
         self.assertIn('npm ci --no-audit --no-fund', update)
         self.assertIn('npm run build', update)
+        self.assertIn('cd ../react-ui-v3', update)
         self.assertIn('install_state.py commit --manifest', update)
         self.assertIn('.runtime-verification.json', update)
         self.assertIn('path.resolve(cwd, \'../../bin/miniforge\')', update)
@@ -232,14 +234,18 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
         """Otherwise a "reset" app still boots the previous UI."""
         reset = self._read('reset.js')
         self.assertIn('react-ui/dist', reset)
+        self.assertIn('react-ui-v3/node_modules', reset)
+        self.assertIn('react-ui-v3/dist', reset)
         self.assertIn('.pinokio-install-complete.json', reset)
+        clean = self._read('scripts/clean.js')
+        self.assertIn('React UI 1.0, 2.0 and 3.0', clean)
 
     def test_start_repairs_old_numpy_installations(self):
         start = self._read('start_react.js')
         self.assertIn('uv pip install numpy==1.26.4', start)
 
     @unittest.skipUnless(NODE, 'node is not on PATH')
-    def test_all_launcher_paths_verify_the_v2_build(self):
+    def test_all_launcher_paths_verify_the_v2_and_v3_builds(self):
         for name in ('start_react.js', 'install.js', 'update.js'):
             with self.subTest(script=name):
                 script = f"""
@@ -248,20 +254,26 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
                     ? await cfg({{ port: async () => 42003 }}) : cfg));
                 """
                 steps = _node(script, ROOT)['run']
-                if name == 'update.js':
-                    build, = [s['params'] for s in steps if
-                              s.get('params', {}).get('path') == 'app'
-                              and any('cd ../react-ui-v2' in m and 'verify-build.mjs build' in m
-                                      for m in s['params']['message'])]
-                    self.assertTrue(any(o.get('break') and 'update' in o.get('event', '')
-                                        and 'FAIL' in o.get('event', '')
-                                        for o in build['on']))
-                else:
-                    build, = [s['params'] for s in steps if
-                              s.get('params', {}).get('path') == 'react-ui-v2'
-                              and any('verify-build.mjs build' in m for m in s['params']['message'])]
-                    self.assertTrue(any(o.get('break') and 'build-verify' in o.get('event', '')
-                                        for o in build['on']))
+                for client in ('react-ui-v2', 'react-ui-v3'):
+                    with self.subTest(client=client):
+                        if name == 'update.js':
+                            build, = [s['params'] for s in steps if
+                                      s.get('params', {}).get('path') == 'app'
+                                      and any(f'cd ../{client}' in m and 'verify-build.mjs build' in m
+                                              for m in s['params']['message'])]
+                            self.assertTrue(any(o.get('break') and 'update' in o.get('event', '')
+                                                and 'FAIL' in o.get('event', '')
+                                                for o in build['on']))
+                        else:
+                            build, = [s['params'] for s in steps if
+                                      s.get('params', {}).get('path') == client
+                                      and any('verify-build.mjs build' in m for m in s['params']['message'])]
+                            self.assertTrue(any(o.get('break') and 'build-verify' in o.get('event', '')
+                                                for o in build['on']))
+                            if name == 'start_react.js':
+                                repair, = [s for s in steps if s.get('when') ==
+                                           f"{{{{!exists('{client}/node_modules/vite/bin/vite.js')}}}}"]
+                                self.assertIn('--offline', ' '.join(repair['params']['message']))
 
     @unittest.skipUnless(NODE, 'node is not on PATH')
     def test_pinokio_opens_v2_first_with_plain_links(self):
@@ -278,7 +290,58 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
         default, = [item for item in items if item.get('default')]
         self.assertEqual(default['href'], 'http://127.0.0.1:42003/v2/')
         self.assertIn('http://127.0.0.1:42003/v1/', [item['href'] for item in items])
+        v3, = [item for item in items if item.get('text') == 'Open React UI 3.0']
+        self.assertEqual(v3['href'], 'http://127.0.0.1:42003/v3/')
         self.assertIn('start.js', [item['href'] for item in items])
+
+    @unittest.skipUnless(NODE, 'node is not on PATH')
+    def test_pinokio_hides_v3_without_its_built_index(self):
+        script = """
+          const menu = (await import('./pinokio.js')).default.menu;
+          const items = await menu(null, {
+            exists: (p) => p !== '.pinokio-install-incomplete.json'
+              && p !== 'react-ui-v3/dist/index.html'
+              && p !== 'desktop-tauri/src-tauri/target/release/roop-ultimate-desktop.exe',
+            running: (p) => p === 'start.js',
+            local: () => ({ url: 'http://127.0.0.1:42003' }),
+          });
+          console.log(JSON.stringify(items));
+        """
+        items = _node(script, ROOT)
+        self.assertNotIn('Open React UI 3.0', [item['text'] for item in items])
+        self.assertEqual(next(item for item in items if item.get('default'))['href'],
+                         'http://127.0.0.1:42003/v2/')
+
+    @unittest.skipUnless(NODE, 'node is not on PATH')
+    def test_desktop_menu_requires_the_built_exe_and_v3_client(self):
+        script = """
+          const menu = (await import('./pinokio.js')).default.menu;
+          const exe = 'desktop-tauri/src-tauri/target/release/roop-ultimate-desktop.exe';
+          const invoke = async (hasExe, hasV3) => menu(null, {
+            exists: (p) => p !== '.pinokio-install-incomplete.json'
+              && (p !== exe || hasExe)
+              && (p !== 'react-ui-v3/dist/index.html' || hasV3),
+            running: (p) => p === 'start.js',
+            local: () => ({ url: 'http://127.0.0.1:42003' }),
+          });
+          console.log(JSON.stringify({
+            ready: await invoke(true, true),
+            noExe: await invoke(false, true),
+            noV3: await invoke(true, false),
+          }));
+        """
+        result = _node(script, ROOT)
+        ready = next(item for item in result['ready'] if item.get('text') == 'Open Desktop App')
+        self.assertEqual(ready['href'], 'start_desktop.js')
+        self.assertEqual(ready['params'], {'port': '42003'})
+        self.assertNotIn('Open Desktop App', [item['text'] for item in result['noExe']])
+        self.assertNotIn('Open Desktop App', [item['text'] for item in result['noV3']])
+        desktop = self._read('start_desktop.js')
+        self.assertIn('daemon: true', desktop)
+        self.assertIn("ROOP_API_PORT: \"{{args.port || ''}}\"", desktop)
+        self.assertIn('shell.run', desktop)
+        self.assertIn('path: "desktop-tauri/src-tauri/target/release"', desktop)
+        self.assertIn('roop-ultimate-desktop.exe', desktop)
 
 
 if __name__ == '__main__':

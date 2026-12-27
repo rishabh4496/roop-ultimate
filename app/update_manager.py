@@ -76,6 +76,8 @@ SENSITIVE_FILES = (
     "react-ui/package-lock.json",
     "react-ui-v2/package.json",
     "react-ui-v2/package-lock.json",
+    "react-ui-v3/package.json",
+    "react-ui-v3/package-lock.json",
     "react-ui/scripts/verify-build.mjs",
     "app/artifact_registry.json",
     "app/model_manifest.json",
@@ -83,6 +85,7 @@ SENSITIVE_FILES = (
     "install.js",
     "pinokio.js",
     "start_react.js",
+    "start_desktop.js",
 )
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_ROOT = ROOT / ".update-snapshots"
@@ -1687,7 +1690,8 @@ def repair_complete(*, if_needed: bool = False) -> int:
             if install_state.returncode:
                 raise UpdateError("InstallState is not READY; rerun the trusted install/repair flow first")
             for build_path in (ROOT / "react-ui-v2" / "dist" / "index.html",
-                               ROOT / "react-ui" / "dist" / "index.html"):
+                               ROOT / "react-ui" / "dist" / "index.html",
+                               ROOT / "react-ui-v3" / "dist" / "index.html"):
                 if not build_path.is_file() or build_path.stat().st_size == 0:
                     raise UpdateError(f"verified React build is missing or empty: {build_path.relative_to(ROOT)}")
             health = _run_health(ROOT, ROOT, skip_launch=False)

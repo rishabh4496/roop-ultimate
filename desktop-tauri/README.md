@@ -16,7 +16,9 @@ to `http://127.0.0.1:<port>/v3/`. That keeps `/api`, `/ws`, and `/outputs` stric
 matches `vite.config.ts` and `app/api.py`, and avoids any proxy hop or URL rewriting.
 
 Tauri IPC access is restricted via `src-tauri/capabilities/default.json` to `local: true` and
-`remote.urls: ["http://127.0.0.1:*/v3/*", "http://127.0.0.1:*/v3"]` so no other origin or path can invoke desktop commands.
+`remote.urls: ["http://127.0.0.1:*"]`, so only pages from this computer can invoke desktop commands. Tauri compares the
+`Origin` header, which has no path: a pattern with `/v3/` in it never matches and blocks every command. The four app
+commands are declared in `build.rs` and allowed one by one in the capability.
 
 ## Health route
 
@@ -35,7 +37,8 @@ a lightweight read-only route that returns JSON without loading models or touchi
   (or `ROOP_PYTHON` override), and runs `python run.py --ui react` from `app/` with the same
   environment variables as `start_react.js` (`ROOP_API_PORT`, `ROOP_GRADIO_PORT`,
   `ROOP_REACT_CLIENT=1`, `NO_ALBUMENTATIONS_UPDATE=1`, `ROOP_TEMPORAL_STEP=1`,
-  `PYTHONUNBUFFERED=1`, plus `ROOP_DESKTOP_TOKEN`).
+  `PYTHONUNBUFFERED=1`, plus `ROOP_DESKTOP_TOKEN`). `ROOP_*` lines from the repository's `ENVIRONMENT` file, such as the
+  owner's model approval, are passed on too unless they are already set.
 
 ## Process lifetime
 
