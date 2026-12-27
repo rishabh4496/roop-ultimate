@@ -151,7 +151,7 @@ def _one(faces, first, last, person, seen, masks, points, mask_engine, sar, stal
             values[ANCHORS] = float(anchors[k])
         if line.opacity[k] < 1.0:
             values["swap_weight"] = float(line.opacity[k])
-        if path is not None and np.isfinite(path.kps[i]).all():
+        if path is not None and _smoothed_geometry_sane(path, i, record, raw[i]):
             values.update(_geometry(path, i, record))
             values["_stage2_geometry"] = True
             if i == 0 or f in starts or f - frames[i - 1] != 1:
@@ -320,11 +320,41 @@ def _smooth(frames, records, measured, made, quality, look, sar, stalls):
     return path, starts
 
 
+def _smoothed_geometry_sane(path, i: int, record: Any, raw_entry: Optional[Tuple]) -> bool:
+    """True if the smoother's geometry for frame `i` is finite, non-collapsed and has a positive box."""
+    kps = path.kps[i]
+    if not np.isfinite(kps).all():
+        return False
+    if raw_entry is not None and raw_entry[0] is not None:
+        raw_kps = np.asarray(raw_entry[0], np.float64)
+        if np.isfinite(raw_kps).all() and float(np.ptp(raw_kps, axis=0).max()) > 1.0:
+            if float(np.ptp(kps, axis=0).max()) <= 1e-2:
+                return False
+    if path.dense is None or path.dense.shape[1] < 176:
+        return True
+    box = np.asarray(path.dense[i, 174:], np.float64).ravel()
+    if box.size != 4:
+        return False
+    if not np.isfinite(box).all():
+        # Dense smoothing may decline on a low-look run (e.g. a sharp jump while blurred)
+        # while the 5-point path itself stayed valid: keep the pre-smoother bbox/landmarks.
+        return True
+    w, h = float(box[2] - box[0]), float(box[3] - box[1])
+    if w <= 1.0 or h <= 1.0:
+        return False
+    return True
+
+
 def _geometry(path, i: int, record: Any) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"kps": path.kps[i].astype(np.float32), "bbox": path.dense[i, 174:].ravel().astype(np.float32)}
+    out: Dict[str, Any] = {"kps": path.kps[i].astype(np.float32)}
+    out_box = path.dense[i, 174:].ravel()
+    if np.isfinite(out_box).all():
+        out["bbox"] = out_box.astype(np.float32)
     for key, part in (("landmark_2d_106", slice(0, 106)), ("landmark_3d_68", slice(106, 174))):
         old = record.get(key)
         if old is not None and len(old) == part.stop - part.start:
+            if not np.isfinite(path.dense[i, part]).all():
+                continue
             new = np.array(old, np.float32)
             new[:, :2] = path.dense[i, part]
             out[key] = new
