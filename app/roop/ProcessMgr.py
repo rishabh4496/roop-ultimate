@@ -2518,9 +2518,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             monitor.frame_done(work=faces)
         if progress is None:
             return
-        # Throttle psutil memory probe to 500ms to avoid Windows syscall overhead in worker loops
+        # Share the 500ms telemetry cadence with the progress postfix.
         _now = time.perf_counter()
-        if _now - getattr(self, '_last_mem_probe_t', 0.0) >= 0.5:
+        _refresh_postfix = _now - getattr(self, '_last_mem_probe_t', 0.0) >= 0.5
+        if _refresh_postfix:
             self._last_mem_probe_t = _now
             process = self._psutil_proc
             if process is None:
@@ -2539,20 +2540,19 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     self._cached_vram_str = f"{COLOR_PURPLE}{used_gb:.1f}GB{COLOR_RESET}"
             except Exception:
                 pass
-        mem_str = getattr(self, '_cached_mem_str', f"{COLOR_CYAN}0.00GB{COLOR_RESET}")
-        active_workers = getattr(self, '_active_inference_workers', None)
-        thread_str = f"{COLOR_YELLOW}{active_workers or self.num_threads}{COLOR_RESET}"
-        # refresh=False: this fires once per FRAME, and a refreshing set_postfix
-        # re-renders the whole bar each time on top of the render update() is
-        # about to do anyway. The values are picked up by the next draw.
-        postfix_dict = {
-            'memory_usage': mem_str,
-            'execution_threads': thread_str
-        }
-        vram_str = getattr(self, '_cached_vram_str', None)
-        if vram_str:
-            postfix_dict['vram'] = vram_str
-        progress.set_postfix(postfix_dict, refresh=False)
+        if _refresh_postfix:
+            mem_str = getattr(self, '_cached_mem_str', f"{COLOR_CYAN}0.00GB{COLOR_RESET}")
+            active_workers = getattr(self, '_active_inference_workers', None)
+            thread_str = f"{COLOR_YELLOW}{active_workers or self.num_threads}{COLOR_RESET}"
+            # Keep the displayed values on the same cadence as the cached probes.
+            postfix_dict = {
+                'memory_usage': mem_str,
+                'execution_threads': thread_str
+            }
+            vram_str = getattr(self, '_cached_vram_str', None)
+            if vram_str:
+                postfix_dict['vram'] = vram_str
+            progress.set_postfix(postfix_dict, refresh=False)
         progress.update(1)
         if self.progress_gradio is not None:
             n = progress.n

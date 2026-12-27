@@ -7,13 +7,15 @@ solve must be visibly wrong, or the test proves nothing about the fix.
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from roop.visibility_alignment import (KinematicClamp, Observation, apply,
-                                       compose_similarity, consensus_transform,
+from roop import visibility_alignment as va
+from roop.visibility_alignment import (KinematicClamp, Observation, _lmeds_similarity,
+                                       apply, compose_similarity, consensus_transform,
                                        decompose, reconstruct_keypoints,
                                        sample_probability, solve_alignment,
                                        visibility_weights, weighted_similarity)
@@ -32,6 +34,106 @@ def _face(cx=300.0, cy=240.0, s=1.0):
 
 def _move(pts, M):
     return apply(M, pts)
+
+
+def _old_lmeds_similarity(ref, cur, w, samples=160):
+    """Pre-optimization loop, retained as an independent equivalence oracle."""
+    n = len(ref)
+    rng = np.random.default_rng(12345)
+    ok = np.where(w > 0.2)[0]
+    pool = ok if len(ok) >= 4 else np.arange(n)
+    best, best_med = None, float("inf")
+    for _ in range(samples):
+        i, j = rng.choice(pool, 2, replace=False)
+        if float(np.linalg.norm(ref[i] - ref[j])) < 1e-3:
+            continue
+        M, c = va._similarity(ref[[i, j]].astype(np.float64),
+                              cur[[i, j]].astype(np.float64), np.full(2, 0.5))
+        if M is None or not c > 0.0:
+            continue
+        r = np.linalg.norm(apply(M, ref[pool]) - cur[pool], axis=1)
+        med = float(np.median(r))
+        if med < best_med:
+            best, best_med = M, med
+    return best, best_med
+
+
+class LmedsSamplingTest(unittest.TestCase):
+    def test_five_points_fit_each_first_drawn_pair_once(self):
+        ref = np.column_stack((np.arange(5), np.arange(5) ** 2)).astype(np.float32)
+        cur = _move(ref, compose_similarity(1.1, 4.0, np.array([3.0, -2.0])))
+        observed = []
+        original_similarity = va._similarity
+
+        def record_pair(left, right, weights):
+            observed.append(tuple(int(x) for x in left[:, 0]))
+            return original_similarity(left, right, weights)
+
+        with patch.object(va, "_similarity", side_effect=record_pair):
+            _lmeds_similarity(ref, cur, np.ones(5, np.float32))
+
+        rng = np.random.default_rng(12345)
+        seen, expected = set(), []
+        for _ in range(160):
+            i, j = rng.choice(np.arange(5), 2, replace=False)
+            pair = (int(i), int(j))
+            if pair not in seen:
+                seen.add(pair)
+                expected.append(pair)
+        self.assertEqual(observed, expected)
+        self.assertEqual(len(observed), 20)
+
+    def test_pair_order_is_cached_by_pool_size_and_sample_count(self):
+        pair_order = getattr(va, "_lmeds_pair_order", None)
+        if pair_order is not None:
+            pair_order.cache_clear()
+        ref = np.array([[0, 0], [1, 1], [2, 4], [3, 9], [4, 16]], np.float32)
+        cur = _move(ref, compose_similarity(0.9, -3.0, np.array([2.0, 1.0])))
+        ref24 = np.column_stack((np.arange(24), np.arange(24) ** 2)).astype(np.float32)
+        cur24 = _move(ref24, compose_similarity(1.03, 2.0, np.array([-1.0, 3.0])))
+        factory = np.random.default_rng
+
+        with patch.object(va.np.random, "default_rng", wraps=factory) as create_rng:
+            _lmeds_similarity(ref, cur, np.ones(5, np.float32))
+            _lmeds_similarity(ref, cur, np.ones(5, np.float32))
+            _lmeds_similarity(ref, cur, np.ones(5, np.float32), samples=80)
+            _lmeds_similarity(ref24, cur24, np.ones(24, np.float32))
+
+        self.assertEqual(create_rng.call_count, 3)
+
+    def test_matches_the_old_loop_bit_for_bit_on_one_thousand_inputs(self):
+        rng = np.random.default_rng(20261227)
+        sizes = (5, 24, 106)
+
+        for case in range(1000):
+            n = sizes[case % len(sizes)]
+            ref = (rng.normal(size=(n, 2)) * 30.0).astype(np.float32)
+            angle = rng.uniform(-0.3, 0.3)
+            scale = rng.uniform(0.8, 1.2)
+            rotation = np.array([[np.cos(angle), -np.sin(angle)],
+                                 [np.sin(angle), np.cos(angle)]])
+            cur = (scale * ref @ rotation.T +
+                   rng.normal(0.0, 0.4, size=(n, 2))).astype(np.float32)
+            weights = rng.random(n).astype(np.float32)
+            weights[rng.random(n) < 0.2] = 0.0
+
+            if case % 7 == 0:
+                weights[:] = 0.0
+            if case % 13 == 0:
+                cur[int(rng.integers(n))] += [50.0, -35.0]
+            if case % 31 == 0:
+                ref[:min(n, 4)] = ref[0]
+            if case % 101 == 0:
+                ref[:] = [2.0, 3.0]
+                cur[:] = [8.0, 9.0]
+
+            expected, expected_med = _old_lmeds_similarity(ref, cur, weights)
+            actual, actual_med = _lmeds_similarity(ref, cur, weights)
+            with self.subTest(case=case, points=n):
+                self.assertEqual(expected is None, actual is None)
+                if expected is not None:
+                    self.assertTrue(np.array_equal(expected, actual))
+                self.assertEqual(expected_med, actual_med)
 
 
 class WeightFormulaTest(unittest.TestCase):

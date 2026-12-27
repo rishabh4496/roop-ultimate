@@ -35,6 +35,7 @@ head turns (`solve_visibility_weighted_similarity`).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Optional, Tuple
 
 import cv2
@@ -190,6 +191,21 @@ def blend_similarity(previous: np.ndarray, current: np.ndarray, amount: float) -
     return ((1.0 - amount) * a + amount * b).astype(np.float32)
 
 
+@lru_cache(maxsize=64)
+def _lmeds_pair_order(pool_size: int, samples: int) -> Tuple[Tuple[int, int], ...]:
+    """Cache unique seeded pair positions in their original draw order."""
+    rng = np.random.default_rng(12345)
+    pool = np.arange(pool_size)
+    seen, pairs = set(), []
+    for _ in range(samples):
+        i, j = rng.choice(pool, 2, replace=False)
+        pair = (int(i), int(j))
+        if pair not in seen:
+            seen.add(pair)
+            pairs.append(pair)
+    return tuple(pairs)
+
+
 def _lmeds_similarity(ref: np.ndarray, cur: np.ndarray, w: np.ndarray,
                       samples: int = 160) -> Tuple[Optional[np.ndarray], float]:
     """Least-median-of-squares similarity from two-point samples (deterministic).
@@ -200,12 +216,11 @@ def _lmeds_similarity(ref: np.ndarray, cur: np.ndarray, w: np.ndarray,
     MEDIAN residual over the pool is smallest is that one. Returns ``(M, median residual)``.
     """
     n = len(ref)
-    rng = np.random.default_rng(12345)
     ok = np.where(w > 0.2)[0]
     pool = ok if len(ok) >= 4 else np.arange(n)
     best, best_med = None, float('inf')
-    for _ in range(samples):
-        i, j = rng.choice(pool, 2, replace=False)
+    for i_pos, j_pos in _lmeds_pair_order(len(pool), samples):
+        i, j = pool[i_pos], pool[j_pos]
         if float(np.linalg.norm(ref[i] - ref[j])) < 1e-3:
             continue
         M, c = _similarity(ref[[i, j]].astype(np.float64), cur[[i, j]].astype(np.float64), np.full(2, 0.5))
