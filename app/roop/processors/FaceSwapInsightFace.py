@@ -625,6 +625,30 @@ def _freeze_convtranspose_reshape(model):
     return changed
 
 
+def _profile_swap_batch(providers, model):
+    """Use one cache-keyed TensorRT profile for the normal 1..8 swap range."""
+    try:
+        max_batch = int(os.environ.get('ROOP_BATCH_SWAP_MAX', '8'))
+    except (TypeError, ValueError):
+        max_batch = 8
+    # Keep larger explicit batch settings on their existing path. They can need
+    # a larger activation profile and should not silently reserve more VRAM.
+    if not 2 <= max_batch <= 8:
+        return providers
+    initializers = {value.name for value in model.graph.initializer}
+    input_shapes = {}
+    for value in model.graph.input:
+        if value.name in initializers:
+            continue
+        dims = []
+        for dim in value.type.tensor_type.shape.dim:
+            dims.append(int(dim.dim_value) if dim.HasField('dim_value') and dim.dim_value > 0
+                        else None)
+        input_shapes[value.name] = tuple(dims)
+    from roop.trt_shape_profile import apply_swap_batch_profile
+    return apply_swap_batch_profile(providers, input_shapes, max_batch=max_batch)
+
+
 def _swap_providers(providers, model_key='face_swap', model_path=None):
     """Apply the configured TensorRT precision to the RealSwap session.
 
@@ -928,6 +952,8 @@ class FaceSwapInsightFace():
                 _changed = True
             if _changed:
                 model_arg = _model.SerializeToString()
+            if _BATCH_SWAP:
+                swap_providers = _profile_swap_batch(swap_providers, _model)
 
             # Remember what we built with so a run-time TensorRT failure can
             # rebuild this exact model on CUDA/CPU (see _rebuild_without_trt).
@@ -2723,9 +2749,13 @@ class FaceSwapInsightFace():
         try:
             # Cold dynamic-batch TRT compilation can take minutes; keep output
             # validation active without tripping the 30s per-frame watchdog.
-            from roop import trt_health as _trt_health
+            from roop import predictor, trt_health as _trt_health
             with _trt_health.exempt_deadline():
-                self._infer(feed)
+                predictor.warmup_with_status(
+                    self.model_swap_insightface,
+                    f"swapper:{self.loaded_model_key} batch {batch_size}",
+                    lambda: self._infer(feed),
+                )
             dt = time.time() - t0
             note = " (engine build)" if dt > 5.0 else ""
             print(f"[Warmup] swapper:{self.loaded_model_key} batch {batch_size}: in {dt:.2f}s{note}", flush=True)

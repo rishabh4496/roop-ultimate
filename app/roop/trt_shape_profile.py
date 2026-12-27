@@ -43,7 +43,7 @@ import os
 import re
 import threading
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from roop.precision_policy import canonical_model_key
 
@@ -423,6 +423,69 @@ def apply_shape_profile(providers: Sequence, model_key: str | None,
                 options["trt_engine_cache_path"] = scoped
                 if options.get("trt_timing_cache_path"):
                     options["trt_timing_cache_path"] = scoped
+            patched.append((name, options))
+        else:
+            patched.append(provider)
+    return patched
+
+
+def apply_swap_batch_profile(providers: Sequence,
+                             input_shapes: Mapping[str, Sequence[Optional[int]]],
+                             *, max_batch: int = 8):
+    """Bind cross-frame swap batching to a worker-independent batch profile.
+
+    The batcher may send any size from 1 through its current worker cap.  A
+    profile fixed at the configured batch cap keeps TensorRT from learning a
+    different engine profile from whichever worker count happened to start the
+    render, and the cache prefix keeps this profile separate from older
+    first-batch engines.
+    """
+    providers = list(providers or ())
+    try:
+        maximum = int(max_batch)
+    except (TypeError, ValueError):
+        return providers
+    if maximum < 2 or not input_shapes:
+        return providers
+
+    minimum, optimum = 1, min(4, maximum)
+    profiles = [[], [], []]
+    for name, raw_dims in input_shapes.items():
+        if not name or ':' in str(name):
+            return providers
+        try:
+            dims = tuple(raw_dims)
+        except TypeError:
+            return providers
+        if not dims or dims[0] is not None:
+            return providers
+        try:
+            fixed = tuple(int(dim) for dim in dims[1:])
+        except (TypeError, ValueError):
+            return providers
+        if any(dim <= 0 for dim in fixed):
+            return providers
+        for slot, batch in enumerate((minimum, optimum, maximum)):
+            profiles[slot].append('%s:%s' % (
+                name, 'x'.join(str(dim) for dim in (batch, *fixed))))
+
+    min_shapes, opt_shapes, max_shapes = (','.join(items) for items in profiles)
+    suffix = 'batch_%d_%d_%d' % (minimum, optimum, maximum)
+    patched = []
+    for provider in providers:
+        if (isinstance(provider, (tuple, list)) and len(provider) == 2
+                and 'tensorrt' in str(provider[0]).lower()):
+            name, raw_options = provider
+            options = dict(raw_options or {})
+            prefix = str(options.get('trt_engine_cache_prefix') or 'swap')
+            if suffix not in prefix:
+                prefix = '%s_%s' % (prefix, suffix)
+            options.update({
+                'trt_profile_min_shapes': min_shapes,
+                'trt_profile_opt_shapes': opt_shapes,
+                'trt_profile_max_shapes': max_shapes,
+                'trt_engine_cache_prefix': prefix,
+            })
             patched.append((name, options))
         else:
             patched.append(provider)

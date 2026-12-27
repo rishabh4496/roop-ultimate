@@ -7,6 +7,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-27
 
+- **TensorRT engine builds no longer use the inference timeout.** The first call for a lazy or new unprofiled input shape can finish without ORT's terminate watchdog, while output checks and replay remain active. Batched swap inputs use a stable 1/4/8 profile and cache prefix across worker counts; a recovered primary releases an idle CUDA replay session. Existing engine-warmup terminal and UI status now also covers cross-frame swap warmup.
 - **Play in 3.0 runs at the clip's speed.** It showed 4 to 8 pictures a second. The engine sent each batch of frames in thousands of small pieces (one per newline byte of the JPEGs: 1,051 ms instead of 2 ms for
   the same data), which also slowed the timeline thumbnails and one Face Manager picture. The page asked for one frame at a time and never had its live connection open in time. It now loads frames ahead and shows
   them by the clip's clock: 30 of 30 at 720p and 4K, 60 of 60 at 1080p60. Play starts at the playhead, and its picture is at most 1920 wide. The first-steps guide goes away as soon as a clip is loaded, so a clip can be watched before a face photo is added.

@@ -522,6 +522,23 @@ def _numpy_dtype(meta):
     return mapping.get(getattr(meta, "type", ""), np.float32)
 
 
+def warmup_with_status(session, tag: str, run):
+    """Run a TensorRT warmup under the terminal and UI compile-status channel."""
+    from roop import pipeline_status, trt_console
+    trt_console.attach()
+    info = pipeline_status.session_trt_info(session)
+    plans_before = pipeline_status.engine_cache_files(info["cache_path"])
+    token = pipeline_status.begin(pipeline_status.STAGE_COMPILING_TRT, model=tag, **info)
+    run_ok = False
+    try:
+        result = run()
+        run_ok = True
+        return result
+    finally:
+        pipeline_status.end(token, ok=run_ok, cache_hit=pipeline_status.cache_hit(
+            plans_before, pipeline_status.engine_cache_files(info["cache_path"])))
+
+
 def warmup_session(session, tag: str = "model",
                    default_hw: Sequence[int] = DEFAULT_WARMUP_HW,
                    once: bool = True) -> bool:
@@ -549,20 +566,7 @@ def warmup_session(session, tag: str = "model",
         started = time.time()
         # TensorRT builds (or loads) its engine inside this first call; there is no frame
         # counter yet, so say so on the status channel instead of looking hung.
-        from roop import pipeline_status, trt_console
-        trt_console.attach()
-        info = pipeline_status.session_trt_info(session)
-        plans_before = pipeline_status.engine_cache_files(info["cache_path"])
-        token = pipeline_status.begin(pipeline_status.STAGE_COMPILING_TRT, model=tag, **info)
-        run_ok = False
-        try:
-            session.run(None, feed)
-            run_ok = True
-        finally:
-            # A plan that appeared or changed under the cache path means this call BUILT an engine;
-            # an untouched cache means it deserialised one. None = not a TensorRT cache we can read.
-            pipeline_status.end(token, ok=run_ok, cache_hit=pipeline_status.cache_hit(
-                plans_before, pipeline_status.engine_cache_files(info["cache_path"])))
+        warmup_with_status(session, tag, lambda: session.run(None, feed))
         elapsed = time.time() - started
     except Exception as exc:
         print("[Warmup] %s: dummy pass FAILED (%s: %s). The first real frame "

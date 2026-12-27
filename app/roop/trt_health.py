@@ -63,6 +63,24 @@ _replay_counts = {}
 
 
 @contextmanager
+def _primary_attempt(ignore_deadline=False):
+    saved = getattr(_frame, 'primary_attempt', None)
+    attempt = {'ignore_deadline': bool(ignore_deadline), 'healthy': False}
+    _frame.primary_attempt = attempt
+    try:
+        yield attempt
+    finally:
+        _frame.primary_attempt = saved
+
+
+@contextmanager
+def allow_engine_build():
+    """Let a lazy TensorRT build finish, while still checking its output."""
+    with _primary_attempt(ignore_deadline=True) as attempt:
+        yield attempt
+
+
+@contextmanager
 def exempt_deadline():
     """Skip the per-frame inference deadline during cold engine warmup builds.
 
@@ -133,12 +151,16 @@ def validate(outputs, reject_zero=True):
 def run_with_cuda_replay(tag, primary, replay, *, timeout=30.0):
     if getattr(_frame, 'measure_primary', False):
         return primary()
-    skip_deadline = bool(getattr(_frame, 'exempt_deadline', False))
+    attempt = getattr(_frame, 'primary_attempt', None)
+    skip_deadline = bool(getattr(_frame, 'exempt_deadline', False)) or bool(
+        attempt and attempt['ignore_deadline'])
     started = time.monotonic()
     try:
         result = validate(primary())
         if not skip_deadline and time.monotonic() - started >= timeout:
             raise TimeoutError('TensorRT inference deadline exceeded')
+        if attempt is not None:
+            attempt['healthy'] = True
         return result
     except Exception as error:
         _report(tag, error)
@@ -237,16 +259,19 @@ class _Binding:
         self.primary.synchronize_inputs()
 
     def replay(self, session):
-        torch = sys.modules.get('torch')
-        if torch is not None and torch.cuda.is_initialized():
-            options = session.get_provider_options().get(CUDA, {})
-            torch.cuda.current_stream(device=int(options.get('device_id', 0))).synchronize()
-        self.active = session.io_binding()
-        for name, (method, args, kwargs) in (*self.inputs.items(), *self.outputs.items()):
-            getattr(self.active, method)(name, *args, **kwargs)
-        session.run_with_iobinding(self.active)
-        self.active.synchronize_outputs()
-        validate(self.active.get_outputs(), reject_zero=False)
+        try:
+            torch = sys.modules.get('torch')
+            if torch is not None and torch.cuda.is_initialized():
+                options = session.get_provider_options().get(CUDA, {})
+                torch.cuda.current_stream(device=int(options.get('device_id', 0))).synchronize()
+            self.active = session.io_binding()
+            for name, (method, args, kwargs) in (*self.inputs.items(), *self.outputs.items()):
+                getattr(self.active, method)(name, *args, **kwargs)
+            session.run_with_iobinding(self.active)
+            self.active.synchronize_outputs()
+            return validate(self.active.get_outputs(), reject_zero=False)
+        finally:
+            self.active = self.primary
 
 
 def cuda_replay_session(model, providers):
@@ -291,6 +316,59 @@ def count_host_run(feed, outputs):
     return outputs
 
 
+def _shape(value):
+    shape = getattr(value, 'shape', None)
+    if callable(shape):
+        try:
+            shape = shape()
+        except Exception:
+            return None
+    try:
+        return tuple(int(dim) for dim in shape)
+    except (TypeError, ValueError):
+        return None
+
+
+def _feed_signature(feed):
+    return tuple((str(name), _shape(value), str(getattr(value, 'dtype', '')))
+                 for name, value in sorted((feed or {}).items()))
+
+
+def _binding_signature(binding):
+    signature = []
+    for name, (method, args, kwargs) in sorted(binding.inputs.items()):
+        if method == 'bind_input':
+            shape = kwargs.get('shape')
+            if shape is None and len(args) >= 4:
+                shape = args[3]
+            try:
+                shape = tuple(int(dim) for dim in shape)
+            except (TypeError, ValueError):
+                shape = None
+            dtype = str(kwargs.get('element_type', args[2] if len(args) >= 3 else ''))
+        else:
+            value = kwargs.get('input_value')
+            if value is None and args:
+                value = args[0]
+            shape = _shape(value)
+            dtype = str(getattr(value, 'dtype', ''))
+        signature.append((str(name), shape, dtype))
+    return tuple(signature)
+
+
+def _has_explicit_profile(providers):
+    for provider in providers or ():
+        if not isinstance(provider, (tuple, list)) or len(provider) != 2:
+            continue
+        if str(provider[0]) != TRT:
+            continue
+        options = provider[1] or {}
+        if all(options.get(key) for key in (
+                'trt_profile_min_shapes', 'trt_profile_opt_shapes', 'trt_profile_max_shapes')):
+            return True
+    return False
+
+
 def guard_session(session, model=None, providers=None, tag=None):
     """Install at construction time while retaining the actual ORT session type."""
     import onnxruntime as ort
@@ -305,36 +383,73 @@ def guard_session(session, model=None, providers=None, tag=None):
     cls = type(session)
     lock = threading.Lock()
     fallback = None
+    fallback_users = 0
+    fallback_release_pending = False
+    primary_ready = set()
+    state_lock = threading.Lock()
+    profiled = _has_explicit_profile(providers)
     try:
         timeout = max(0.1, float(os.environ.get('ROOP_TRT_FRAME_TIMEOUT', 30.0)))
     except ValueError:
         timeout = 30.0
 
-    def cuda():
-        nonlocal fallback
+    def with_cuda_replay(run):
+        nonlocal fallback, fallback_users, fallback_release_pending
         with lock:
             if fallback is None:
                 fallback = cuda_replay_session(model, providers)
-            return fallback
+            replay_sess = fallback
+            fallback_users += 1
+        try:
+            return run(replay_sess)
+        finally:
+            drop = None
+            with lock:
+                fallback_users -= 1
+                if fallback_users == 0 and fallback_release_pending:
+                    drop, fallback = fallback, None
+                    fallback_release_pending = False
+            del drop
 
-    def release_replay():
-        nonlocal fallback
+    def release_replay_if_primary_healthy():
+        nonlocal fallback, fallback_release_pending
+        drop = None
         with lock:
-            fallback = None
+            if fallback is None:
+                return
+            if fallback_users:
+                fallback_release_pending = True
+            else:
+                drop, fallback = fallback, None
+                fallback_release_pending = False
+        del drop
 
-    def call(primary, replay, run_options):
+    def call(primary, replay, run_options, signature):
         if getattr(_frame, 'measure_primary', False):
             return primary(run_options)
+        key = None if profiled else signature
+        with state_lock:
+            building = (key not in primary_ready) or bool(getattr(_frame, 'exempt_deadline', False))
         options = run_options if run_options is not None else ort.RunOptions()
 
         def watched():
-            if getattr(_frame, 'exempt_deadline', False):
-                return primary(options)
             with _deadlines.watch(options, timeout):
                 return primary(options)
 
+        def leased_replay():
+            return with_cuda_replay(replay)
+
         try:
-            return run_with_cuda_replay(tag, watched, replay, timeout=timeout)
+            scope = allow_engine_build() if building else _primary_attempt()
+            with scope as attempt:
+                result = run_with_cuda_replay(
+                    tag, (lambda: primary(options)) if building else watched,
+                    leased_replay, timeout=timeout)
+            if attempt['healthy']:
+                with state_lock:
+                    primary_ready.add(key)
+                release_replay_if_primary_healthy()
+            return result
         finally:
             # A fixed I/O slot can reuse its RunOptions on the following frame.
             if options.terminate:
@@ -343,8 +458,9 @@ def guard_session(session, model=None, providers=None, tag=None):
     def run(output_names, input_feed, run_options=None):
         return count_host_run(input_feed, call(
             lambda opts: cls.run(session_ref(), output_names, input_feed, opts),
-            lambda: validate(cuda().run(output_names, input_feed), reject_zero=False),
-            run_options))
+            lambda replay_session: validate(
+                replay_session.run(output_names, input_feed), reject_zero=False),
+            run_options, _feed_signature(input_feed)))
 
     def io_binding():
         return _Binding(cls.io_binding(session_ref()))
@@ -357,11 +473,11 @@ def guard_session(session, model=None, providers=None, tag=None):
             binding.primary.synchronize_outputs()
             return binding.primary.get_outputs()
 
-        call(primary, lambda: binding.replay(cuda()), run_options)
+        call(primary, binding.replay, run_options, _binding_signature(binding))
 
     session.disable_fallback()
     session._roop_trt_guard = True
-    session._roop_release_replay = release_replay
+    session._roop_release_replay = release_replay_if_primary_healthy
     session.run = run
     session.io_binding = io_binding
     session.run_with_iobinding = run_bound
