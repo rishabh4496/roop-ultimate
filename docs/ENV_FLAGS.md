@@ -1,5 +1,7 @@
 # Environment Flags (`ROOP_*`)
 
+> Some one-off scripts named below were removed on 2026-12-27. Their last version is in commit `76861598`: `git show 76861598:<path>`.
+
 All runtime tunables read from environment variables. Every flag is **opt-in or
 safe-by-default** — with none set, the app runs its validated default behavior.
 Values are read at process start (some at module import), so set them **before**

@@ -7,6 +7,8 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-27
 
+- **Unused files removed.** 247 files that nothing imports, runs or tests: finished one-off benchmark, probe and comparison scripts, old result dumps, finished stage notes,
+  template leftovers in the UIs, and five UI 3.0 modules nothing loaded. No normal test was removed. The last version of each is in commit `76861598`.
 - **A test run could switch the app off TensorRT.** `test_apply_without_a_config_changes_nothing_and_says_so` saved the loaded settings, so a full test run rewrote the
   real `app/config.yaml` (threads 8, and most likely provider `cuda` on one PC), after which the precision setting did nothing. The test no longer saves, and `conftest.py` now drops any
   save to the real file from a test process, with a warning.

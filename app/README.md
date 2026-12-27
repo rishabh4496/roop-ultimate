@@ -45,7 +45,6 @@ and measurement harnesses, run by hand:
 | harness | what it does |
 |---|---|
 | `compare_enhancers_video.py` | renders a clip once per enhancer, times both, builds a side-by-side video and grades against the original footage |
-| `sweep_detail_transfer.py` | one render per setting value, graded on landmark-anchored skin, with flicker and identity |
 | `bench_ultramax_vs_codeformer.py` | interleaved per-face timing; run-to-run variance on a whole render is larger than most effects |
 | `two_face_video.py` | two-faceset clips, graded from the pipeline's own swap decision rather than by re-detection |
 
