@@ -213,6 +213,27 @@ class SessionPoolLifecycleTests(unittest.TestCase):
         self.assertTrue(acquired.is_set())
         pool.release()
 
+    def test_waiting_threads_sleep_instead_of_waking_each_other(self):
+        """2026-12-27: refresh_pressure notified on every call, so two waiters span at ~65,000 wake-ups/s."""
+        pool = session_pool.SessionPool(lambda i: object(), 1)
+        calls = []
+        refresh = pool.refresh_pressure
+        pool.refresh_pressure = lambda: (calls.append(1), refresh())[1]
+
+        def waiter():
+            with pool.lease():
+                pass
+        threads = [threading.Thread(target=waiter) for _ in range(4)]
+        with pool.lease():
+            for t in threads:
+                t.start()
+            time.sleep(0.3)
+            self.assertLess(len(calls), 50)
+        for t in threads:
+            t.join(5.0)
+            self.assertFalse(t.is_alive())
+        pool.release()
+
     def test_admission_limit_bounds_new_leases(self):
         pool = session_pool.SessionPool(lambda i: i, 2, model_key='test:swap')
         pool.set_admission_limit(1)

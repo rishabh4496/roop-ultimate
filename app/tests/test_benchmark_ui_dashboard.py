@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -318,9 +319,11 @@ class ApplyDeclineTests(unittest.TestCase):
         self.assertEqual(result["applied"], {})
 
     def test_apply_without_a_config_changes_nothing_and_says_so(self):
-        result = apply_recommended_settings({"execution_threads": 8}, config=None)
-        # config=None falls through to the live CFG, which is absent in tests.
-        self.assertIn(result["status"], ("error", "applied"))
+        # config=None falls through to the live CFG. In a full run an earlier test has loaded the real one.
+        with mock.patch("roop.globals.CFG", None):
+            result = apply_recommended_settings({"execution_threads": 8}, config=None)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["applied"], {})
 
     def test_decline_returns_the_exact_notice(self):
         result = decline_recommended_settings(run_id="run-1")

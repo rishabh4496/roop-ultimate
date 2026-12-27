@@ -5,6 +5,21 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-27
+
+- **A test run could switch the app off TensorRT.** `test_apply_without_a_config_changes_nothing_and_says_so` saved the loaded settings, so a full test run rewrote the
+  real `app/config.yaml` (threads 8, and most likely provider `cuda` on one PC), after which the precision setting did nothing. The test no longer saves, and `conftest.py` now drops any
+  save to the real file from a test process, with a warning.
+- **Precision setting explained.** 2.0 and 3.0 show "Mixed (FP16 + FP32)" and "FP32". There is still no separate FP16 choice, because mixed already is FP16 with safety options
+  (`docs/perf/trt_fp16_vs_mixed_2026-12-27.md`). The API refuses other values instead of saving them. GPEN 256 is now listed as an FP32 model, which is how it already ran.
+- **`retinaface_r50_gpu` loads again.** It stopped loading once the engine's own model folder (`.cache/models`) was gone. It now uses the app's copy, with the same hash and
+  rights checks. Portrait frames keep their shape as in the normal R50 detector: landmark difference to it 2.78% -> 0.87% on 40 frames.
+- **YOLOFace gets RGB input in the 0 to 1 range.** On 168 frames, checked against SCRFD: 205 confirmed faces against 198, landmark error 6.1% against 7.5%.
+- **Failures that were silent now say so.** Wav2Lip falling back to the built-in mouth shape, a failed frame interpolation, DMDNet's landmark count, and a flat foreground map
+  (the frame is kept). FastSAM's box overlap filter now gets width and height.
+- **Checks on TensorRT engines.** An FP32 rebuild whose picture check cannot run is not trusted. Threads waiting for a busy model no longer wake each other in an endless loop (about
+  65,000 wake-ups a second, one CPU core).
+
 ## 2026-12-26
 
 - **VQFR v2 is listed, not admitted.** `app/models/VQFRv2.onnx` (community ONNX export, 359,622,963 bytes, SHA-256 `30c3d854...`) has an on-demand manifest entry (`required: false`) and a rights record that stays `BLOCKED_UNKNOWN`: the host states no licence, the upstream training set (FFHQ) is non-commercial, and the app cannot download it (no admitted rights path; the host answers with a redirect the downloader refuses). It loads only with an owner-local approval for the PC that holds the bytes (`app/models/owner_local_rights.json`). Renders that do not select VQFR v2 do not change.

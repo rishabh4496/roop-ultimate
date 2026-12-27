@@ -394,3 +394,14 @@ def test_create_onnx_session_still_builds_cpu_when_cpu_was_asked_for(monkeypatch
 def load_tests(loader, tests, pattern):
     from app.tests.unittest_shim import load_tests_for
     return load_tests_for(globals())
+
+
+def test_a_native_engine_does_not_claim_every_model_beside_it():
+    from roop.trt_native_runner import register_native_loaded, unregister_native_loaded, is_native_loaded
+    engine = "app/models/other_net.engine"
+    register_native_loaded(engine)
+    try:
+        assert is_native_loaded("other_net")
+        assert not is_native_loaded("app/models/xseg.onnx")
+    finally:
+        unregister_native_loaded(engine)

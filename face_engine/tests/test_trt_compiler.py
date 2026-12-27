@@ -157,6 +157,22 @@ def test_mixed_build_parses_the_precision_surgeon_output(
     assert result.graph == "tiny_surged.onnx"
 
 
+def test_a_locked_model_builds_fp32_when_surgery_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core import trt_precision_surgeon
+
+    class Broken:
+        def __init__(self, **_kw: object) -> None:
+            raise RuntimeError("no graphsurgeon")
+
+    monkeypatch.setattr(trt_precision_surgeon, "PrecisionSurgeon", Broken)
+    src = tmp_path / "xseg_tiny.onnx"
+    _tiny_conv(src)
+    spec = tc.EngineSpec("xseg_tiny", "test", {"x": (3, 16, 16)}, (1, 2, 4), batched_graph=False)
+    for precision in ("mixed", "bf16"):
+        result = tc.build_engine(spec, src, precision, tc.discover_gpu(0), root=tmp_path, workspace_bytes=256 << 20)
+        assert result.precision == "fp32"
+
+
 def test_verification_rejects_nan_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """NaN > gate is False in Python: a non-finite engine (GPEN-1024 FP16) once passed."""
     spec = tc.ENGINE_SPECS["xseg_3"]

@@ -323,7 +323,8 @@ def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *
     # surgical mixed precision uses PrecisionSurgeon layer-level clamping instead.
     if precision not in ("fp16", "fp32", "fp8", "bf16", "mixed", "surgical"):
         raise ValueError("precision must be fp16, fp32, fp8, bf16, or mixed")
-    if precision == "fp16" and any(stem in spec.model.lower() for stem in ("xseg", "2d106det", "1k3d68")):
+    fp32_locked = any(stem in spec.model.lower() for stem in ("xseg", "2d106det", "1k3d68"))
+    if precision == "fp16" and fp32_locked:
         logger.warning("Model %s is locked to FP32 under raw FP16; use mixed/surgical precision for layer-level clamping", spec.model)
         precision = "fp32"
     root.mkdir(parents=True, exist_ok=True)
@@ -347,7 +348,7 @@ def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *
             precision = "fp16"
         except Exception as exc:
             logger.warning("PrecisionSurgeon failed on %s: %s; keeping original graph", spec.model, exc)
-            precision = "fp16"
+            precision = "fp32" if fp32_locked else "fp16"  # no clamped graph: the lock applies
     elif precision == "bf16":
         try:
             from app.core.trt_precision_surgeon import PrecisionSurgeon
@@ -361,7 +362,7 @@ def build_engine(spec: EngineSpec, source: Path, precision: str, gpu: GpuInfo, *
             precision = "fp16"
         except Exception as exc:
             logger.warning("PrecisionSurgeon failed on %s: %s; keeping original graph", spec.model, exc)
-            precision = "fp16"
+            precision = "fp32" if fp32_locked else "fp16"  # no clamped graph: the lock applies
     log = _Logger()
     builder = trt.Builder(log)
     # TensorRT 10 networks are always explicit-batch; the flag is accepted

@@ -811,6 +811,8 @@ def same_machine_signature(saved, current):
 
 # The precisions the settings panel offers for the ONE global TensorRT request (roop/precision_policy.py: per-model
 # entries in PRECISION_OVERRIDES win over it, and unsafe rows are clamped to FP32 by resolve()).
+# No plain 'fp16': ONNX Runtime turns FP16 on for 'mixed' as well, and 'mixed' only adds the safety options. Measured
+# 2026-12-27 on nine networks: same accuracy, and the same speed on eight (docs/perf/trt_fp16_vs_mixed_2026-12-27.md).
 TRT_PRECISION_CHOICES = ('mixed', 'fp32')
 
 
@@ -1161,9 +1163,9 @@ class Settings:
         self.benchmark_results = self._hw_get(data, 'benchmark_results', {})
         
         self.memory_limit = self.default_get(data, 'memory_limit', 0)
-        # TensorRT precision mode: 'fp32' | 'fp16' | 'mixed' (only used when provider == 'tensorrt')
-        self.trt_precision = self.default_get(data, 'trt_precision', 'mixed')
-        if str(self.trt_precision).strip().lower() not in TRT_PRECISION_CHOICES:
+        # TensorRT precision mode, one of TRT_PRECISION_CHOICES (only used when provider == 'tensorrt')
+        self.trt_precision = str(self.default_get(data, 'trt_precision', 'mixed')).strip().lower()
+        if self.trt_precision not in TRT_PRECISION_CHOICES:
             # Phase 12: 'fp16' is no longer a choice. A global FP16 request reaches every model whose policy row is
             # only 'candidate' (GPEN, detectors, w600k), i.e. precision the policy has not gated. An older config.yaml
             # that holds it is read as the default instead of being honoured. Harnesses that need FP16 name it per

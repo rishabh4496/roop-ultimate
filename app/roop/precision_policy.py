@@ -106,16 +106,16 @@ def _policy(model, **values) -> ModelPrecisionPolicy:
 # GPU *could* execute.  ``mixed`` means TensorRT may use FP16 kernels while the
 # graph retains the measured FP32-sensitive operations.
 POLICIES = {
-    "gpen_256": _policy("GPEN 256", fp16=_CANDIDATE, mixed=_SAFE,
-                         reason="256px GPEN is stable on the existing mixed TensorRT path."),
+    "gpen_256": _policy("GPEN 256", fp16=_CANDIDATE, mixed=_SAFE, recommended="fp32",
+                         reason="Runs FP32 (PRECISION_OVERRIDES): faster than its mixed engine and the model's own output."),
     "gpen_512": _policy("GPEN 512", fp16=_CANDIDATE, mixed=_SAFE,
                          reason="Classic GPEN-512 is stable on the existing mixed TensorRT path."),
     "gpen_1024": _policy("GPEN 1024", fp16=_UNSAFE, mixed=_UNSAFE,
                           recommended="fp32", reason="Measured TensorRT FP16 activation overflow produces NaN/black faces."),
     "gpen_2048": _policy("GPEN 2048", fp16=_UNSAFE, mixed=_UNSAFE,
                           recommended="fp32", reason="Measured TensorRT FP16 activation overflow produces NaN/black faces."),
-    "gpen_256_pro": _policy("GPEN 256 Pro", fp16=_CANDIDATE, mixed=_SAFE,
-                             reason="Existing GPEN-256 Pro path has finite-output and collapse guards; network is small."),
+    "gpen_256_pro": _policy("GPEN 256 Pro", fp16=_CANDIDATE, mixed=_SAFE, recommended="fp32",
+                             reason="Same network file and FP32 override as GPEN 256."),
     "gpen_realistic": _policy("GPEN Realistic", fp16=_CANDIDATE, mixed=_SAFE,
                                reason="Existing GPEN Realistic path is a GPEN-256/512 luminance model with output guards."),
     "codeformer": _policy("CodeFormer", fp16=_UNKNOWN, mixed=_CANDIDATE,
@@ -148,8 +148,9 @@ POLICIES = {
                                reason="Detection models are covered by the existing TensorRT context benchmark."),
     "recognition": _policy("Face recognition / landmarks", fp16=_CANDIDATE, mixed=_SAFE,
                             reason="Buffalo/AdaFace auxiliary sessions use the measured mixed provider chain."),
-    "face_swap": _policy("Face swapping", fp16=_SAFE, mixed=_CANDIDATE, fp8=_CANDIDATE,
-                          reason="Modern swappers (Alpha 256, HyperSwap, ReSwapper) validated for FP16 and FP8 on Ada/Blackwell."),
+    "face_swap": _policy("Face swapping", fp16=_CANDIDATE, mixed=_CANDIDATE, fp8=_CANDIDATE,
+                          reason="Per net: HyperSwap FP16 matches its mixed engine; RealSwap and InSwapper have failed in FP16. "
+                                 "swap_canary checks every swap engine."),
     "masking": _policy("Masking models", fp16=_CANDIDATE, mixed=_SAFE,
                        reason="XSeg/BiSeNet/occluder models use the measured mixed path; SAM variants remove TRT."),
     "masking_no_trt": _policy("SAM masking models", fp16=_UNKNOWN, mixed=_NO,

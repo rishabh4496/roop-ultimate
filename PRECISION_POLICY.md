@@ -6,6 +6,10 @@ to use FP16 for every graph. `app/roop/precision_policy.py` resolves the
 request at session construction and copies provider options without mutating
 the global list.
 
+The setting offers `mixed` and `fp32` only. `mixed` already turns FP16 on in ONNX Runtime and adds safety options; plain
+FP16 gave the same accuracy, and the same speed on eight of nine networks
+([`docs/perf/trt_fp16_vs_mixed_2026-12-27.md`](docs/perf/trt_fp16_vs_mixed_2026-12-27.md)).
+
 Status labels:
 
 - `safe`: measured or already shipped without a quality/correctness failure.
@@ -36,7 +40,7 @@ Status labels:
 | LivePortrait | ORT + TRT/CUDA/CPU split | safe/reference | not-validated | candidate | candidate* | unsupported | unsupported | available for patched graph | required for stock 5-D warp | patched TRT; stock split |
 | Face detection (SCRFD/RetinaFace/YOLOFace) | ORT/InsightFace + TRT/CUDA | safe | candidate | safe | unsupported | unsupported | unsupported | available | available | yes where provider supports |
 | Recognition (buffalo/AdaFace); **2d106det and 1k3d68 landmarks are FP32 by override** | ORT/InsightFace + TRT/CUDA | safe | candidate | safe (w600k_r50 only; landmarks drift 1.2-8.8 px) | unsupported | unsupported | unsupported | available | available | yes where provider supports |
-| Face swapping (all listed swap nets) | ORT + TRT/CUDA | safe/reference | unsafe | candidate | unsupported | unsupported | unsupported | available | available | yes, guarded |
+| Face swapping (all listed swap nets) | ORT + TRT/CUDA | safe/reference | candidate, per net (HyperSwap FP16 matches its mixed engine, 2026-12-27; raw FP16 has failed on RealSwap and InSwapper) | candidate | unsupported | unsupported | unsupported | available | available | yes, guarded |
 | XSeg / XSeg3 / occluder / BiSeNet | ORT + TRT/CUDA | **default for xseg.onnx** (override) | candidate | **unsafe for xseg** (IoU min 0.81); safe for xseg_3 / occluder / BiSeNet (IoU min 0.988 / 0.9995 / 0.9996, 2026-12-06), per-GPU check | unsupported | unsupported | unsupported | available | available | yes |
 | SAM 2.1 tracker (`samurai_sentry.py`, 512x512) | PyTorch + CUDA/CPU | safe/reference | safe, used on GPUs before Ampere (2026-12-24: median mask overlap with FP32 0.999, p1 0.978, 750 masks of 3 real clips) | FP16 and BF16 here are autocast | **default** (same masks: 0.996, p1 0.965; 1.7x FP32 speed) | unsupported | unsupported | preferred | available | no |
 | TAPNext++ face points (`point_tracker.py`, 320x320, `ultra` 512x512) | PyTorch + CUDA/CPU | safe/reference; used on the CPU | **default** (2026-12-25, RTX 4070, 4 real clips of 60 frames, 24 points: difference to FP32 at 320x320 median 0.08 px, 95th percentile 0.32 px, worst 1.5 px; at 512x512 median 0.05 px, 95th percentile 0.18 px, worst 1.2 px; visibility 95th percentile 0.002) | not measured | not measured | unsupported | unsupported | preferred | available | no |

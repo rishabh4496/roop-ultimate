@@ -125,7 +125,8 @@ class Mask_FastSAM():
         xy[:, 2] = boxes[:, 0] + boxes[:, 2] / 2
         xy[:, 3] = boxes[:, 1] + boxes[:, 3] / 2
 
-        idxs = cv2.dnn.NMSBoxes(xy.tolist(), scores.tolist(), _CONF, _IOU)
+        xywh = np.concatenate([xy[:, :2], boxes[:, 2:4]], axis=1)      # NMSBoxes reads x, y, WIDTH, HEIGHT
+        idxs = cv2.dnn.NMSBoxes(xywh.tolist(), scores.tolist(), _CONF, _IOU)
         if idxs is None or len(idxs) == 0:
             return np.zeros((_SIZE, _SIZE), np.float32)
         idxs = np.array(idxs).flatten()

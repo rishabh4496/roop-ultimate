@@ -286,6 +286,17 @@ class TestCanaryGate(unittest.TestCase):
         self._run(s, bad, fp32_builder=broken)
         self.assertTrue(s._trt_disabled)
 
+    def test_fp32_rebuild_that_cannot_be_checked_falls_back_and_is_reported(self):
+        from roop import backend_manager
+        s = self._swapper(self.MIXED)
+        verdicts = [swap_canary.CanaryResult("t", False, "wrong picture"), swap_canary.CanaryResult("t", None, "could not run")]
+        with mock.patch.object(swap_canary, "check_engine", side_effect=verdicts), \
+             mock.patch.object(backend_manager, "record_provider_degradation") as report:
+            self._run(s, _reference_fn, fp32_builder=lambda p: FakeSession(_reference_fn))
+        self.assertTrue(s._trt_disabled)
+        self.assertNotIn("tensorrt", str(s._swap_providers).lower())
+        self.assertEqual(report.call_args[0][:2], ("tensorrt", "CUDAExecutionProvider"))
+
     def test_skipped_when_nothing_can_drift(self):
         for providers in ([("TensorrtExecutionProvider", {"trt_fp16_enable": False}), "CUDAExecutionProvider"],
                           ["CUDAExecutionProvider", "CPUExecutionProvider"],

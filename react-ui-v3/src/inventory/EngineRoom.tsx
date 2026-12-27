@@ -43,7 +43,7 @@ function Provider() {
       <div className="grid gap-3">
         <Segmented label="Run the models on" layout="stack" value={String(settings.provider ?? '')} disabled={saving} hint="Read when the app starts: restart it after a change."
           options={(meta.providers ?? []).map((p) => ({ value: p, label: p === 'tensorrt' ? 'TensorRT' : p.toUpperCase() }))} onChange={(p) => { void apply({ provider: p }, `Saved ${p}. Restart the app to use it.`); }} />
-        {!!meta.trt_precisions?.length && <Segmented label="TensorRT precision" layout="stack" value={String(settings.trt_precision ?? '')} disabled={saving} options={meta.trt_precisions.map((p) => ({ value: p, label: p }))} onChange={(p) => { void apply({ trt_precision: p }, `Saved ${p}. Restart the app to use it.`); }} />}
+        {!!meta.trt_precisions?.length && <Segmented label="TensorRT precision" layout="stack" value={String(settings.trt_precision ?? '')} disabled={saving} hint="Mixed runs FP16 for speed and keeps sensitive models on FP32." options={meta.trt_precisions.map((p) => ({ value: p, label: p === 'mixed' ? 'Mixed (FP16 + FP32)' : p.toUpperCase() }))} onChange={(p) => { void apply({ trt_precision: p }, `Saved ${p}. Restart the app to use it.`); }} />}
         {reason && <p className="warned" role="status">Not running as asked: {reason}{stage ? ` (${stage})` : ''}</p>}
         <Facts rows={[
           ...(meta.providers ?? []).map((p) => [p === 'tensorrt' ? 'TensorRT' : p.toUpperCase(), standing(p)] as const),

@@ -260,6 +260,19 @@ def test_squash_maps_the_canvas_back_with_per_axis_scales(monkeypatch):
     assert np.allclose(k[0, 0], [100 * 2.0, 200 * 0.5625]) and np.allclose(k[0, 4], [200 * 2.0, 400 * 0.5625])
 
 
+@pytest.mark.parametrize('height,width,squashed', [(360, 640, True), (640, 640, True), (640, 360, False)])
+def test_a_portrait_image_is_not_squashed(monkeypatch, height, width, squashed):
+    """roop/retinaface.py keeps a portrait frame's shape; this engine must agree."""
+    monkeypatch.delenv('ROOP_R50_GPU_PREPROCESS', raising=False)
+    inst, used = _squash_instance((0, 0, 1, 1)), []
+    info = types.SimpleNamespace(scale=1.0, pad_x=0.0, pad_y=0.0, frame_size=(height, width))
+    blob = torch.zeros((1, 3, 640, 640))
+    inst._squash_blob = lambda im: (used.append(True), (blob, info))[1]
+    inst.det.blob_cuda = lambda im: (used.append(False), (blob, info))[1]
+    inst._infer([torch.zeros((1, 3, height, width))], 0.5)
+    assert used == [squashed]
+
+
 @needs_cuda
 def test_squash_blob_is_the_cv2_resize_the_existing_engine_applies(monkeypatch):
     import cv2
@@ -360,6 +373,29 @@ def test_unadmitted_fallback_never_reaches_detector_constructor(monkeypatch):
         with pytest.raises(DownloadError, match='not uniquely admitted'):
             eng._ensure_pool()
         construct.assert_not_called()
+
+
+def test_the_engine_admits_files_from_the_folder_the_model_is_in(monkeypatch, tmp_path):
+    # With no <repo>/.cache/models the app's own copy is used, and face_engine refuses any
+    # file outside its models folder, so the option never loaded.
+    eng._import_face_engine()
+    import face_engine.core.execution as execution
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def engine(config):
+        seen.append(config)
+        raise Stop
+
+    monkeypatch.setattr(eng, '_pool', None)
+    monkeypatch.setattr(torch.cuda, 'is_available', lambda: True)
+    monkeypatch.setattr(eng, '_resolve_model', lambda: (str(tmp_path / 'retinaface_r50.onnx'), False))
+    monkeypatch.setattr(execution, 'ExecutionEngine', engine)
+    with pytest.raises(Stop):
+        eng._ensure_pool()
+    assert seen[0].resolved_models_dir() == tmp_path.resolve()
 
 
 def test_pool_refuses_without_cuda_instead_of_returning_no_faces(monkeypatch):

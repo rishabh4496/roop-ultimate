@@ -21,9 +21,11 @@ stack at import, 29 import fine but reach for it in some tests.
 """
 from __future__ import annotations
 
+import functools
 import importlib.abc
 import os
 import sys
+import warnings
 
 os.environ.setdefault("ROOP_ALLOWED_HOSTS", "testserver")   # Starlette's TestClient (app/api_access.py)
 
@@ -206,12 +208,35 @@ def _redirect_queue_file():
     module.QUEUE_FILE = _SESSION_QUEUE_FILE
 
 
+# The same for the owner's settings: on 2026-12-27 a full run saved app/config.yaml with the CUDA engine in place
+# of TensorRT. A save to that one file is dropped and shows up in the warnings summary under the test that made it.
+def _protect_real_config():
+    module = sys.modules.get("settings")
+    save = getattr(getattr(module, "Settings", None), "save", None)
+    if save is None or getattr(save, "_keeps_real_config", False):
+        return
+    norm = lambda path: os.path.normcase(os.path.abspath(path))
+    real = norm(os.path.join(os.path.dirname(os.path.abspath(module.__file__)), "config.yaml"))
+
+    @functools.wraps(save)
+    def guarded(self):
+        if norm(self.config_file) == real:
+            warnings.warn("a test tried to save the real app/config.yaml; the save was dropped", stacklevel=2)
+            return
+        return save(self)
+
+    guarded._keeps_real_config = True
+    module.Settings.save = guarded
+
+
 def pytest_collection_finish(session):
     _redirect_queue_file()
+    _protect_real_config()
 
 
 def pytest_runtest_setup(item):
     _redirect_queue_file()
+    _protect_real_config()
     _note_module_start(item)
 
 
@@ -220,6 +245,7 @@ def pytest_runtest_setup(item):
 # test cannot say anything about the code, so it is reported as skipped WITH the gate's reason (-rs shows
 # it). Only `gpu`-marked tests, only those two exact gate messages; set ROOP_OWNER_LOCAL_RIGHTS (see
 # roop/artifact_registry.py) to run them against weights the owner approved for this machine;
+# face_engine tests also need FACE_ENGINE_MODELS_DIR=<repo>/app/models (their default .cache/models is empty here);
 # ROOP_KEEP_RIGHTS_FAILURES=1 keeps them as failures (to see the real message).
 _RIGHTS_GATE_TEXT = ("blocked by strict-free artifact admission", "not uniquely admitted for STRICT_FREE use",
                      "is blocked by rights status")

@@ -61,7 +61,8 @@ class Lipsync_Wav2Lip:
         except Exception as e:
             self.session = None
             self._ready = True
-            print(f"[Lipsync_Wav2Lip] unavailable: {e}; using built-in viseme fallback", flush=True)
+            _swallowed("roop/processors/Lipsync_Wav2Lip.py:unavailable", e,
+                       "Wav2Lip is NOT running; the built-in mouth-shape fallback is used")
             return
         if self._ready and self.session is not None:
             return
@@ -90,7 +91,8 @@ class Lipsync_Wav2Lip:
                 self.input_size = shape[2]
             self._register_runtime(providers)
         except Exception as e:
-            print(f"[Lipsync_Wav2Lip] Note: running neural viseme engine ({e})", flush=True)
+            _swallowed("roop/processors/Lipsync_Wav2Lip.py:load", e,
+                       "Wav2Lip is NOT running; the built-in mouth-shape fallback is used")
             self.session = None
 
         self._ready = True

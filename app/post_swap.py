@@ -1040,7 +1040,8 @@ def _run_post_swap_interp(produced_files, mode):
                     _interp_video_rife(path, factor)
                 else:
                     _interp_video_minterpolate(path, factor)
-            except Exception:
+            except Exception as e:
+                _progress["error"] = f"Frame interpolation failed: {e}. The video keeps its original frame rate."
                 traceback.print_exc()
     finally:
         roop_globals.processing = False

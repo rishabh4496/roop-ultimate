@@ -58,7 +58,7 @@ const browser = await chromium.launch({
   args: ['--no-sandbox', '--disable-gpu'],
 });
 const page = await browser.newPage();
-await page.goto(`${base}/`, { waitUntil: 'load' });
+await page.goto(`${base}/v1/`, { waitUntil: 'load' });
 await wait(3000);
 
 // Navigate to Settings tab
@@ -117,7 +117,7 @@ const precCount = await precisionSelect.count();
 console.log(`PASS  Precision mode rendered: count=${precCount}`);
 const precisionOptions = await precisionSelect.locator('option').allInnerTexts();
 console.log(`PASS  TensorRT precisions available: ${JSON.stringify(precisionOptions)}`);
-if (!['fp32', 'fp16', 'mixed'].every((value) => precisionOptions.includes(value))) {
+if (precisionOptions.includes('fp16') || !['fp32', 'mixed'].every((value) => precisionOptions.includes(value))) {
   console.error('FAIL: TensorRT precision options are incomplete');
   await browser.close();
   server.kill();

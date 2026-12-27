@@ -192,6 +192,23 @@ class TrtPrecisionChoices(unittest.TestCase):
         self.assertEqual(TRT_PRECISION_CHOICES, ('mixed', 'fp32'))
         self.assertIn('list(TRT_PRECISION_CHOICES)', _read('api.py'))
 
+    def test_the_api_refuses_a_precision_that_is_not_a_choice(self):
+        import api
+        for value in ('fp16', 'MIXED', '', None):
+            self.assertIn('trt_precision', api._validate_settings_payload({'trt_precision': value}) or '')
+        for value in ('mixed', 'fp32'):
+            self.assertIsNone(api._validate_settings_payload({'trt_precision': value}))
+
+    def test_a_hand_written_precision_is_normalised(self):
+        """core.py compares it with 'mixed' exactly; ' MIXED ' used to pass here and then build without FP16."""
+        from settings import Settings
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'config.yaml')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write("trt_precision: ' MIXED '\n")
+            self.assertEqual(Settings(path).trt_precision, 'mixed')
+
     def test_an_old_config_with_fp16_reads_as_mixed(self):
         from settings import Settings
         import tempfile

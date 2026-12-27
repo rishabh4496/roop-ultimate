@@ -16,7 +16,7 @@ from roop.typing import Face, Frame
 from roop.utilities import (resolve_relative_path, conditional_download,
                             CudaOrtIOBinding, cuda_warp_affine,
                             get_onnx_session_options)
-from roop import session_pool, baseline_probe
+from roop import backend_manager, session_pool, baseline_probe
 from roop import swap_canary as _canary_mod
 from roop.precision_policy import providers_for
 
@@ -1364,9 +1364,11 @@ class FaceSwapInsightFace():
             self._swap_providers = fp32
             again = swap_canary.check_engine(
                 self.model_swap_insightface, _reference, tag, emap=emap)
-            if again.passed is False:
-                raise RuntimeError(f"FP32 engine also failed the canary: {again.reason}")
+            if not again.passed:        # None = the check could not run: unverified after a known-bad engine
+                raise RuntimeError(f"FP32 engine did not pass the canary: {again.reason}")
             self.swap_canary = again
+            backend_manager.record_provider_degradation(
+                "tensorrt-fp16", "tensorrt-fp32", result.reason, "swap canary", model=tag)
             print(f"[SwapCanary] {tag}: running on the TensorRT FP32 engine "
                   f"(min SSIM {again.min_ssim}).", flush=True)
         except Exception as exc:
@@ -1434,14 +1436,19 @@ class FaceSwapInsightFace():
                     self.pool = new_pool
                 self._rebuild_failed = False
                 self._trt_disabled = True
+                self._swap_providers = providers
             except Exception:
                 # Latch on error BEFORE raising so a failing strict/CUDA build
                 # never loops rebuilds on subsequent frames.
                 self._rebuild_failed = True
                 self._trt_disabled = True
                 raise
-            print(f"[swap] '{self.loaded_model_key}' failed under TensorRT "
-                  f"(shape verification); rebuilt on CUDA/CPU for this model.")
+            print(f"[swap] '{self.loaded_model_key}' failed under TensorRT; "
+                  f"rebuilt on CUDA/CPU for this model.")
+            lead = providers[0] if providers else 'CPUExecutionProvider'
+            backend_manager.record_provider_degradation(
+                "tensorrt", lead if isinstance(lead, str) else lead[0], "TensorRT engine failed",
+                "swap session", model=f"swapper:{self.loaded_model_key}")
             return True
 
     def set_plate_context(self, plate, M, usable):

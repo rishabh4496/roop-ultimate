@@ -414,7 +414,7 @@ function ModelChooser() {
               {Array.isArray(meta.trt_precisions) && (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   <span className="text-[12px] text-[var(--fg-dim)]">TensorRT precision</span>
-                  {meta.trt_precisions.map((pr) => <button key={pr} type="button" aria-pressed={settings.trt_precision === pr} disabled={saving} className={`chip ${settings.trt_precision === pr ? 'on' : ''}`} onClick={() => select('trt_precision', pr, `TensorRT precision saved as ${pr}; restart the app to apply it`)}>{pr}</button>)}
+                  {meta.trt_precisions.map((pr) => <button key={pr} type="button" aria-pressed={settings.trt_precision === pr} disabled={saving} className={`chip ${settings.trt_precision === pr ? 'on' : ''}`} onClick={() => select('trt_precision', pr, `TensorRT precision saved as ${pr}; restart the app to apply it`)}>{pr === 'mixed' ? 'Mixed (FP16 + FP32)' : pr.toUpperCase()}</button>)}
                 </div>
               )}
             </Panel>

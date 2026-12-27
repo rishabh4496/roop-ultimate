@@ -165,7 +165,7 @@ SPECS: Dict[str, Spec] = {
     "retinaface_10g": Spec("detector", (("cosine", 0.99), ("max_rel", 0.2)), mean=(127.5,) * 3, std=(128.0,) * 3, size=640),
     "retinaface_r50": Spec("detector", (("cosine", 0.99), ("max_rel", 0.2)), mean=(104.0, 117.0, 123.0), std=(1.0,) * 3,
                            size=640),
-    "yoloface_8n": Spec("detector", (("cosine", 0.999), ("max_rel", 0.2)), mean=(127.5,) * 3, std=(128.0,) * 3, size=640),
+    "yoloface_8n": Spec("detector", (("cosine", 0.999), ("max_rel", 0.2)), mean=(0.0,) * 3, std=(255.0,) * 3, size=640),
 }
 _LOWER_BOUNDS = frozenset(("cosine", "iou", "ssim", "agree"))
 
@@ -753,11 +753,12 @@ def guard(stem: str, session, model_file: str, providers: Sequence[Any],
             fp32 = _force_fp32(chain, canonical_model_key(stem, model_file))
             rebuilt = build(fp32)
             again = check_session(stem, rebuilt, model_file)
-            if again.passed is not False:
+            # The mixed engine is known bad, so an FP32 engine whose own check could not run is not trusted either.
+            if again.passed or not on_tensorrt(rebuilt):
                 print("[AuxCanary] %s: running on the TensorRT FP32 engine instead" % stem, flush=True)
                 _record_downgrade(stem, "tensorrt-fp16", "tensorrt-fp32", first.reason)
                 return guard_session(rebuilt, model_file, fp32, stem), fp32, again
-            print("[AuxCanary] %s: the TensorRT FP32 engine failed too - %s" % (stem, again.reason), flush=True)
+            print("[AuxCanary] %s: the TensorRT FP32 engine did not pass either - %s" % (stem, again.reason), flush=True)
         except Exception as exc:
             _swallowed("roop/aux_canary.py:guard", exc, "TensorRT FP32 rebuild failed; using CUDA/CPU")
     plain = non_trt_providers(chain) or ["CPUExecutionProvider"]

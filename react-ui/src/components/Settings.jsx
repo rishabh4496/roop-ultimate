@@ -590,7 +590,7 @@ export default function Settings({ meta, settings, setSettings, notify, progress
               label="Precision mode (TensorRT)"
               info={
                 isTrtActive
-                  ? "mixed = recommended (the per-model policy keeps XSeg, the landmark models and RestoreFormer++ on FP32 either way); fp32 = every model at FP32, slowest. Applies after app restart."
+                  ? "mixed = recommended (FP16 for speed, with GPEN 256, XSeg, the landmark models and other sensitive networks kept on FP32); fp32 = every model at FP32, slowest. Applies after app restart."
                   : `TensorRT is currently inactive (${trtFailureReason || activeProvider}). Configured precision is preserved and will take effect when TensorRT runtime is available.`
               }
               {...bind('trt_precision', 'mixed')}

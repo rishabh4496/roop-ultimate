@@ -337,6 +337,20 @@ class CodeFormerCanary(Base):
         self.assertTrue(session.get_providers()[0] == 'TensorrtExecutionProvider')   # the TensorRT FP32 rebuild passed
         self.assertIs(built[0][0][1]['trt_fp16_enable'], False)
 
+    def test_an_fp32_rebuild_whose_check_cannot_run_is_not_trusted(self):
+        bad = FakeSession(self.STEM, fn=lambda x: np.zeros_like(x), cache_dir=self.cache)
+        chain = [('TensorrtExecutionProvider', {'trt_fp16_enable': True, 'trt_engine_cache_path': self.cache}), 'CUDAExecutionProvider']
+        built = []
+
+        def build(c):
+            built.append(c)
+            return FakeSession(self.STEM, cache_dir=self.cache, fp16=False) if len(built) == 1 else FakeSession(self.STEM, trt=False)
+        verdicts = iter([ac.CanaryResult('t', False, 'wrong picture'), ac.CanaryResult('t', None, 'could not run')])
+        with mock.patch.object(ac, 'check_session', lambda *_: next(verdicts)):
+            with redirect_stdout(StringIO()):
+                _session, used, _verdict = ac.guard(self.STEM, bad, self.model, chain, build)
+        self.assertEqual(used, ['CUDAExecutionProvider'])
+
     def test_gpen_canary_is_a_collapse_detector_not_a_drift_detector(self):
         """GPEN's shipped TensorRT mixed engines are cosine 0.992-0.998 / SSIM ~0.85-0.89 from FP32 by design (the 4070's tuned look).
         An SSIM floor, or the brief's cosine >= 0.995, would 'fail' healthy engines and rebuild them FP32; the floor is a cosine

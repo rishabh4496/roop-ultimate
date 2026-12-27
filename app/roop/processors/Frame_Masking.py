@@ -61,6 +61,8 @@ class Frame_Masking():
         mask = np.squeeze(result[0])
         min_value = np.min(mask)
         max_value = np.max(mask)
+        if max_value - min_value < 1e-6:            # a flat map found no foreground: 0/0 here painted the frame black
+            return temp_frame
         mask = (mask - min_value) / (max_value - min_value)
         #mask = np.where(mask < score_th, 0, 1)
         #mask *= 255

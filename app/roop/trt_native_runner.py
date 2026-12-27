@@ -70,13 +70,8 @@ def _model_keys(model_name_or_path: str) -> set[str]:
         except Exception as _exc:
             _swallowed("roop/trt_native_runner.py:60", _exc, "sidecar json read fallback")
 
-    # Directory components (e.g. .../restoreformer_plus_plus/engines/...)
-    parts = [p.lower() for p in os.path.normpath(s).split(os.sep) if p]
-    for part in parts:
-        keys.add(part)
-        keys.add(_normalize_name(part))
-
-    # Canonical aliases mapping
+    # Canonical aliases mapping. `keys` holds the full path, so .../restoreformer_plus_plus/engines/x.engine matches too.
+    # Directory names are not keys themselves: 'app' and 'models' are shared by every model on disk.
     if any("restoreformer" in k for k in keys):
         keys.update({
             "restoreformer",

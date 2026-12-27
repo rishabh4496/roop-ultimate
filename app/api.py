@@ -1988,6 +1988,10 @@ def _validate_settings_payload(values: dict):
         "auto", "cpu", "cuda", "tensorrt", "rocm", "dml", "directml",
     }:
         return "provider is not supported"
+    if "trt_precision" in values:
+        from settings import TRT_PRECISION_CHOICES
+        if values["trt_precision"] not in TRT_PRECISION_CHOICES:
+            return f"trt_precision must be one of {', '.join(TRT_PRECISION_CHOICES)}"
     for key, (lo, hi) in _SETTINGS_INT_RANGES.items():
         if key not in values:
             continue

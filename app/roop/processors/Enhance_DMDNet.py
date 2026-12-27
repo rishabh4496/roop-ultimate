@@ -70,13 +70,7 @@ class Enhance_DMDNet():
             return temp_frame, 1
         input_size = temp_frame.shape[1]
 
-        _skipped_before = _LM_MISS['target']
         result = self.enhance_face(source_faceset, temp_frame, target_face)
-        # Counted by the skip counter's delta, not by object identity: the
-        # model-error path also returns a frame, and identity would have
-        # reported that as a successful enhance.
-        if _LM_MISS['target'] == _skipped_before:
-            _LM_MISS['ok'] += 1
         return sized(result.astype(np.uint8), input_size)
 
 
@@ -181,6 +175,7 @@ class Enhance_DMDNet():
         if not is_usable(result):                    # uint8(NaN) is 0: a black face, with nothing said
             print("[DMDNet] non-finite output — using unenhanced frame")
             return temp_frame
+        _LM_MISS['ok'] += 1             # only here: the error and non-finite paths above hand back an unenhanced crop
         return np.rint(np.clip(result, 0, 1) * 255.0).astype("uint8")
 
     def _reference_memory(self, ref_faceset):

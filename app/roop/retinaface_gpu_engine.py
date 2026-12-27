@@ -190,9 +190,10 @@ class _Instance:
         import torch
 
         blobs, infos = [], []
-        squash = preprocess_mode() == 'squash'
-        for im in images:
-            blob, info = self._squash_blob(im) if squash else self.det.blob_cuda(im)
+        # A portrait image keeps its shape, as in roop/retinaface.py: squashing it flattens faces up to 1.78x.
+        squash = [preprocess_mode() == 'squash' and im.shape[-1] >= im.shape[-2] for im in images]
+        for im, squashed in zip(images, squash):
+            blob, info = self._squash_blob(im) if squashed else self.det.blob_cuda(im)
             blobs.append(blob)
             infos.append(info)
         blob = torch.cat(blobs) if len(blobs) > 1 else blobs[0]
@@ -216,7 +217,7 @@ class _Instance:
         for i, info in enumerate(infos):
             boxes, kps, scores = self.det.decode_cuda(loc[i:i + 1], conf[i:i + 1],
                                                       landms[i:i + 1], info)
-            if squash:                                   # canvas -> frame, per axis
+            if squash[i]:                                # canvas -> frame, per axis
                 fh, fw = info.frame_size
                 ax = torch.tensor([fw / _INPUT_SIZE, fh / _INPUT_SIZE], device=boxes.device)
                 boxes = (boxes.reshape(*boxes.shape[:-1], 2, 2) * ax).flatten(-2)
@@ -353,9 +354,12 @@ def _ensure_pool():
         from face_engine.core.trt_compiler import aot_available
 
         order = _provider_order()
-        config = EngineConfig(providers=order, register_gpu_dlls=False,
-                              device_id=int(getattr(roop.globals, 'cuda_device_id', 0) or 0))
         model_path, from_registry = _resolve_model()
+        # face_engine admits a zoo file only inside its own models folder. Point that at the
+        # folder this file is in; the hash and rights checks still run on it.
+        config = EngineConfig(providers=order, register_gpu_dlls=False,
+                              models_dir=os.path.dirname(model_path),
+                              device_id=int(getattr(roop.globals, 'cuda_device_id', 0) or 0))
         try:
             from roop import session_pool
             n = session_pool.detector_pool_size(

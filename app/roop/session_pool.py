@@ -1078,9 +1078,13 @@ class SessionPool:
         with self._cv:
             limit = _resource_manager.admission_limit(
                 self, len(self._items), self._active)
+            before = self._admission_limit
             self._admission_limit = max(
                 1, min(self._configured_admission_limit, limit))
-            self._cv.notify_all()
+            # Every waiter in lease() calls this when it wakes. An unconditional notify made two or more waiters wake
+            # each other without end (~65,000 wake-ups/s, one core, holding the GIL) for as long as the pool was busy.
+            if self._admission_limit > before:
+                self._cv.notify_all()
             return self._admission_limit
 
     @contextlib.contextmanager
