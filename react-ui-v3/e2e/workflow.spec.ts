@@ -222,3 +222,34 @@ test('two-step dialog cancels cleanly without posting side effects', async ({ pa
   await expect(dialog).toBeHidden();
   expect(v3.bodiesOf('/api/preview/authorize').length).toBe(beforeAuthorizations);
 });
+
+test('an import names the files the engine refused, with the reasons, and counts the rest', async ({ page }) => {
+  let source: object = { errors: [{ file: 'noface.png', message: 'no face found' }], unsupported: ['odd.bmp'] };
+  let target: object = { rejected: [{ path: 'C:/clips/broken.mp4', why: 'cannot be opened' }] };
+  await page.route((u) => u.pathname === '/api/source/add', (route) => route.fulfill({ json: source }));
+  await page.route((u) => u.pathname === '/api/target/add_path', (route) => route.fulfill({ json: target }));
+  await page.goto('#/studio', { waitUntil: 'domcontentloaded' });
+  await dismissAutoConsent(page);
+  const notice = (text: string) => expect(page.getByRole('log', { name: 'Messages' }).getByText(text)).toBeVisible();
+  const png = (name: string) => ({ name, mimeType: 'image/png', buffer: PNG_1X1 });
+  const addFaces = (...names: string[]) => page.getByLabel(NAMES.addSourceInputLabel).setInputFiles(names.map(png));
+  const addPaths = async (paths: string) => {
+    await page.getByRole('button', { name: 'More for clips' }).click();
+    await page.getByRole('menuitem', { name: 'Add by path' }).click();
+    await page.getByLabel('Path on this computer').fill(paths);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+  };
+
+  await addFaces('a.png', 'b.png', 'noface.png', 'odd.bmp');
+  await notice('Not added: noface.png (no face found), odd.bmp (not a picture or faceset)');
+  await notice('Added 2 files to the cast');
+  await addPaths('C:/clips/a.mp4;C:/clips/b.mp4;C:/clips/broken.mp4');
+  await notice('Not added: C:/clips/broken.mp4 (cannot be opened)');
+  await notice('Added 2 targets by path');
+
+  source = {}; target = {};
+  await addFaces('c.png');
+  await notice('Added 1 file to the cast');
+  await addPaths('C:/clips/c.mp4');
+  await notice('Added 1 target by path');
+});
