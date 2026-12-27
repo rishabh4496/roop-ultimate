@@ -7,6 +7,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-27
 
+- **JPG and BMP pictures load again.** Since 2026-12-22 every JPG and BMP was refused as a source face and as a target ("image metadata missing or invalid"), because the picture library
+  gives those formats no frame count. 2.0 and 3.0 still said "Added", so nothing looked wrong. They now name each refused file with its reason. BMP and TIFF count as pictures, FLV, MXF,
+  TS, MTS, M2TS and MKV as videos. The desktop "Add face" window also shows `.fsz` and `.fsz3d`. The Face Manager keeps its faces when a chosen faceset has none.
 - **The Heavy Occlusion preset keeps the full new identity.** It set `swap_identity_strength` to 0.9 without saying so. On the drawn-face check (`acceptance_applied_source.py`) that gave
   143 of 263 faces recognised as the new person; with 1.0 it is 263 of 263. Saved settings are not changed: a user who already picked it moves the slider back.
 - **Unused files removed.** 247 files that nothing imports, runs or tests: finished one-off benchmark, probe and comparison scripts, old result dumps, finished stage notes,
