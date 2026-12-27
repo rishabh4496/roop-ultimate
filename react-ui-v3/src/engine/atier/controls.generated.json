@@ -756,7 +756,7 @@
         "stabilize_mask_strength": 0.7,
         "mask_flow_warp": true,
         "far_cheek_feather": 1,
-        "swap_identity_strength": 0.9,
+        "swap_identity_strength": 1,
         "compositing_mode": "multiband",
         "occluder_size": 20
       }
