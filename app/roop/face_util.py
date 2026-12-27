@@ -3178,7 +3178,12 @@ def _attach_source_crops(face, img):
         pass
 
 
-def extract_face_images(source_filename, video_info, extra_padding=-1.0):
+def extract_face_images(source_filename, video_info, extra_padding=-1.0, expected_count=0):
+    """[[face, crop], ...] of one picture or clip frame.
+
+    `expected_count` 0: no guess. None lets the detector expect as many people as there are sources, which
+    fits a target; on a source picture it found upside-down false faces once two sources were loaded.
+    """
     face_data = []
     source_image = None
 
@@ -3191,7 +3196,7 @@ def extract_face_images(source_filename, video_info, extra_padding=-1.0):
     else:
         source_image = cv2.imdecode(np.fromfile(source_filename, dtype=np.uint8), cv2.IMREAD_COLOR)
 
-    faces = get_all_faces(source_image)
+    faces = get_all_faces(source_image, expected_count=expected_count)
     if faces is None:
         return face_data
 

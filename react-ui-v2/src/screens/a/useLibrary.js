@@ -55,9 +55,9 @@ export function useLibrary() {
     rebuildThumb: (e) => act('/api/faceset/library/rebuild_thumbs', { filename: e.filename }, `Rebuilt the thumbnail of “${e.name}”`),
     importFile: async (file) => {
       try {
-        await postFile('/api/faceset/library/import', file, undefined, { timeout: 0 });
+        const r = await postFile('/api/faceset/library/import', file, undefined, { timeout: 0 });
         await reload();
-        notify(`Imported “${file.name}”`);
+        notify(`Imported “${r?.imported || file.name}”`);
       } catch (err) { notify(err.message, 'error'); }
     },
     openFolder: () => act('/api/faceset/library/open', {}, null),

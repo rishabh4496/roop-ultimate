@@ -76,15 +76,15 @@ const bare = (path) => String(path).split('?')[0];
 // the try so its rejection reaches request(), which classifies it (the caller's abort / timeout /
 // network); only a body that was read in full and then fails to parse is a parse error.
 
-// A response that is not 2xx. The backend's error bodies are `{message}` (and
-// sometimes `{error}`); anything else falls back to the status text.
+// A response that is not 2xx. The backend's error bodies are `{message}` (sometimes
+// `{error}`, and `{detail}` for a refused upload); anything else falls back to the status text.
 async function httpError(res, method, path, track) {
   let body = null;
   let detail = res.statusText || `HTTP ${res.status}`;
   const text = await res.text();                 // a transport failure propagates (see above)
   try {
     body = JSON.parse(text);
-    detail = body.message || body.error || detail;
+    detail = body.message || body.error || (typeof body.detail === 'string' && body.detail) || detail;
   } catch { /* not JSON: the status line is all there is to say */ }
   return new ApiError({ detail: String(detail), status: res.status, method, path: bare(path), body, ...track() });
 }
@@ -257,7 +257,7 @@ const xhrUpload = (path, fd, { onProgress, signal, timeout } = {}) => new Promis
     let detail = xhr.statusText || `HTTP ${xhr.status}`;
     try {
       body = JSON.parse(xhr.responseText);
-      detail = body.message || body.error || detail;
+      detail = body.message || body.error || (typeof body.detail === 'string' && body.detail) || detail;
     } catch { /* not JSON: the status line is all there is to say */ }
     reject(new ApiError({ detail: String(detail), status: xhr.status, method, path: bare(path), body, ...elapsed() }));
   };

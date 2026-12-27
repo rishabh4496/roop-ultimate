@@ -55,9 +55,9 @@ export function libraryActions(client: QueryClient) {
     rebuildThumb: (e: Entry) => act('/api/faceset/library/rebuild_thumbs', { filename: e.filename }, `Rebuilt the thumbnail of “${e.name}”`),
     importFile: async (file: File): Promise<void> => {
       try {
-        await postFile('/api/faceset/library/import', file, undefined, { timeout: 0 });
+        const r = await postFile<{ imported?: string }>('/api/faceset/library/import', file, undefined, { timeout: 0 });
         await reload();
-        notify(`Imported “${file.name}”`);
+        notify(`Imported “${r?.imported || file.name}”`);
       } catch (err) { notify(messageOf(err), 'error'); }
     },
     openFolder: () => act('/api/faceset/library/open', {}),

@@ -10,12 +10,10 @@ same `source_add` an upload uses (a small copy; clips are never copied).
 """
 from __future__ import annotations
 
-import contextlib
 import ctypes
 import hmac
 import ipaddress
 import os
-import re
 import stat
 from typing import Any
 
@@ -40,7 +38,6 @@ _WINDOWS_RESERVED = (
     | {f"com{i}" for i in range(1, 10)}
     | {f"lpt{i}" for i in range(1, 10)}
 )
-_COLLISION_SUFFIX_RE = re.compile(r"^(.+)_\d+$")
 
 
 def bind(source_add) -> None:
@@ -49,34 +46,16 @@ def bind(source_add) -> None:
     _source_add = source_add
 
 
-def _ingest_sources(paths: list[str]) -> dict:
-    with contextlib.ExitStack() as stack:
-        uploads = [
-            UploadFile(file=stack.enter_context(open(p, "rb")), filename=os.path.basename(p))
-            for p in paths
-        ]
-        result = _source_add(uploads)
-    return result if isinstance(result, dict) else {}
-
-
-def _match_error_path(err_file: str, candidates: list[str]) -> int | None:
-    if not err_file:
-        return None
-    err_norm = os.path.basename(err_file.replace("\\", "/")).lower()
-    err_stem, err_ext = os.path.splitext(err_norm)
-    stripped = _COLLISION_SUFFIX_RE.match(err_stem)
-    base_norm = f"{stripped.group(1)}{err_ext}" if stripped else None
-    for idx, path in enumerate(candidates):
-        name = os.path.basename(path).lower()
-        sanitized = _safe_paths.sanitize_filename(os.path.basename(path)).lower()
-        if err_norm in (name, sanitized):
-            return idx
-    if base_norm:
-        for idx, path in enumerate(candidates):
-            sanitized = _safe_paths.sanitize_filename(os.path.basename(path)).lower()
-            if sanitized == base_norm:
-                return idx
-    return None
+def _ingest_source(path: str) -> str | None:
+    """Take one file into the cast. Returns why it was refused, or None."""
+    try:
+        with open(path, "rb") as fh:
+            result = _source_add([UploadFile(file=fh, filename=os.path.basename(path))])
+    except OSError as exc:              # the files before this one are already in the cast
+        return exc.strerror or "this file cannot be read"
+    if result.get("errors"):
+        return str(result["errors"][0].get("message") or "rejected")
+    return "this file type cannot be a face" if result.get("unsupported") else None
 
 
 def _is_loopback_client(request: Request) -> bool:
@@ -288,18 +267,13 @@ async def register_local_paths(request: Request) -> JSONResponse:
                 status_code=503,
                 content={"detail": "source intake is not bound on this server"},
             )
-        result = await run_in_threadpool(_ingest_sources, accepted)
-        for err in result.get("errors", []):
-            if not isinstance(err, dict):
-                continue
-            err_file = str(err.get("file") or "")
-            reason = str(err.get("message") or "rejected")
-            match_idx = _match_error_path(err_file, accepted)
-            if match_idx is not None:
-                failed_path = accepted.pop(match_idx)
-                rejected.append({"path": failed_path, "reason": reason})
+        candidates, accepted = accepted, []
+        for path in candidates:         # one by one, so an answer always belongs to its own file
+            reason = await run_in_threadpool(_ingest_source, path)
+            if reason is None:
+                accepted.append(path)
             else:
-                rejected.append({"path": err_file, "reason": reason})
+                rejected.append({"path": path, "reason": reason})
 
     return JSONResponse(
         status_code=200,

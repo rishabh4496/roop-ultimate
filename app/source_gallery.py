@@ -206,7 +206,6 @@ def add_reference_folder(paths, min_cosine=0.65):
     face_set.ref_images = [frame for _, frame, _, _ in accepted]
     for face in face_set.faces:
         face.mask_offsets = _mask_offsets_from_cfg()
-    face_set.face_poses = cluster.poses
     face_set.reference_embeddings = cluster.embeddings
     face_set.reference_weights = [sample.weight for sample in cluster.samples]
     face_set.reference_paths = [sample.path for sample in cluster.samples]
@@ -215,10 +214,22 @@ def add_reference_folder(paths, min_cosine=0.65):
     face_set.normalized_embedding = cluster.embedding.copy()
     face_set._source_path = os.path.abspath(accepted[0][2])
     face_set._source_id = os.path.abspath(accepted[0][2])
-    thumb_index = min(range(len(accepted)), key=lambda i: sum(
-        value * value for value in cluster.poses[i]))
+    thumb_index = min(range(len(accepted)), key=lambda i: _frontality(getattr(accepted[i][0], "kps", None)))
     _sources_append(face_set, util.convert_to_gradio(accepted[thumb_index][3]))
     return face_set
+
+def _faceset_member(filename):
+    """(frame, faces) of one picture in a faceset."""
+    frame, faces = get_image_frame(filename), extract_face_images(filename, (False, 0))
+    if faces or frame is None:
+        return frame, faces
+    # A face saved from a single photo is a tight crop, and the detector needs some room around a face.
+    h, w = frame.shape[:2]
+    frame = cv2.copyMakeBorder(frame, h // 2, h // 2, w // 2, w // 2, cv2.BORDER_CONSTANT, value=(127, 127, 127))
+    padded = filename + ".padded.png"
+    cv2.imwrite(padded, frame)
+    return frame, extract_face_images(padded, (False, 0))
+
 
 def _ingest_faceset(path):
     # Validate V2 before touching the shared extraction directory. A corrupt
@@ -265,8 +276,7 @@ def _ingest_faceset(path):
                            for entry in faceset_metadata.get("sources", [])])
             for member in members:
                 filename = os.path.join(unzipfolder, member)
-                detected[member] = (get_image_frame(filename),
-                                    extract_face_images(filename, (False, 0)))
+                detected[member] = _faceset_member(filename)
                 used[member] = set()
             for entry in faceset_metadata.get("sources", []):
                 member = entry.get("reference_member")
@@ -298,10 +308,10 @@ def _ingest_faceset(path):
                     append_face(candidates[best_i], frame)
         else:
             for file in sorted(os.listdir(unzipfolder)):
-                if file.endswith(".png"):
+                if file.lower().endswith(".png"):
                     filename = os.path.join(unzipfolder, file)
-                    frame = get_image_frame(filename)
-                    for fd in extract_face_images(filename, (False, 0)):
+                    frame, found = _faceset_member(filename)
+                    for fd in found:
                         append_face(fd, frame)
         if len(face_set.faces) < 1:
             # A faceset that contributes no face must not vanish silently: the

@@ -363,3 +363,32 @@ test('cast: several photos of one person become one multi-angle face; frontal th
   await expect.poll(() => v2.posted('/api/source/refresh_thumbs')).toBe(true);
   expect(v2.errors).toEqual([]);
 });
+
+test('an import names the files the engine refused, with the reasons, and counts the rest', async ({ page, v2 }) => {
+  let source = { errors: [{ file: 'noface.png', message: 'no face found' }], unsupported: ['odd.bmp'] };
+  let target = { rejected: [{ path: 'C:/clips/broken.mp4', why: 'cannot be opened' }] };
+  await page.route((u) => u.pathname === '/api/source/add', (route) => route.fulfill({ json: source }));
+  await page.route((u) => u.pathname === '/api/target/add_path', (route) => route.fulfill({ json: target }));
+  await openScreen(page, 'studio');
+  const toast = (text) => expect(page.locator('.toast').filter({ hasText: text })).toBeVisible();
+  const png = (name) => ({ name, mimeType: 'image/png', buffer: PNG_1X1 });
+  const addFaces = (...names) => page.getByTestId('cast-add-input').setInputFiles(names.map(png));
+  const addPaths = async (paths) => {
+    await page.getByLabel('Add by path').fill(paths);
+    await page.getByRole('button', { name: 'Add path' }).click();
+  };
+
+  await addFaces('a.png', 'b.png', 'noface.png', 'odd.bmp');
+  await toast('Not added: noface.png (no face found), odd.bmp (not a picture or faceset)');
+  await toast('Added 2 files to the cast');
+  await addPaths('C:/clips/a.mp4;C:/clips/b.mp4;C:/clips/broken.mp4');
+  await toast('Not added: C:/clips/broken.mp4 (cannot be opened)');
+  await toast('Added 2 targets by path');
+
+  source = {}; target = {};
+  await addFaces('c.png');
+  await toast('Added 1 file to the cast');
+  await addPaths('C:/clips/c.mp4');
+  await toast('Added 1 target by path');
+  expect(v2.errors).toEqual([]);
+});

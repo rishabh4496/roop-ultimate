@@ -2645,6 +2645,9 @@ def source_add(files: list[UploadFile] = File(...)):
                     continue
                 roop_globals.source_path = path
                 faces_data = extract_face_images(path, (False, 0))
+                if not faces_data:
+                    errors.append({"file": os.path.basename(path), "error": "no_face",
+                                   "message": "no face was found in this picture"})
                 for face_index, fd in enumerate(faces_data):
                     fs = FaceSet()
                     fs._source_path = os.path.abspath(path)
@@ -2981,7 +2984,7 @@ def _check_decode_limits_for_image(path: str) -> None:
     try:
         with Image.open(path) as image:
             w, h = image.size
-            frames = image.n_frames
+            frames = getattr(image, "n_frames", 1)      # Pillow gives JPEG and BMP no n_frames
             duration_s = 1.0
             if isinstance(frames, bool) or not isinstance(frames, int) or frames <= 0:
                 raise ValueError("invalid frame count")
@@ -4289,8 +4292,8 @@ def _faces_from_frame(idx, frame):
     target_path = list_files_process[idx].filename
     roop_globals.target_path = target_path
     if util.is_image(target_path) and not target_path.lower().endswith("gif"):
-        return extract_face_images(target_path, (False, 0))
-    return extract_face_images(target_path, (True, frame))
+        return extract_face_images(target_path, (False, 0), expected_count=None)
+    return extract_face_images(target_path, (True, frame), expected_count=None)
 
 
 def _face_data_at_index(idx, frame, fi):
@@ -8687,7 +8690,10 @@ async def timeline_import_otio(request: Request):
     otio_data = data.get("otio_json") or data.get("otio") or {}
     fps = float(data.get("fps") or 30.0)
 
-    cuts = nle_interchange.parse_otio_json(otio_data, fps=fps)
+    try:
+        cuts = nle_interchange.parse_otio_json(otio_data, fps=fps)
+    except (AttributeError, TypeError, ValueError):
+        return JSONResponse(status_code=400, content={"message": "this file is not a valid OTIO cut list"})
     return {"status": "ok", "cuts": cuts, "count": len(cuts)}
 
 
