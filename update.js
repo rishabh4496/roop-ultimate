@@ -107,7 +107,7 @@ module.exports = {
       on: [{ event: "/\\[update\\] FAIL/", break: true }, { event: "/\\[update\\] STEP_OK onnxconverter_install/", kill: true }]
     }
   }, {
-    // Rebuild both clients before publishing the installation manifest.
+    // Rebuild the served clients before publishing the installation manifest.
     method: "shell.run",
     params: {
       path: "app",
@@ -132,6 +132,27 @@ module.exports = {
         "python -c \"print('[update] STEP_OK react_ui_v2_build')\""
       ],
       on: [{ event: "/\\[update\\] FAIL/", break: true }, { event: "/\\[update\\] STEP_OK react_ui_v2_build/", kill: true }]
+    }
+  }, {
+    // Same fail-fast install and build verification as V2. Keep V3 ready before
+    // the install manifest is committed and Start becomes available.
+    method: "shell.run",
+    params: {
+      env: {
+        PATH: [
+          "{{path.resolve(cwd, '../../bin/miniforge')}}",
+          "{{path.resolve(cwd, '../../bin/miniconda')}}",
+          "{{(envs.PATH || envs.Path || '')}}"
+        ]
+      },
+      venv: "env",
+      path: "app",
+      message: [
+        "cd ../react-ui-v3 && npm ci --no-audit --no-fund || python ../app/update_manager.py post-fail --environment-mutated --message react_ui_v3_npm_ci",
+        "cd ../react-ui-v3 && node ../react-ui/scripts/verify-build.mjs build || python ../app/update_manager.py post-fail --environment-mutated --message react_ui_v3_build",
+        "python -c \"print('[update] STEP_OK react_ui_v3_build')\""
+      ],
+      on: [{ event: "/\\[update\\] FAIL/", break: true }, { event: "/\\[update\\] STEP_OK react_ui_v3_build/", kill: true }]
     }
   }, {
     method: "shell.run",

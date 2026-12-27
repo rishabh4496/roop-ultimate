@@ -65,6 +65,29 @@ module.exports = {
         }]
       }
     },
+    // React UI 3.0 is a separate Vite client served at /v3/. Keep its build
+    // independent from V2's source tree while using the same fail-fast check.
+    {
+      method: "shell.run",
+      params: {
+        env: {
+          PATH: [
+            "{{path.resolve(cwd, '../../bin/miniforge')}}",
+            "{{path.resolve(cwd, '../../bin/miniconda')}}",
+            "{{(envs.PATH || envs.Path || '')}}"
+          ]
+        },
+        path: "react-ui-v3",
+        message: [
+          "npm ci --no-audit --no-fund || node ../react-ui/scripts/verify-build.mjs ci-failed",
+          "node ../react-ui/scripts/verify-build.mjs build"
+        ],
+        on: [{
+          event: "/\\[build-verify\\] FAIL/",
+          break: true
+        }]
+      }
+    },
     {
       method: "shell.run",
       params: {

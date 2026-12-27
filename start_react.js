@@ -68,6 +68,45 @@ module.exports = async (kernel) => {
           }]
         }
       },
+      {
+        when: "{{!exists('react-ui-v3/node_modules/vite/bin/vite.js')}}",
+        method: "shell.run",
+        params: {
+          env: {
+            PATH: [
+              "{{path.resolve(cwd, '../../bin/miniforge')}}",
+              "{{path.resolve(cwd, '../../bin/miniconda')}}",
+              "{{(envs.PATH || envs.Path || '')}}"
+            ]
+          },
+          path: "react-ui-v3",
+          message: [
+            "npm ci --no-audit --no-fund --offline || node ../react-ui/scripts/verify-build.mjs ci-failed"
+          ],
+          on: [{
+            event: "/\\[build-verify\\] FAIL/",
+            break: true
+          }]
+        }
+      },
+      {
+        method: "shell.run",
+        params: {
+          env: {
+            PATH: [
+              "{{path.resolve(cwd, '../../bin/miniforge')}}",
+              "{{path.resolve(cwd, '../../bin/miniconda')}}",
+              "{{(envs.PATH || envs.Path || '')}}"
+            ]
+          },
+          path: "react-ui-v3",
+          message: ["node ../react-ui/scripts/verify-build.mjs build"],
+          on: [{
+            event: "/\\[build-verify\\] FAIL/",
+            break: true
+          }]
+        }
+      },
       // A user can invoke this script directly, or an earlier install can
       // have stopped after creating app/env. Repair the frontend dependency
       // directory before building so that path does not produce a blank UI.

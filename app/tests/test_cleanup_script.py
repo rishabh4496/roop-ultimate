@@ -58,6 +58,20 @@ class _Launcher(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
 
+class ReactBuildCleanupTest(_Launcher):
+    def test_build_cleanup_removes_all_ui_dist_folders_and_keeps_dependencies(self):
+        for client in ("react-ui", "react-ui-v2", "react-ui-v3"):
+            _touch(os.path.join(self.root, client, "dist", "index.html"))
+            _touch(os.path.join(self.root, client, "node_modules", "vite", "bin", "vite.js"))
+
+        cleanup.clean(["build"])
+
+        for client in ("react-ui", "react-ui-v2", "react-ui-v3"):
+            self.assertFalse(os.path.exists(os.path.join(self.root, client, "dist")))
+            self.assertTrue(os.path.isfile(os.path.join(
+                self.root, client, "node_modules", "vite", "bin", "vite.js")))
+
+
 class TensorRTCacheTest(_Launcher):
     def setUp(self):
         super().setUp()

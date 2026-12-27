@@ -36,6 +36,18 @@ module.exports = {
     {
       method: "fs.rm",
       params: {
+        path: "react-ui-v3/node_modules"
+      }
+    },
+    {
+      method: "fs.rm",
+      params: {
+        path: "react-ui-v3/dist"
+      }
+    },
+    {
+      method: "fs.rm",
+      params: {
         path: ".pinokio-install-complete.json"
       }
     },

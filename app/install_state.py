@@ -294,13 +294,16 @@ def commit(manifest_path: str, require_react_build: bool = False) -> None:
         manifest_file = (Path.cwd() / manifest_file).resolve()
     # Pinokio keeps running a script after a shell command fails, so the
     # launcher cannot rely on an earlier step having stopped it. The marker is
-    # what unlocks Start; it must not be published without the UI Start serves.
+    # what unlocks Start; it must not be published without the required builds.
     react_build = ROOT / "react-ui-v2" / "dist" / "index.html"
-    if require_react_build and (not react_build.is_file() or react_build.stat().st_size == 0):
-        fail("react_build", f"{react_build.relative_to(ROOT)} is missing or empty")
-        raise InstallationStateError(
-            "refusing to publish the installation manifest: the React UI build is missing"
-        )
+    required_react_builds = (react_build, ROOT / "react-ui-v3" / "dist" / "index.html")
+    if require_react_build:
+        for required_build in required_react_builds:
+            if not required_build.is_file() or required_build.stat().st_size == 0:
+                fail("react_build", f"{required_build.relative_to(ROOT)} is missing or empty")
+                raise InstallationStateError(
+                    "refusing to publish the installation manifest: the React UI build is missing"
+                )
     manifest = read_json(manifest_file)
     if not _manifest_valid(manifest):
         fail("manifest_commit", "runtime manifest is incomplete or verification did not pass")

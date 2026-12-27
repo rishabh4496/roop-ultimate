@@ -542,12 +542,12 @@ TARGETS = {
     ),
     "build": (
         "Front-end build output",
-        "react-ui/dist, react-ui-v2/dist and lint caches. Rebuilt automatically on the next launch.",
+        "React UI 1.0, 2.0 and 3.0 dist folders and lint caches. Rebuilt automatically on the next launch.",
         # node_modules is deliberately NOT here: it is required to build the
-        # clients. React UI 2.0 (react-ui-v2/, 1.0's screens with a new visual
-        # layer, served at /v2/) is rebuilt by start_react.js like 1.0.
+        # clients. All three production builds are recreated by start_react.js.
         lambda: [p for p in (os.path.join(ROOT, "react-ui", "dist"),
                              os.path.join(ROOT, "react-ui-v2", "dist"),
+                             os.path.join(ROOT, "react-ui-v3", "dist"),
                              os.path.join(ROOT, ".ruff_cache"),
                              os.path.join(APP, ".ruff_cache"))
                  if os.path.exists(p)],

@@ -152,14 +152,29 @@ class TestInstallState(unittest.TestCase):
             install_state.commit(str(self._write_valid_manifest()), require_react_build=True)
         self.assertFalse(self.paths["COMPLETE"].exists())
 
-    def test_commit_succeeds_with_react_build_when_required(self):
+    def test_commit_refuses_when_v3_build_is_missing(self):
         dist = self.paths["ROOT"] / "react-ui-v2" / "dist"
         dist.mkdir(parents=True)
         (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
         install_state.begin("runtime_verification")
+        with self.assertRaises(install_state.InstallationStateError):
+            install_state.commit(str(self._write_valid_manifest()), require_react_build=True)
+        state = json.loads(self.paths["INCOMPLETE"].read_text(encoding="utf-8"))
+        self.assertEqual(state["failed_stage"], "react_build")
+        self.assertFalse(self.paths["COMPLETE"].exists())
+        self.assertFalse(self.paths["READY"].exists())
+
+    def test_commit_succeeds_with_react_build_when_required(self):
+        for client in ("react-ui-v2", "react-ui-v3"):
+            dist = self.paths["ROOT"] / client / "dist"
+            dist.mkdir(parents=True)
+            (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
+        install_state.begin("runtime_verification")
         install_state.commit(str(self._write_valid_manifest()), require_react_build=True)
         self.assertTrue(self.paths["COMPLETE"].exists())
         self.assertTrue(self.paths["READY"].exists())
+        complete = json.loads(self.paths["COMPLETE"].read_text(encoding="utf-8"))
+        self.assertEqual(complete["react_build"], "react-ui-v2/dist/index.html")
 
 
 if __name__ == "__main__":

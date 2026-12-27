@@ -89,11 +89,15 @@ class LauncherActivationTests(unittest.TestCase):
     def test_install_and_reset_cover_the_client(self):
         self.assertIn("react-ui", _read("install.js"))
         self.assertIn("react-ui", _read("reset.js"))
+        self.assertIn("react-ui-v3", _read("install.js"))
+        self.assertIn("react-ui-v3/node_modules", _read("reset.js"))
+        self.assertIn("react-ui-v3/dist", _read("reset.js"))
 
     def test_partial_install_cannot_be_marked_as_ready(self):
         menu = _read("pinokio.js")
         self.assertIn('.pinokio-install-complete.json', menu)
         self.assertIn('react-ui/dist/index.html', menu)
+        self.assertIn('react-ui-v3/dist/index.html', menu)
 
     def test_frontend_install_is_lockfile_driven_and_repairable(self):
         install = _read("install.js")
@@ -102,6 +106,9 @@ class LauncherActivationTests(unittest.TestCase):
         self.assertIn('npm ci --no-audit --no-fund', install)
         self.assertIn('npm ci --no-audit --no-fund', update)
         self.assertIn('!exists(\'react-ui/node_modules/vite/bin/vite.js\')', start)
+        self.assertIn('!exists(\'react-ui-v3/node_modules/vite/bin/vite.js\')', start)
+        self.assertIn('react-ui-v3', install)
+        self.assertIn('react-ui-v3', update)
         self.assertIn('install_state.py begin', install)
         self.assertIn('install_state.py commit --manifest', install)
         self.assertIn('fs.rm', _read("reset.js"))
@@ -134,6 +141,7 @@ class LauncherActivationTests(unittest.TestCase):
         self.assertIn(strict_ci, start)
         self.assertNotIn(legacy_fallback, start)
         self.assertIn('node scripts/verify-build.mjs dist', start)
+        self.assertIn('react-ui-v3', start)
         self.assertIn(r'\\[build-verify\\] FAIL', start)
         self.assertTrue(os.path.isfile(os.path.join(_ROOT, 'react-ui', 'scripts', 'verify-build.mjs')))
 

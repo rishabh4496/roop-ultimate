@@ -883,7 +883,7 @@ class UpdateManagerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(root, prior, {}, {})
-            for client in ("react-ui-v2", "react-ui"):
+            for client in ("react-ui-v2", "react-ui", "react-ui-v3"):
                 build = root / client / "dist" / "index.html"
                 build.parent.mkdir(parents=True)
                 build.write_text("ready", encoding="utf-8")
@@ -912,7 +912,7 @@ class UpdateManagerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(root, prior, {}, {})
-            for client in ("react-ui-v2", "react-ui"):
+            for client in ("react-ui-v2", "react-ui", "react-ui-v3"):
                 build = root / client / "dist" / "index.html"
                 build.parent.mkdir(parents=True)
                 build.write_text("ready", encoding="utf-8")
@@ -930,6 +930,33 @@ class UpdateManagerTests(unittest.TestCase):
                                             source_rollback="SUCCEEDED",
                                             environment_rollback="NOT_PERFORMED")
                 self.assertEqual(update_manager.repair_complete(), 3)
+                state = update_manager._read_transaction()
+            self.assertEqual(state["phase"], "RECOVERY_REQUIRED")
+
+    def test_repair_complete_requires_the_v3_build_before_health(self):
+        prior, candidate = "a" * 40, "b" * 40
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            snapshot = self._write_recovery_snapshot(root, prior, {}, {})
+            for client in ("react-ui-v2", "react-ui"):
+                build = root / client / "dist" / "index.html"
+                build.parent.mkdir(parents=True)
+                build.write_text("ready", encoding="utf-8")
+            transaction_path = root / ".update-transaction.json"
+            with mock.patch.object(update_manager, "ROOT", root), \
+                    mock.patch.object(update_manager, "SNAPSHOT_ROOT", root / "snapshots"), \
+                    mock.patch.object(update_manager, "TRANSACTION_PATH", transaction_path), \
+                    mock.patch.object(update_manager, "_git", return_value=prior), \
+                    mock.patch.object(update_manager, "_run", return_value=mock.Mock(returncode=0)), \
+                    mock.patch.object(update_manager, "_run_health", return_value={"healthy": True}) as health, \
+                    mock.patch.object(update_manager, "_validate_snapshot", return_value={}), \
+                    mock.patch.object(update_manager, "_record_snapshot"):
+                update_manager._transaction("RECOVERY_REQUIRED", current_sha=prior,
+                                            candidate_sha=candidate, snapshot=str(snapshot),
+                                            source_rollback="SUCCEEDED",
+                                            environment_rollback="NOT_PERFORMED")
+                self.assertEqual(update_manager.repair_complete(), 3)
+                health.assert_not_called()
                 state = update_manager._read_transaction()
             self.assertEqual(state["phase"], "RECOVERY_REQUIRED")
 

@@ -56,7 +56,7 @@ module.exports = {
           type: "checkbox",
           key: "build",
           title: "Front-end build output",
-          description: "react-ui/dist and lint caches. Rebuilt automatically on the next launch.",
+          description: "React UI 1.0, 2.0 and 3.0 build output and lint caches. Rebuilt automatically on the next launch.",
           default: true
         }, {
           type: "checkbox",

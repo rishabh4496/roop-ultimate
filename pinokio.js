@@ -30,8 +30,20 @@ module.exports = {
       reset: info.running("reset.js"),
       link: info.running("link.js"),
       clean: info.running("scripts/clean.js"),
+      start_desktop: info.running("start_desktop.js"),
       fix_tensorrt: info.running("scripts/fix_tensorrt.js")
     }
+    let desktop_exe = "desktop-tauri/src-tauri/target/release/roop-ultimate-desktop.exe"
+    let desktop_items = info.exists(desktop_exe) && info.exists("react-ui-v3/dist/index.html") ? [{
+      icon: "fa-solid fa-desktop",
+      text: "Open Desktop App",
+      href: "start_desktop.js",
+    }] : []
+    let desktop_running_items = running.start_desktop ? [{
+      icon: "fa-solid fa-terminal",
+      text: "Terminal - Desktop App",
+      href: "start_desktop.js",
+    }] : desktop_items
     if (running.install) {
       return [{
         default: true,
@@ -49,6 +61,7 @@ module.exports = {
           && /^https?:\/\/(?:localhost|127\.0\.0\.1|[0-9.:]+)(?:\/|$)/.test(local.url)
         if (has_valid_url) {
           let has_v2 = info.exists("react-ui-v2/dist/index.html")
+          let has_v3 = info.exists("react-ui-v3/dist/index.html")
           let default_path = has_v2 ? "/v2/" : "/"
           let open_ui = (path) => `${local.url}${path}`
           let ui_name = has_v2 ? "React UI 2.0" : "React UI 1.0"
@@ -58,12 +71,17 @@ module.exports = {
             text: "Open React UI 1.0",
             href: open_ui("/v1/"),
           }] : []
+          let v3_items = has_v3 ? [{
+            icon: "fa-solid fa-window-restore",
+            text: "Open React UI 3.0",
+            href: open_ui("/v3/"),
+          }] : []
           return [{
             default: true,
             icon: "fa-solid fa-rocket",
             text: open_text,
             href: open_ui(default_path),
-          }, ...v1_items, {
+          }, ...v1_items, ...v3_items, ...desktop_running_items, {
             icon: "fa-solid fa-circle-stop",
             text: "<div><strong>Stop Swap</strong><div>Abort the current job and finalize a playable video</div></div>",
             href: "stop.js",
@@ -89,8 +107,15 @@ module.exports = {
             icon: 'fa-solid fa-terminal',
             text: "Terminal - React UI",
             href: start_react_script,
-          }]
+          }, ...desktop_running_items]
         }
+      } else if (running.start_desktop) {
+        return [{
+          default: true,
+          icon: 'fa-solid fa-terminal',
+          text: "Terminal - Desktop App",
+          href: "start_desktop.js",
+        }]
       } else if (running.start_legacy) {
         let local = info.local("start_legacy.js")
         if (local && local.url) {
@@ -99,7 +124,7 @@ module.exports = {
             icon: "fa-solid fa-rocket",
             text: "Open Legacy UI",
             href: local.url,
-          }, {
+          }, ...desktop_running_items, {
             icon: 'fa-solid fa-terminal',
             text: "Terminal",
             href: "start_legacy.js",
@@ -110,7 +135,7 @@ module.exports = {
             icon: 'fa-solid fa-terminal',
             text: "Terminal",
             href: "start_legacy.js",
-          }]
+          }, ...desktop_running_items]
         }
       } else if (running.update) {
         return [{
@@ -157,7 +182,7 @@ module.exports = {
           icon: "fa-solid fa-power-off",
           text: "Start Legacy UI",
           href: "start_legacy.js",
-        }, {
+        }, ...desktop_items, {
           icon: "fa-solid fa-plug",
           text: "Update",
           href: "update.js",

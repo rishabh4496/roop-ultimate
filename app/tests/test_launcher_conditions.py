@@ -24,7 +24,7 @@ import subprocess
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LAUNCHERS = ("torch.js", "install.js", "update.js", "start_react.js")
+LAUNCHERS = ("torch.js", "install.js", "update.js", "start_react.js", "start_desktop.js")
 WHEN = re.compile(r'"?when"?\s*:\s*"\{\{([\s\S]*?)\}\}"')
 
 # Only what the reference launcher relies on. `gpus` and `which` are
