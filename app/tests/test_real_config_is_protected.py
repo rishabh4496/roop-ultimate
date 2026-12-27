@@ -9,9 +9,9 @@ import settings
 def test_a_save_to_the_real_settings_file_is_dropped():
     path = os.path.join(os.path.dirname(os.path.abspath(settings.__file__)), "config.yaml")
     before = open(path, "rb").read() if os.path.isfile(path) else None
+    cfg = settings.Settings.__new__(settings.Settings)      # loading a file from another PC needs OpenCV; CI has none
+    cfg.config_file = path
     with pytest.warns(UserWarning, match="real app/config.yaml"):
-        cfg = settings.Settings(path)
-        cfg.max_threads = 3
         cfg.save()
     assert (open(path, "rb").read() if os.path.isfile(path) else None) == before
 
