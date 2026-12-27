@@ -6706,9 +6706,15 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 template = target_face.get('_stabilized_template')
                 if isinstance(template, (list, tuple)) and tuple(template) == (swap_template, subsample_size):
                     stable_matrix = target_face.get('_stabilized_affine')
-            aligned_img, M, _alignment = canonicalize_face_alignment(
-                plate, target_face, subsample_size, swap_template,
-                dst=crop_dst, matrix=stable_matrix)
+            try:
+                aligned_img, M, _alignment = canonicalize_face_alignment(
+                    plate, target_face, subsample_size, swap_template,
+                    dst=crop_dst, matrix=stable_matrix)
+            except ValueError as _align_err:
+                bar_write(f'[ProcessMgr] skipping unalignable face on frame '
+                          f'{getattr(self._tls, "frame_idx", None)}: {_align_err}')
+                self._withhold_render(target_face)
+                return frame
         fake_frame = aligned_img
         target_face.matrix = M
         _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0

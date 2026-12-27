@@ -309,7 +309,7 @@ class FaceTracker:
         self._lock = RLock()
         self.stats = {'coasted': 0, 'coast_refused_outside': 0,
                       'coast_refused_collide': 0, 'coast_refused_young': 0,
-                      'coast_expired': 0, 'retired': 0}
+                      'coast_refused_geom': 0, 'coast_expired': 0, 'retired': 0}
 
     # -- geometry -------------------------------------------------------------
 
@@ -654,6 +654,9 @@ class FaceTracker:
                     self.stats['coast_refused_young'] += 1
                     continue
                 bbox = self.measurement_to_bbox(track.state[:4])
+                if not self._valid_coast_bbox(track, bbox):
+                    self.stats['coast_refused_geom'] += 1
+                    continue
                 if not self._inside_frame(bbox, frame_shape, self.max_outside):
                     self.stats['coast_refused_outside'] += 1
                     continue
@@ -680,6 +683,29 @@ class FaceTracker:
         coasted = self.coast(frame_index, frame_shape, occupied=faces,
                              collide_frac=collide_frac)
         return list(faces) + list(coasted), coasted
+
+    @staticmethod
+    def _valid_coast_bbox(track: FaceTrack, bbox: np.ndarray) -> bool:
+        """Refuse degenerate or runaway Kalman-extrapolated coast boxes."""
+        try:
+            box = np.asarray(bbox, dtype=np.float64).reshape(4)
+        except (TypeError, ValueError):
+            return False
+        if not np.isfinite(box).all():
+            return False
+        w, h = float(box[2] - box[0]), float(box[3] - box[1])
+        if w <= 1.0 or h <= 1.0:
+            return False
+        last = track.bbox_history[-1] if track.bbox_history else None
+        if last is None:
+            return False
+        lw, lh = float(last[2] - last[0]), float(last[3] - last[1])
+        if not np.isfinite(lw) or not np.isfinite(lh) or lw <= 1.0 or lh <= 1.0:
+            return False
+        # Same scale-jump band as temporal_stabilizer._bbox_jump.
+        if not (0.45 <= (w / lw) <= 2.2 and 0.45 <= (h / lh) <= 2.2):
+            return False
+        return True
 
     @staticmethod
     def _inside_frame(bbox: np.ndarray, frame_shape: Optional[Tuple[int, ...]],
@@ -734,12 +760,15 @@ class FaceTracker:
                 return None
 
         last = track.bbox_history[-1] if track.bbox_history else None
-        if last is None:
+        if last is None or not np.isfinite(bbox).all():
             return None
-        lw = max(1e-3, float(last[2] - last[0]))
-        lh = max(1e-3, float(last[3] - last[1]))
-        sx = float(bbox[2] - bbox[0]) / lw
-        sy = float(bbox[3] - bbox[1]) / lh
+        w, h = float(bbox[2] - bbox[0]), float(bbox[3] - bbox[1])
+        lw = float(last[2] - last[0])
+        lh = float(last[3] - last[1])
+        if w <= 1.0 or h <= 1.0 or lw <= 1.0 or lh <= 1.0:
+            return None
+        sx = w / lw
+        sy = h / lh
         lcx, lcy = (float(last[0] + last[2]) * 0.5, float(last[1] + last[3]) * 0.5)
         pcx, pcy = (float(bbox[0] + bbox[2]) * 0.5, float(bbox[1] + bbox[3]) * 0.5)
 

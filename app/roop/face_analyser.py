@@ -498,10 +498,29 @@ def _fit_alignment(kps: np.ndarray, template: np.ndarray, weights: np.ndarray,
 
 
 def _safe_bbox_alignment(kps: np.ndarray, bbox: np.ndarray, template: np.ndarray) -> np.ndarray:
-    center = (np.asarray(bbox, np.float64).reshape(2, 2).mean(axis=0))
+    box = np.asarray(bbox, np.float64).reshape(-1)
+    use_kps = box.size < 4 or not np.isfinite(box[:4]).all()
+    if not use_kps:
+        raw_w = float(box[2] - box[0])
+        raw_h = float(box[3] - box[1])
+        # Inverted or collapsed detector boxes (e.g. extreme profiles clamped to 1 px)
+        # must not turn into a 60x zoom; fall back to the keypoints' own extent when valid.
+        use_kps = raw_w <= 1.0 or raw_h <= 1.0
+        x0, x1 = (float(min(box[0], box[2])), float(max(box[0], box[2])))
+        y0, y1 = (float(min(box[1], box[3])), float(max(box[1], box[3])))
+    if use_kps and kps is not None:
+        pts = np.asarray(kps, np.float64).reshape(-1, 2)
+        good = pts[np.isfinite(pts).all(axis=1)]
+        if len(good) >= 2 and float(np.max(np.ptp(good, axis=0))) > 1.0:
+            x0, y0 = float(good[:, 0].min()), float(good[:, 1].min())
+            x1, y1 = float(good[:, 0].max()), float(good[:, 1].max())
+        elif box.size < 4 or not np.isfinite(box[:4]).all():
+            x0, y0, x1, y1 = 0.0, 0.0, 1.0, 1.0
+    elif box.size < 4 or not np.isfinite(box[:4]).all():
+        x0, y0, x1, y1 = 0.0, 0.0, 1.0, 1.0
+    center = np.array([(x0 + x1) * 0.5, (y0 + y1) * 0.5], np.float64)
     span = max(float(np.max(np.ptp(np.asarray(template, np.float64), axis=0))), 1.0)
-    extent = max(float(np.max(np.asarray(bbox, np.float64).reshape(2, 2)[1] -
-                               np.asarray(bbox, np.float64).reshape(2, 2)[0])), 1.0)
+    extent = max(float(max(x1 - x0, y1 - y0)), 1.0)
     scale = span / extent
     destination = np.asarray(template, np.float64).mean(axis=0)
     return np.array([[scale, 0.0, destination[0] - scale * center[0]],

@@ -759,10 +759,22 @@ class BidirectionalRTSSmoother:
         starts = np.zeros(T, int)
         inside = [int(c) - frames[0] for c in cuts if frames[0] < c <= frames[-1]]
         starts[inside] = 1
+        # Keep the 3 trailing padding rows (T = at[-1] + 4) out of the last real
+        # run so short tracks are never pulled toward the zero-padded tail.
+        tail_start = int(at[-1]) + 1
+        if tail_start < T:
+            starts[tail_start] = 1
         run = np.cumsum(starts)
         w, crossed = grid(weight), run[3:] != run[:-3]
         q = self.follow(grid(points.reshape(N, 10)), w, crossed, grid(size) / np.ptp(template))
         q[crossed] = np.inf
+        coupled = np.zeros(T, dtype=bool)
+        if T >= 4:
+            ok_q = np.isfinite(q)
+            coupled[:-3] |= ok_q
+            coupled[1:-2] |= ok_q
+            coupled[2:-1] |= ok_q
+            coupled[3:] |= ok_q
 
         def solved(z, w, least=self.LEAST):
             """(values, change per frame, was this run measured at all) at the frames asked for"""
@@ -781,7 +793,9 @@ class BidirectionalRTSSmoother:
             step[1:] += np.diff(x, axis=0) * same
             step[:-1] += np.diff(x, axis=0) * same
             step /= np.maximum(np.r_[0, same[:, 0]] + np.r_[same[:, 0], 0], 1)[:, None]
-            return x[at], step[at], (np.bincount(run, w)[run] > 0)[at]
+            run_support = np.bincount(run, w)[run] >= self.HELD
+            has_support = np.where(coupled, run_support, w >= self.HELD)
+            return x[at], step[at], has_support[at]
 
         x, v, measured = solved(np.column_stack([points.mean(1), -np.log(size), a / size, -b / size]), w, self.HELD)
         shape = solved(shape.reshape(N, 10), grid(looked))[0].reshape(N, 5, 2)
@@ -811,13 +825,84 @@ class BidirectionalRTSSmoother:
                 some, _, ever[:, k] = (x if i < 2 else x[:, None] for i, x in enumerate(
                     solved(rest[:, k].reshape(N, -1), grid(looked * frames_of))))
                 rest[:, k] = some.reshape(N, -1, 2)
+            dense_in = np.asarray(dense, np.float64)
             dense = in_frame(rest)
             dense[~ever] = np.nan
         matrices = similarity_matrices(out, template, sar)
         state = np.column_stack([x, angles, v, turning])
         state[:, [0, 8]] /= sar
+
+        # Guard against unbounded quadratic extrapolation of log_scale, position,
+        # or crop-space dense landmarks (e.g. low-weight tails at run boundaries).
+        # Refused frames become NaN so callers keep their pre-smoother geometry.
+        _max_scale = 2.2
+        _max_travel = 0.5
+        run_at = run[at]
+        in_scale = np.where(known, 1.0 / np.maximum(size, 1e-12), np.nan)
+        in_pts = np.array(kps, np.float64).reshape(N, 5, 2)
+        in_centre = np.where(known[:, None], in_pts.mean(1), np.nan)
+        in_span = np.where(known, np.ptp(in_pts, axis=1).max(axis=1), np.nan)
+        trusted_ref = (weight >= self.LEAST) & known
+        ref_mask = np.zeros(N, dtype=bool)
+        for r_id in np.unique(run_at):
+            sel = run_at == r_id
+            ref_mask[sel] = trusted_ref[sel] if trusted_ref[sel].any() else known[sel]
+        ref_idx = np.flatnonzero(ref_mask)
+        if len(ref_idx):
+            # Nearest trusted reference on each side within the same run.
+            pos_all = np.arange(N)
+            li = np.searchsorted(ref_idx, pos_all, side='right') - 1
+            ri = np.searchsorted(ref_idx, pos_all, side='left')
+            l_idx = ref_idx[np.clip(li, 0, len(ref_idx) - 1)]
+            r_idx = ref_idx[np.clip(ri, 0, len(ref_idx) - 1)]
+            has_l = (li >= 0) & (run_at[l_idx] == run_at)
+            has_r = (ri < len(ref_idx)) & (run_at[r_idx] == run_at)
+            lo_s = np.where(has_l & has_r, np.fmin(in_scale[l_idx], in_scale[r_idx]),
+                            np.where(has_l, in_scale[l_idx], np.where(has_r, in_scale[r_idx], np.nan)))
+            hi_s = np.where(has_l & has_r, np.fmax(in_scale[l_idx], in_scale[r_idx]),
+                            np.where(has_l, in_scale[l_idx], np.where(has_r, in_scale[r_idx], np.nan)))
+            out_scale_ok = (np.isfinite(scale)
+                            & np.isfinite(lo_s) & np.isfinite(hi_s)
+                            & (scale >= lo_s / _max_scale)
+                            & (scale <= hi_s * _max_scale))
+            out_span = np.ptp(np.where(np.isfinite(out), out, 0.0), axis=1).max(axis=1)
+            ref_span = np.where(has_l & has_r, np.fmax(in_span[l_idx], in_span[r_idx]),
+                                np.where(has_l, in_span[l_idx], np.where(has_r, in_span[r_idx], 0.0)))
+            not_collapsed = (ref_span <= 1e-2) | (out_span > 1e-2)
+            dist_l = np.where(has_l, np.linalg.norm(out.mean(1) - in_centre[l_idx], axis=1), np.inf)
+            dist_r = np.where(has_r, np.linalg.norm(out.mean(1) - in_centre[r_idx], axis=1), np.inf)
+            gap_l = np.where(has_l, np.abs(frames - frames[l_idx]), 0.0)
+            gap_r = np.where(has_r, np.abs(frames[r_idx] - frames), 0.0)
+            use_l = dist_l <= dist_r
+            dist = np.where(use_l, dist_l, dist_r)
+            gap = np.where(use_l, gap_l, gap_r)
+            limit = np.maximum(2.0 * ref_span, _max_travel * gap * ref_span)
+            travel_ok = (ref_span <= 1e-2) | (dist <= limit)
+            measured &= (np.isfinite(out).all(axis=(1, 2))
+                         & np.isfinite(matrices).all(axis=(1, 2))
+                         & out_scale_ok & not_collapsed & travel_ok)
+            if dense is not None:
+                def _ext(arr, fin):
+                    has = fin.any(axis=1)
+                    ax_x = (np.max(np.where(fin, arr[..., 0], -np.inf), axis=1)
+                            - np.min(np.where(fin, arr[..., 0], np.inf), axis=1))
+                    ax_y = (np.max(np.where(fin, arr[..., 1], -np.inf), axis=1)
+                            - np.min(np.where(fin, arr[..., 1], np.inf), axis=1))
+                    return np.where(has, np.fmax(ax_x, ax_y), np.nan)
+
+                d_in_ext = _ext(dense_in, np.isfinite(dense_in).all(axis=2))
+                d_out_ext = _ext(dense, np.isfinite(dense).all(axis=2))
+                d_hi = np.where(has_l & has_r, np.fmax(d_in_ext[l_idx], d_in_ext[r_idx]),
+                                np.where(has_l, d_in_ext[l_idx], np.where(has_r, d_in_ext[r_idx], np.nan)))
+                dense_bad = np.isfinite(d_out_ext) & np.isfinite(d_hi) & (d_hi > 1.0) & (d_out_ext > _max_scale * d_hi)
+                dense[dense_bad] = np.nan
+        else:
+            measured[:] = False
+
         for part in (out, matrices, state):
             part[~measured] = np.nan
+        if dense is not None:
+            dense[~measured] = np.nan
         return SmoothTrack(out, matrices, None if pose is None else angles, state, dense)
 
 
