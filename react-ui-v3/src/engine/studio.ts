@@ -384,8 +384,9 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   // ── sources (the cast) ─────────────────────────────────────────────────────
-  addSources: async (files) => {
-    if (!files?.length) return;
+  addSources: async (picked) => {
+    const files = Array.from(picked || []);      // the chooser empties its live list once this waits
+    if (!files.length) return;
     set({ busy: 'sources' });
     try {
       const res = await postFiles<ImportReply>('/api/source/add', files, undefined, { timeout: 0 });
@@ -397,14 +398,16 @@ export const useStudio = create<StudioState>()((set, get) => ({
    * Several photos of ONE person become one multi-angle faceset (1.0's "add folder",
    * POST /api/source/add-folder), instead of one cast face per photo.
    */
-  addSourceSet: async (files) => {
-    if (!files?.length) return;
+  addSourceSet: async (picked) => {
+    const files = Array.from(picked || []);
+    if (!files.length) return;
     set({ busy: 'sources' });
     try {
-      const res = await postFiles<{ error?: string }>('/api/source/add-folder', files, undefined, { timeout: 0 });
+      const res = await postFiles<{ error?: string; source_faces_info?: Array<{ count: number }> }>('/api/source/add-folder', files, undefined, { timeout: 0 });
       if (res?.error) throw new Error(res.error);
       await get().refresh();
-      notify(`Built one multi-angle face from ${files.length} reference image${files.length > 1 ? 's' : ''}`);
+      const used = res?.source_faces_info?.at(-1)?.count ?? files.length;        // photos without this person are left out
+      notify(`Built one multi-angle face from ${used} of ${files.length} photo${files.length > 1 ? 's' : ''}`);
     } catch (e) { notify(messageOf(e), 'error'); } finally { set({ busy: '' }); }
   },
   /** Each multi-angle face's thumbnail becomes its most frontal photo (1.0's "Frontal thumb"). */
@@ -467,8 +470,9 @@ export const useStudio = create<StudioState>()((set, get) => ({
   },
 
   // ── targets (media bin) ────────────────────────────────────────────────────
-  addTargets: async (files) => {
-    if (!files?.length) return;
+  addTargets: async (picked) => {
+    const files = Array.from(picked || []);
+    if (!files.length) return;
     set({ busy: 'targets' });
     try {
       const res = await postFiles<{ errors?: Array<{ file: string }> }>('/api/target/add', files, undefined, { timeout: 0 });

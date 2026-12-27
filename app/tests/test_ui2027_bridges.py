@@ -255,8 +255,10 @@ class DesktopBridgeContractTests(unittest.TestCase):
             fail_png = os.path.join(tmp, "fail.png")
             with open(ok_png, "wb") as fh:
                 fh.write(PNG_1X1)
-            with open(fail_png, "wb") as fh:
-                fh.write(PNG_1X1)
+            full_png = os.path.join(tmp, "full.png")
+            for path in (fail_png, full_png):
+                with open(path, "wb") as fh:
+                    fh.write(PNG_1X1)
 
             bad_inputs = [
                 r"\\.\COM1",
@@ -280,6 +282,8 @@ class DesktopBridgeContractTests(unittest.TestCase):
 
             # A source rejected by _source_add moves from accepted to rejected (never in both).
             def partial_source_add(files):
+                if files[0].filename == "full.png":
+                    raise OSError(28, "No space left on device")
                 return {"errors": [{"file": f.filename, "message": "invalid image"} for f in files if f.filename == "fail.png"]}
 
             with patch.object(bridge, "_source_add", partial_source_add), patch.dict(
@@ -287,15 +291,16 @@ class DesktopBridgeContractTests(unittest.TestCase):
             ):
                 r = client.post(
                     self.ENDPOINT,
-                    json={"paths": [ok_png, fail_png, *bad_inputs], "kind": "source"},
+                    json={"paths": [ok_png, full_png, fail_png, *bad_inputs], "kind": "source"},
                     headers={"X-Roop-Desktop-Token": self.TOKEN},
                 )
             self.assertEqual(r.status_code, 200)
             body = r.json()
             self.assertEqual(len(body["accepted"]), 1)
             self.assertTrue(body["accepted"][0].lower().endswith("ok.png"))
-            self.assertEqual(len(body["rejected"]), len(bad_inputs) + 1)
+            self.assertEqual(len(body["rejected"]), len(bad_inputs) + 2)
             self.assertTrue(any(item["reason"] == "invalid image" for item in body["rejected"]))
+            self.assertTrue(any(item["reason"] == "No space left on device" for item in body["rejected"]))
             self.assertFalse(any(p.lower().endswith("fail.png") for p in body["accepted"]))
 
             # Over MAX_PATHS_PER_REQUEST -> 400.

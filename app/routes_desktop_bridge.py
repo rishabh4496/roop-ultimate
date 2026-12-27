@@ -48,8 +48,11 @@ def bind(source_add) -> None:
 
 def _ingest_source(path: str) -> str | None:
     """Take one file into the cast. Returns why it was refused, or None."""
-    with open(path, "rb") as fh:
-        result = _source_add([UploadFile(file=fh, filename=os.path.basename(path))])
+    try:
+        with open(path, "rb") as fh:
+            result = _source_add([UploadFile(file=fh, filename=os.path.basename(path))])
+    except OSError as exc:              # the files before this one are already in the cast
+        return exc.strerror or "this file cannot be read"
     if result.get("errors"):
         return str(result["errors"][0].get("message") or "rejected")
     return "this file type cannot be a face" if result.get("unsupported") else None

@@ -275,7 +275,8 @@ export const useStudio = create((set, get) => ({
       const res = await postFiles('/api/source/add-folder', files, undefined, { timeout: 0 });
       if (res?.error) throw new Error(res.error);
       await get().refresh();
-      notify(`Built one multi-angle face from ${files.length} reference image${files.length > 1 ? 's' : ''}`);
+      const used = res?.source_faces_info?.at(-1)?.count ?? files.length;        // photos without this person are left out
+      notify(`Built one multi-angle face from ${used} of ${files.length} photo${files.length > 1 ? 's' : ''}`);
     } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
   },
   /** Each multi-angle face's thumbnail becomes its most frontal photo (1.0's "Frontal thumb"). */

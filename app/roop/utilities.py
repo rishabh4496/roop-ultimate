@@ -769,9 +769,10 @@ def load_frame_mask(frames_orig_dir: str, frame_filename: str) -> dict:
     return {}
 
 
-# Python knows neither .flv nor .mxf, and the camera types only where the Windows registry lists them.
+# Python knows neither .flv nor .mxf, the others only where the Windows registry lists them, and calls .3gp audio.
 for _ext, _type in {".flv": "video/x-flv", ".mxf": "video/mxf", ".ts": "video/mp2t", ".mts": "video/mp2t", ".m2ts": "video/mp2t",
-                    ".mkv": "video/x-matroska"}.items():
+                    ".mkv": "video/x-matroska", ".m4v": "video/x-m4v", ".wmv": "video/x-ms-wmv", ".ogv": "video/ogg",
+                    ".3gp": "video/3gpp"}.items():
     mimetypes.add_type(_type, _ext)
 
 

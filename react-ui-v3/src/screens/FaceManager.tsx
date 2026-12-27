@@ -337,9 +337,9 @@ export default function FaceManager() {
   const busy = useStudio((s) => s.busy === 'sources');
   const photoInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'people' | 'pairs' | 'builder' | 'blend'>('people');
-  const addPhotos = async (files: FileList | null) => {
-    if (!files?.length) return;
-    if (!await confirmAuthorization('adding these source face photos to the cast', Array.from(files, (f) => f.name))) return;
+  const addPhotos = async (files: File[]) => {
+    if (!files.length) return;
+    if (!await confirmAuthorization('adding these source face photos to the cast', files.map((f) => f.name))) return;
     await useStudio.getState().addSources(files);
   };
   const captureAll = useCallback(async () => {
@@ -365,7 +365,7 @@ export default function FaceManager() {
     return () => window.removeEventListener('keydown', onKey);
   }, [captureAll]);
   return <div className="screen-faces" data-testid="face-manager">
-    <header className="fm-head"><div><h1>Face Manager</h1><p>Build the cast, group people in a clip, and pair each person with a source.</p></div><div className="fm-head-actions"><input ref={photoInput} className="sr-only" type="file" multiple accept="image/*,.fsz,.fsz3d" aria-label="Add source face photos" onChange={(e) => { void addPhotos(e.target.files); e.target.value = ''; }} /><Button icon={ScanFace} busy={busy} onClick={() => photoInput.current?.click()}>Add source photos</Button><Button onClick={() => { window.location.hash = '#/studio'; }}>Open Studio</Button></div></header>
+    <header className="fm-head"><div><h1>Face Manager</h1><p>Build the cast, group people in a clip, and pair each person with a source.</p></div><div className="fm-head-actions"><input ref={photoInput} className="sr-only" type="file" multiple accept="image/*,.fsz,.fsz3d" aria-label="Add source face photos" onChange={(e) => { void addPhotos(Array.from(e.target.files || [])); e.target.value = ''; }} /><Button icon={ScanFace} busy={busy} onClick={() => photoInput.current?.click()}>Add source photos</Button><Button onClick={() => { window.location.hash = '#/studio'; }}>Open Studio</Button></div></header>
     <Tabs label="Face Manager" tabs={[{ id: 'people', label: 'People and angles' }, { id: 'pairs', label: 'Face pairs' }, { id: 'builder', label: 'Faceset builder' }, { id: 'blend', label: 'Blend identities' }]} value={tab} onChange={setTab}>
       {tab === 'people' && <Pane title="People in the clip" className="fm-pane" padded={false}><PeopleDesk /></Pane>}
       {tab === 'pairs' && <Pane title="Face pairs" className="fm-pane"><FacePairs /></Pane>}

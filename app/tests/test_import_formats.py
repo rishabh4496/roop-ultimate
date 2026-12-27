@@ -56,6 +56,43 @@ class ImportFormatsCase(unittest.TestCase):
         self.assertEqual(kept, 0)
         self.assertEqual([e["error"] for e in answer["errors"]], ["no_face"])
 
+    def test_photos_of_one_person_become_one_face(self):
+        import numpy as np
+        import source_gallery as gallery
+        same = np.eye(1, 512, dtype=np.float32)[0]
+        faces = [type("Face", (dict,), {"__getattr__": dict.get})(normed_embedding=same, embedding=same, kps=kps) for kps in (
+            [[10, 10], [50, 10], [48, 30], [15, 50], [45, 50]], [[10, 10], [50, 10], [30, 30], [15, 50], [45, 50]])]
+        crops = [np.full((8, 8, 3), n, np.uint8) for n in (1, 2)]
+        found = [[(face, crop)] for face, crop in zip(faces, crops)]
+        with mock.patch.object(gallery, "get_image_frame", return_value=crops[0]), \
+                mock.patch.object(gallery, "extract_face_images", side_effect=found), \
+                mock.patch.object(gallery, "_sources_append") as kept:
+            made = gallery.add_reference_folder(["a.jpg", "b.jpg"])
+        self.assertEqual(len(made.faces), 2)
+        self.assertEqual(int(kept.call_args.args[1][0, 0, 0]), 2)       # the frontal photo is the picture shown
+
+    def test_a_faceset_picture_cut_too_tight_gets_a_border(self):
+        import numpy as np
+        import cv2
+        import source_gallery as gallery
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "0.png")
+            cv2.imwrite(path, np.zeros((40, 20, 3), np.uint8))
+            with mock.patch.object(gallery, "extract_face_images", side_effect=[[], ["face"]]):
+                frame, faces = gallery._faceset_member(path)
+        self.assertEqual((frame.shape, faces), ((80, 40, 3), ["face"]))
+
+    def test_a_faceset_name_is_free_only_when_no_other_kind_uses_it(self):
+        import routes_faceset
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(routes_faceset, "_faceset_library_dir", return_value=folder):
+            open(os.path.join(folder, "oak.fsz"), "wb").close()
+            self.assertEqual(os.path.basename(routes_faceset._unique_fsz_path("oak", ".fsz3d")), "oak (1).fsz3d")
+            self.assertEqual(os.path.basename(routes_faceset._unique_fsz_path("elm", ".fsz3d")), "elm.fsz3d")
+
+    def test_a_broken_cut_list_is_refused_not_a_crash(self):
+        for broken in ("not json", "[1, 2]", {"tracks": [1]}):
+            self.assertEqual(self.client.post("/api/timeline/import_otio", json={"otio": broken}).status_code, 400, broken)
+
     def test_every_uploadable_video_type_counts_as_a_video(self):
         import safe_paths
         from roop import utilities
@@ -72,12 +109,17 @@ class ImportFormatsCase(unittest.TestCase):
         body = BytesIO()
         with zipfile.ZipFile(body, "w") as z:
             z.writestr("0.PNG", _picture("PNG"))
-        lists = {name: ["kept"] for name in ("fm_thumbs", "fm_images", "fm_scores", "fm_meta", "fm_faces")}
-        with mock.patch.multiple(fm, **lists), mock.patch.object(fm, "extract_face_images", return_value=[]) as looked:
-            r = self.client.post("/api/facemgr/faceset", files={"file": ("none.fsz", body.getvalue())})
-            self.assertEqual(r.status_code, 400)
+        names = ("fm_thumbs", "fm_images", "fm_scores", "fm_meta", "fm_faces")
+        with mock.patch.multiple(fm, **{name: ["kept"] for name in names}), \
+                mock.patch.object(fm, "extract_face_images", return_value=[]) as looked:
+            send = lambda: self.client.post("/api/facemgr/faceset", files={"file": ("none.fsz", body.getvalue())})
+            self.assertEqual(send().status_code, 400)
             self.assertEqual(looked.call_count, 1)          # a capital .PNG is read too
-            self.assertEqual({name: getattr(fm, name) for name in lists}, lists)
+            self.assertEqual([getattr(fm, name) for name in names], [["kept"]] * 5)
+            looked.side_effect = RuntimeError("detector failed")
+            with self.assertRaises(RuntimeError):
+                send()
+            self.assertEqual([getattr(fm, name) for name in names], [["kept"]] * 5)
 
 
 if __name__ == "__main__":

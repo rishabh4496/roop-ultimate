@@ -83,12 +83,12 @@ def _slugify_faceset_name(name: str) -> str:
 def _unique_fsz_path(name: str, ext: str = ".fsz") -> str:
     lib = _faceset_library_dir()
     stem = _slugify_faceset_name(name)
-    path = os.path.join(lib, f"{stem}{ext}")
-    n = 1
-    while os.path.lexists(path):
-        path = os.path.join(lib, f"{stem} ({n}){ext}")
+    unique, n = stem, 1
+    # name.fsz and name.fsz3d would share one picture, name.png
+    while any(os.path.lexists(os.path.join(lib, unique + e)) for e in {ext, ".fsz", ".fsz3d"}):
+        unique = f"{stem} ({n})"
         n += 1
-    return path
+    return os.path.join(lib, unique + ext)
 
 
 def _temporary_fsz_path(name: str) -> str:

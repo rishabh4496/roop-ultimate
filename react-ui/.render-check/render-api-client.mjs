@@ -105,6 +105,10 @@ console.log('── errors carry status, method and path ───────�
   const e3 = await rejects(getJSON('/api/x'));
   ok('`{error}` is used when there is no `{message}`', e3?.detail === 'no_source');
 
+  stubFetch(async () => json(400, { detail: "'a.txt': extension .txt is not accepted here" }));
+  const refused = await rejects(postJSON('/api/target/add', {}));
+  ok('a refused upload names its reason from `{detail}`', /extension \.txt is not accepted/.test(refused?.detail), refused?.detail);
+
   stubFetch(async () => { throw new TypeError('Failed to fetch'); });
   const net = await rejects(postJSON('/api/preview', {}, { timeout: 0 }));
   ok('a network failure is an ApiError with no status', net instanceof ApiError && net.kind === 'network' && net.status === 0);

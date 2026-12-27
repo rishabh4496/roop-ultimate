@@ -161,6 +161,9 @@ export default function DropOverlay() {
       });
     }
 
+    // The editor's File tools take a dropped file themselves.
+    const ownDesk = (): boolean => !!document.getElementById('editor-tools');
+
     const resetDrag = (): void => {
       depthRef.current = 0;
       setActive(false);
@@ -170,6 +173,7 @@ export default function DropOverlay() {
       if (gated()) { resetDrag(); return; }
       if (!hasDraggedFiles(event.dataTransfer)) return;
       event.preventDefault();
+      if (ownDesk()) return;
       depthRef.current += 1;
       setHoverZone(classifyDropZone(event.clientX, window.innerWidth || 1));
       setActive(true);
@@ -182,6 +186,7 @@ export default function DropOverlay() {
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'copy';
       }
+      if (ownDesk()) return;
       setHoverZone(classifyDropZone(event.clientX, window.innerWidth || 1));
     };
 
@@ -197,6 +202,7 @@ export default function DropOverlay() {
       if (!hasDraggedFiles(event.dataTransfer)) return;
       event.preventDefault();
       resetDrag();
+      if (ownDesk()) return;
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (files.length === 0) return;
       const zone = classifyDropZone(event.clientX, window.innerWidth || 1);

@@ -8690,7 +8690,10 @@ async def timeline_import_otio(request: Request):
     otio_data = data.get("otio_json") or data.get("otio") or {}
     fps = float(data.get("fps") or 30.0)
 
-    cuts = nle_interchange.parse_otio_json(otio_data, fps=fps)
+    try:
+        cuts = nle_interchange.parse_otio_json(otio_data, fps=fps)
+    except (AttributeError, TypeError, ValueError):
+        return JSONResponse(status_code=400, content={"message": "this file is not a valid OTIO cut list"})
     return {"status": "ok", "cuts": cuts, "count": len(cuts)}
 
 
