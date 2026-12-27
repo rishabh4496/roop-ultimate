@@ -239,7 +239,12 @@ class ModelResourceSpec:
     def slot_mb(self, input_shape=None, batch_size=1) -> float:
         shape = tuple(input_shape or ())
         pixels = 0
-        if len(shape) >= 2:
+        if len(shape) == 4 and isinstance(shape[1], int) and isinstance(shape[2], int) \
+                and isinstance(shape[3], int) and shape[3] in (1, 3, 4) and shape[1] not in (1, 3, 4):
+            # NHWC layout (e.g. XSeg / Face Occluder / XSeg-3: (1, 256, 256, 3))
+            if shape[1] > 0 and shape[2] > 0:
+                pixels = shape[1] * shape[2]
+        elif len(shape) >= 2:
             dims = [int(v) for v in shape[2:] if isinstance(v, int) and v > 0]
             if len(dims) >= 2:
                 pixels = dims[-1] * dims[-2]
@@ -258,7 +263,17 @@ def _resource_spec(model_key, input_shape=None):
     available; the live free-memory guard remains authoritative at runtime.
     """
     key = str(model_key or 'unknown').lower()
-    if any(t in key for t in ('ultramax', 'codeformer', 'restoreformer', 'vqfr')):
+    max_contexts = 6
+    if 'vqfr' in key:
+        # Provisional until measured with app/tools/measure_stage3_vram.py on a free GPU:
+        # VQFRv2.onnx is 343 MB with four outputs (enc_feat, quant_logit, texture_dec, main_dec)
+        # and runs mixed TensorRT plus CUDA EP fallback subgraphs. Keep auto-sizing to one
+        # context on < 15.5 GB cards until measured headroom supports two.
+        values = (350.0, 768.0, 256.0, 192.0)
+        family = 'enhancer-heavy'
+        if _detect_vram_gb() < 15.5:
+            max_contexts = 1
+    elif any(t in key for t in ('ultramax', 'codeformer', 'restoreformer')):
         values = (260.0, 384.0, 180.0, 96.0)
         family = 'enhancer-heavy'
     elif 'gpen' in key or 'enhancer' in key:
@@ -289,7 +304,7 @@ def _resource_spec(model_key, input_shape=None):
         # automatic choice until a real benchmark supplies a measured cost.
         values = (256.0, 512.0, 256.0, 128.0)
         family = 'unknown'
-    return ModelResourceSpec(family, *values, max_contexts=6)
+    return ModelResourceSpec(family, *values, max_contexts=max_contexts)
 
 
 def _benchmark_stage_aliases(model_key):
