@@ -1,6 +1,6 @@
 // Desktop runtime bridge (Contract D). No @tauri-apps/* imports in the web bundle.
 
-export type MediaKind = 'image' | 'video';
+export type MediaKind = 'image' | 'video' | 'faceset';
 export type RegistrationKind = 'source' | 'target';
 
 export interface BackendStatus {

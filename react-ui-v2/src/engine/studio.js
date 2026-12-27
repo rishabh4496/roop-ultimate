@@ -79,6 +79,13 @@ const resetPreview = (s) => ({ preview: EMPTY_PREVIEW, previewRevision: s.previe
 // Until a person is picked the preview is the plain frame with its face labels, and no permission is asked for.
 const previewSwaps = (s) => s.previewMode !== 'original' && s.sources.length > 0 && !needsPerson(s);
 
+/** What an import did: the refused files with the engine's reasons, and how many it took. */
+const reportImport = (total, refused, what, where) => {
+  const added = total - refused.length;
+  if (refused.length) notify(`Not added: ${refused.join(', ')}`, 'error');
+  if (added > 0) notify(`Added ${added} ${what}${added > 1 ? 's' : ''} ${where}`);
+};
+
 export const useStudio = create((set, get) => ({
   booted: false,
   meta: null,
@@ -252,9 +259,9 @@ export const useStudio = create((set, get) => ({
     if (!files?.length) return;
     set({ busy: 'sources' });
     try {
-      await postFiles('/api/source/add', files, undefined, { timeout: 0 });
+      const res = await postFiles('/api/source/add', files, undefined, { timeout: 0 });
       await get().refresh();
-      notify(`Added ${files.length} source image${files.length > 1 ? 's' : ''} to the cast`);
+      reportImport(files.length, [...(res?.errors || []).map((e) => `${e.file} (${e.message})`), ...(res?.unsupported || []).map((f) => `${f} (not a picture or faceset)`)], 'file', 'to the cast');
     } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
   },
   /**
@@ -347,9 +354,9 @@ export const useStudio = create((set, get) => ({
     if (!list.length) return;
     set({ busy: 'targets' });
     try {
-      await postJSON('/api/target/add_path', { paths: list }, { timeout: 0 });
+      const res = await postJSON('/api/target/add_path', { paths: list }, { timeout: 0 });
       await get().refresh();
-      notify(`Added ${list.length} target${list.length > 1 ? 's' : ''} by path`);
+      reportImport(list.length, (res?.rejected || []).map((r) => `${r.path} (${r.why})`), 'target', 'by path');
     } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
   },
   /** One switch at a time, so the engine ends on the clip chosen last; a switch overtaken by another is skipped. */

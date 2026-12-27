@@ -280,7 +280,7 @@ class DesktopBridgeContractTests(unittest.TestCase):
 
             # A source rejected by _source_add moves from accepted to rejected (never in both).
             def partial_source_add(files):
-                return {"errors": [{"file": "fail.png", "message": "invalid image"}]}
+                return {"errors": [{"file": f.filename, "message": "invalid image"} for f in files if f.filename == "fail.png"]}
 
             with patch.object(bridge, "_source_add", partial_source_add), patch.dict(
                 os.environ, {"ROOP_DESKTOP_TOKEN": self.TOKEN}

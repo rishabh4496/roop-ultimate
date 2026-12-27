@@ -2645,6 +2645,9 @@ def source_add(files: list[UploadFile] = File(...)):
                     continue
                 roop_globals.source_path = path
                 faces_data = extract_face_images(path, (False, 0))
+                if not faces_data:
+                    errors.append({"file": os.path.basename(path), "error": "no_face",
+                                   "message": "no face was found in this picture"})
                 for face_index, fd in enumerate(faces_data):
                     fs = FaceSet()
                     fs._source_path = os.path.abspath(path)
@@ -2981,7 +2984,7 @@ def _check_decode_limits_for_image(path: str) -> None:
     try:
         with Image.open(path) as image:
             w, h = image.size
-            frames = image.n_frames
+            frames = getattr(image, "n_frames", 1)      # Pillow gives JPEG and BMP no n_frames
             duration_s = 1.0
             if isinstance(frames, bool) or not isinstance(frames, int) or frames <= 0:
                 raise ValueError("invalid frame count")

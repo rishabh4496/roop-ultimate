@@ -12,6 +12,7 @@ const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "ts", "mts", "m2ts", "mxf", "mpg", "mpeg", "wmv",
     "flv", "3gp", "ogv",
 ];
+const FACESET_EXTENSIONS: &[&str] = &["fsz", "fsz3d"];
 
 #[derive(Clone, Serialize)]
 struct NativeDropPayload {
@@ -83,6 +84,7 @@ async fn pick_media_files(
         match k.as_str() {
             "image" => exts.extend_from_slice(IMAGE_EXTENSIONS),
             "video" => exts.extend_from_slice(VIDEO_EXTENSIONS),
+            "faceset" => exts.extend_from_slice(FACESET_EXTENSIONS),
             _ => {}
         }
     }

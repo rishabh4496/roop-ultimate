@@ -39,7 +39,7 @@ export const holdInput = (kind: RegistrationKind) => (el: HTMLInputElement | nul
 export async function pickMedia(kind: RegistrationKind): Promise<void> {
   if (!bridge.isDesktop) { inputs[kind]?.click(); return; }
   try {
-    const paths = await bridge.pickFiles({ multiple: true, kinds: kind === 'source' ? ['image'] : ['image', 'video'] });
+    const paths = await bridge.pickFiles({ multiple: true, kinds: kind === 'source' ? ['image', 'faceset'] : ['image', 'video'] });
     if (paths.length) await routeDesktopDrop(paths, kind, DROPS);
   } catch (e) { reportFailure('Choosing files', e, { toast: true }); }
 }

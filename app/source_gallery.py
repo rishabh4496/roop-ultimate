@@ -298,7 +298,7 @@ def _ingest_faceset(path):
                     append_face(candidates[best_i], frame)
         else:
             for file in sorted(os.listdir(unzipfolder)):
-                if file.endswith(".png"):
+                if file.lower().endswith(".png"):
                     filename = os.path.join(unzipfolder, file)
                     frame = get_image_frame(filename)
                     for fd in extract_face_images(filename, (False, 0)):
